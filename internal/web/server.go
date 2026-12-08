@@ -1,13 +1,23 @@
 package web
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io/fs"
 	"mime"
+	"net"
 	"net/http"
+	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 	"github.com/a-h/templ"
+)
+
+const (
+	readHeaderTimeout = 10 * time.Second
+	shutdownTimeout   = 10 * time.Second
 )
 
 func init() {
@@ -22,6 +32,36 @@ func NewHandler() http.Handler {
 	mux.Handle("GET /{$}", templ.Handler(templates.Home()))
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
 	return mux
+}
+
+// Serve serves the panel on ln until ctx is canceled, then shuts down
+// gracefully, giving open requests up to shutdownTimeout to finish.
+func Serve(ctx context.Context, ln net.Listener) error {
+	srv := &http.Server{
+		Handler:           NewHandler(),
+		ReadHeaderTimeout: readHeaderTimeout,
+	}
+	// Every path below receives from errc exactly once, so the server
+	// goroutine always exits.
+	errc := make(chan error)
+	go func() { errc <- srv.Serve(ln) }()
+
+	select {
+	case err := <-errc:
+		return fmt.Errorf("serve: %w", err)
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	shutdownErr := srv.Shutdown(shutdownCtx)
+	serveErr := <-errc // Serve returns ErrServerClosed as soon as Shutdown starts
+	if shutdownErr != nil {
+		return fmt.Errorf("shutdown: %w", shutdownErr)
+	}
+	if !errors.Is(serveErr, http.ErrServerClosed) {
+		return fmt.Errorf("serve: %w", serveErr)
+	}
+	return nil
 }
 
 // filesOnly hides directories, so the file server returns 404 instead of a listing.

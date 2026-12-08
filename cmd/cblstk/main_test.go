@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 )
@@ -71,11 +72,39 @@ func TestRun(t *testing.T) {
 			wantStderr: "flag provided but not defined: -x",
 		},
 		{
-			name:       "all is not implemented yet",
-			giveArgs:   []string{"all"},
+			name:       "all refuses a non-loopback address",
+			giveArgs:   []string{"all", "-addr", "0.0.0.0:8080"},
 			wantCode:   2,
 			wantStdout: "",
-			wantStderr: "cblstk all: not implemented yet (M1)",
+			wantStderr: "loopback",
+		},
+		{
+			name:       "all -h lists its flags",
+			giveArgs:   []string{"all", "-h"},
+			wantCode:   0,
+			wantStdout: "",
+			wantStderr: "-addr",
+		},
+		{
+			name:       "all rejects extra arguments",
+			giveArgs:   []string{"all", "extra"},
+			wantCode:   2,
+			wantStdout: "",
+			wantStderr: "all takes no arguments",
+		},
+		{
+			name:       "all rejects unknown flags",
+			giveArgs:   []string{"all", "-x"},
+			wantCode:   2,
+			wantStdout: "",
+			wantStderr: "flag provided but not defined: -x",
+		},
+		{
+			name:       "all reports a port it cannot listen on",
+			giveArgs:   []string{"all", "-addr", "127.0.0.1:99999"},
+			wantCode:   1,
+			wantStdout: "",
+			wantStderr: "cblstk all: listen",
 		},
 		{
 			name:       "panel is not implemented yet",
@@ -95,7 +124,7 @@ func TestRun(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			code := run(tt.giveArgs, &stdout, &stderr)
+			code := run(t.Context(), tt.giveArgs, &stdout, &stderr)
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
 			}
@@ -117,4 +146,42 @@ func checkOutput(t *testing.T, stream, got, want string) {
 	if !strings.Contains(got, want) {
 		t.Errorf("%s = %q, want it to contain %q", stream, got, want)
 	}
+}
+
+func TestCheckLoopback(t *testing.T) {
+	tests := []struct {
+		give    string
+		wantErr bool
+	}{
+		{give: "127.0.0.1:8080", wantErr: false},
+		{give: "127.0.0.2:8080", wantErr: false},
+		{give: "[::1]:8080", wantErr: false},
+		{give: "localhost:8080", wantErr: false},
+		{give: ":8080", wantErr: true},
+		{give: "0.0.0.0:8080", wantErr: true},
+		{give: "[::]:8080", wantErr: true},
+		{give: "192.168.1.5:8080", wantErr: true},
+		{give: "example.com:80", wantErr: true},
+		{give: "127.0.0.1", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.give, func(t *testing.T) {
+			err := checkLoopback(tt.give)
+			if gotErr := err != nil; gotErr != tt.wantErr {
+				t.Errorf("checkLoopback(%q) = %v, want error: %t", tt.give, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestRunAllServesUntilCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // already canceled: all must listen, report the address, then shut down cleanly
+	var stdout, stderr bytes.Buffer
+	code := run(ctx, []string{"all", "-addr", "127.0.0.1:0"}, &stdout, &stderr)
+	if code != exitOK {
+		t.Errorf("exit code = %d, want %d (stderr %q)", code, exitOK, stderr.String())
+	}
+	checkOutput(t, "stdout", stdout.String(), "serving the panel on http://127.0.0.1:")
+	checkOutput(t, "stderr", stderr.String(), "")
 }
