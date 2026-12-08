@@ -32,6 +32,7 @@ Canonical repo on Forgejo, mirrored to GitHub (CI builds there).
 - Tests: table-driven; runner and auth packages need tests before features land
 - Small commits, one feature each; conventional commit messages
 - Write "-" instead of en/em dashes in docs and comments
+- UI work: follow docs/brand/brand.md (colors, fonts, logo) - use CSS variables, never hardcode hex values in templates
 
 ## Safety
 - Never touch /home/pi/fabric_server, mc-server.sh or the mc-fabric* systemd units
