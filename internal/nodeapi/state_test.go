@@ -1,0 +1,95 @@
+package nodeapi
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestTransition(t *testing.T) {
+	const invalid = State("")
+	// want[state][event]; invalid means the event is refused in that state.
+	want := map[State]map[Event]State{
+		StateStopped: {
+			EventStart: StateStarting, EventReady: invalid, EventStop: invalid,
+			EventExitClean: invalid, EventExitError: invalid,
+		},
+		StateStarting: {
+			EventStart: invalid, EventReady: StateRunning, EventStop: StateStopping,
+			EventExitClean: StateStopped, EventExitError: StateCrashed,
+		},
+		StateRunning: {
+			EventStart: invalid, EventReady: invalid, EventStop: StateStopping,
+			EventExitClean: StateStopped, EventExitError: StateCrashed,
+		},
+		StateStopping: {
+			EventStart: invalid, EventReady: invalid, EventStop: invalid,
+			EventExitClean: StateStopped, EventExitError: StateStopped,
+		},
+		StateCrashed: {
+			EventStart: StateStarting, EventReady: invalid, EventStop: invalid,
+			EventExitClean: invalid, EventExitError: invalid,
+		},
+	}
+	for _, from := range States() {
+		for _, ev := range []Event{EventStart, EventReady, EventStop, EventExitClean, EventExitError} {
+			t.Run(string(from)+"/"+ev.String(), func(t *testing.T) {
+				wantState := want[from][ev]
+				got, err := Transition(from, ev)
+				if wantState == invalid {
+					if !errors.Is(err, ErrInvalidTransition) {
+						t.Fatalf("Transition(%s, %s) = %q, %v; want ErrInvalidTransition", from, ev, got, err)
+					}
+					if got != from {
+						t.Errorf("refused Transition(%s, %s) changed state to %q", from, ev, got)
+					}
+					return
+				}
+				if err != nil || got != wantState {
+					t.Errorf("Transition(%s, %s) = %q, %v; want %q", from, ev, got, err, wantState)
+				}
+			})
+		}
+	}
+}
+
+func TestStateValid(t *testing.T) {
+	tests := []struct {
+		give State
+		want bool
+	}{
+		{give: StateStopped, want: true},
+		{give: StateStarting, want: true},
+		{give: StateRunning, want: true},
+		{give: StateStopping, want: true},
+		{give: StateCrashed, want: true},
+		{give: "", want: false},
+		{give: "sleeping", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.give), func(t *testing.T) {
+			if got := tt.give.Valid(); got != tt.want {
+				t.Errorf("State(%q).Valid() = %t, want %t", tt.give, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestStateActive(t *testing.T) {
+	tests := []struct {
+		give State
+		want bool
+	}{
+		{give: StateStopped, want: false},
+		{give: StateStarting, want: true},
+		{give: StateRunning, want: true},
+		{give: StateStopping, want: true},
+		{give: StateCrashed, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.give), func(t *testing.T) {
+			if got := tt.give.Active(); got != tt.want {
+				t.Errorf("State(%q).Active() = %t, want %t", tt.give, got, tt.want)
+			}
+		})
+	}
+}
