@@ -9,7 +9,12 @@ ARCHES := amd64 arm64
 # build info (git tag or pseudo-version), so no -X flags are needed.
 BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"
 
-.PHONY: build build-all test lint clean
+.PHONY: generate build build-all test lint clean
+
+## generate: format .templ files and regenerate *_templ.go (commit the result)
+generate:
+	go tool templ fmt web/templates
+	go tool templ generate
 
 ## build: binary for this machine, in dist/
 build:
@@ -25,10 +30,11 @@ build-linux-%:
 test:
 	go test ./...
 
-## lint: gofmt check, go vet, golangci-lint
+## lint: gofmt and templ fmt checks, go vet, golangci-lint
 lint:
 	@unformatted="$$(gofmt -l .)"; \
 		if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
+	go tool templ fmt -fail web/templates
 	go vet ./...
 	@command -v golangci-lint >/dev/null || \
 		{ echo "golangci-lint not installed: https://golangci-lint.run/welcome/install/"; exit 1; }

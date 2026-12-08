@@ -22,6 +22,14 @@ jobs:
         run: |
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
+      - name: templ fmt
+        run: go tool templ fmt -fail web/templates
+      - name: generated templ code is committed and current
+        run: |
+          go tool templ generate
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "run make generate and commit the result:"; git status --porcelain; git diff; exit 1
+          fi
       - name: go vet
         run: go vet ./...
       - uses: golangci/golangci-lint-action@v9
