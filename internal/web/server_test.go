@@ -38,10 +38,32 @@ func TestHandler(t *testing.T) {
 			wantType:   "text/css",
 			wantContains: []string{
 				"--accent:",
+				"@font-face",
+				"/static/fonts/JetBrainsMono-Regular.woff2",
+				"/static/fonts/JetBrainsMono-Bold.woff2",
 				"light-dark(",
 				`[data-theme="light"]`,
 				`[data-theme="dark"]`,
 			},
+		},
+		{
+			name:       "regular font",
+			givePath:   "/static/fonts/JetBrainsMono-Regular.woff2",
+			wantStatus: http.StatusOK,
+			wantType:   "font/woff2",
+		},
+		{
+			name:       "bold font",
+			givePath:   "/static/fonts/JetBrainsMono-Bold.woff2",
+			wantStatus: http.StatusOK,
+			wantType:   "font/woff2",
+		},
+		{
+			name:         "font license ships with the fonts",
+			givePath:     "/static/fonts/OFL.txt",
+			wantStatus:   http.StatusOK,
+			wantType:     "text/plain",
+			wantContains: []string{"SIL OPEN FONT LICENSE"},
 		},
 		{
 			name:       "home page uses the layout",
