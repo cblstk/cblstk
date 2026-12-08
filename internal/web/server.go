@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
+	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
+	"github.com/a-h/templ"
 )
 
 func init() {
@@ -17,6 +19,7 @@ func init() {
 // NewHandler returns the panel's HTTP handler.
 func NewHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("GET /{$}", templ.Handler(templates.Home()))
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
 	return mux
 }

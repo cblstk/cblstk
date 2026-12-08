@@ -1,0 +1,93 @@
+/*
+ * cblstk theme. Colours come from docs/brand/brand.md: Rose Pine (dark) and
+ * Rose Pine Dawn (light). Templates use these variables only, never hex values.
+ *
+ * Theme: dark unless the OS prefers light. data-theme="light" or "dark" on
+ * <html> overrides the OS either way. Every colour is one light-dark() pair, so
+ * each value is defined once.
+ */
+
+:root {
+	color-scheme: dark light;
+
+	/*                         light     dark */
+	--bg:             light-dark(#FAF4ED, #191724);
+	--surface:        light-dark(#FFFAF3, #1F1D2E);
+	--overlay:        light-dark(#F2E9E1, #26233A);
+	--console:        light-dark(#F2E9E1, #13111C);
+	--text:           light-dark(#575279, #E0DEF4);
+	--subtle:         light-dark(#797593, #908CAA);
+	--muted:          light-dark(#9893A5, #6E6A86);
+	--accent:         light-dark(#B4553F, #EF8E7A); /* ember */
+
+	/* Server states. Always shown with text or an icon too, never colour alone. */
+	--state-running:  light-dark(#56949F, #9CCFD8); /* foam */
+	--state-waking:   light-dark(#EA9D34, #F6C177); /* gold */
+	--state-crashed:  light-dark(#B4637A, #EB6F92); /* love */
+	--state-sleeping: light-dark(#9893A5, #6E6A86); /* muted */
+
+	--font-ui: "JetBrains Mono", ui-monospace, monospace;
+	--font-console: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+}
+
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font-ui);
+	line-height: 1.5;
+}
+
+.ember {
+	color: var(--accent);
+}
+
+.site-header {
+	background: var(--surface);
+	border-bottom: 1px solid var(--overlay);
+	padding: 0.75rem 1.5rem;
+}
+
+.brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.625rem;
+	color: var(--text);
+	text-decoration: none;
+	font-weight: 700;
+	font-size: 1.25rem;
+}
+
+main {
+	padding: 2rem 1.5rem;
+}
+
+.hero h1 {
+	margin: 0;
+	font-size: 2rem;
+}
+
+.pronunciation {
+	color: var(--subtle);
+	font-weight: 400;
+}
+
+.ipa {
+	margin-top: 0.25rem;
+	color: var(--muted);
+	font-size: 0.875rem;
+}

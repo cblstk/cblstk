@@ -6,5 +6,5 @@ import "embed"
 
 // FS holds the assets. List new top-level files or directories here.
 //
-//go:embed *.svg
+//go:embed *.svg css
 var FS embed.FS

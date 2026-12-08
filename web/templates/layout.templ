@@ -1,0 +1,27 @@
+package templates
+
+// Layout is the page frame every panel page renders inside. title is the
+// full document title; brand.md uses "Cobblestack" in titles.
+templ Layout(title string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ title }</title>
+			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>
+			<link rel="stylesheet" href="/static/css/cblstk.css"/>
+		</head>
+		<body>
+			<header class="site-header">
+				<a class="brand" href="/">
+					<img src="/static/logo.svg" alt="" width="32" height="32"/>
+					<span class="wordmark">cbl<span class="ember">stk</span></span>
+				</a>
+			</header>
+			<main>
+				{ children... }
+			</main>
+		</body>
+	</html>
+}

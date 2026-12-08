@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -28,6 +30,41 @@ func TestHandler(t *testing.T) {
 			givePath:   "/static/logo.svg",
 			wantStatus: http.StatusOK,
 			wantType:   "image/svg+xml",
+		},
+		{
+			name:       "stylesheet",
+			givePath:   "/static/css/cblstk.css",
+			wantStatus: http.StatusOK,
+			wantType:   "text/css",
+			wantContains: []string{
+				"--accent:",
+				"light-dark(",
+				`[data-theme="light"]`,
+				`[data-theme="dark"]`,
+			},
+		},
+		{
+			name:       "home page uses the layout",
+			givePath:   "/",
+			wantStatus: http.StatusOK,
+			wantType:   "text/html",
+			wantContains: []string{
+				`<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">`,
+				`<link rel="stylesheet" href="/static/css/cblstk.css">`,
+				`src="/static/logo.svg"`,
+				`cbl<span class="ember">stk</span>`,
+				"<title>Cobblestack</title>",
+			},
+		},
+		{
+			name:       "unknown page",
+			givePath:   "/nope",
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "static css dir has no listing",
+			givePath:   "/static/css/",
+			wantStatus: http.StatusNotFound,
 		},
 		{
 			name:       "static root has no listing",
@@ -93,5 +130,26 @@ func TestBrandAssetsMatchDocs(t *testing.T) {
 				t.Errorf("%s differs from %s", tt.givePath, tt.wantFile)
 			}
 		})
+	}
+}
+
+// CLAUDE.md: templates use the CSS variables from cblstk.css, never hex colours.
+func TestTemplatesHaveNoHexColours(t *testing.T) {
+	hex := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b`)
+	files, err := filepath.Glob("../../web/templates/*.templ")
+	if err != nil {
+		t.Fatalf("glob templates: %v", err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no templates found")
+	}
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		if found := hex.FindAll(src, -1); len(found) > 0 {
+			t.Errorf("%s contains hex colours %q, use a CSS variable from cblstk.css", file, found)
+		}
 	}
 }
