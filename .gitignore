@@ -1,3 +1,20 @@
+# Build output
+/dist/
+/cblstk
+
+# Local development data (servers, database)
+/dev-data/
+
+# Personal Claude Code files
+/CLAUDE.local.md
+/.claude/settings.local.json
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~
+
 # Output of the metric tools (crapper, dryer, mutator) and their coverage runs
 .metrics/
 target/
