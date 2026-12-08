@@ -35,6 +35,9 @@
 ## Server lifecycle
 - States: stopped -> starting -> running -> stopping -> stopped; crashed on bad exit
 - "running" when log line matches `Done (...)! For help`
+- In the UI each state shows its name as text, coloured from brand.md:
+	running = foam, starting and stopping = gold, crashed = love, stopped = muted.
+	"waking" and "sleeping" are reserved for wake-on-join (M4)
 - Each start/stop writes a usage row
 
 ## Console transport
