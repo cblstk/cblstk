@@ -42,3 +42,17 @@ Canonical repo on Forgejo, mirrored to GitHub (CI builds there).
 ## Workflow
 - Start every milestone in plan mode; write the plan to docs/plans/Mx.md and wait for review
 - Ask before changing the data model or the node API
+- For every code change, follow the ub-mode skill as if /ub-mode had been typed
+	- Run crapper, dryer and mutator with --changed, limited to the real Go source dirs:
+		`--changed -s cmd -s internal` (never web/templates, whose *_templ.go files are
+		generated). If a tool is missing or fails to start, skip that step and say so
+	- Commit in small ordered commits, but never push without asking first. This overrides
+		ub-mode's "push to the main line"
+- When touching .templ files, use the golang:templ skill, then run `go tool templ generate`
+	and `go test ./...` before finishing
+- Before committing changes to auth, sessions, process spawning or config defaults, run
+	/security-review and the insecure-defaults audit (/insecure-defaults:audit)
+- When adding or upgrading a Go dependency, run the supply-chain-risk-auditor skill
+	(the "ask before adding a dependency" rule above still applies)
+- Use the forgejo MCP for issues and PRs on cblstk/cblstk (git.h0stb3rry.org). It needs the
+	WireGuard tunnel up: if a call fails, report it instead of retrying

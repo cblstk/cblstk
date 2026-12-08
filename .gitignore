@@ -1,0 +1,3 @@
+# Output of the metric tools (crapper, dryer, mutator) and their coverage runs
+.metrics/
+target/
