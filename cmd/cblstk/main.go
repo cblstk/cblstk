@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/signal"
@@ -98,7 +99,8 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		return exitError
 	}
-	st, err := openStack(ctx, *data, stderr)
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	st, err := openStack(ctx, *data, log)
 	if err != nil {
 		_ = ln.Close()
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
@@ -106,7 +108,7 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "cblstk: serving the panel on http://%s\n", ln.Addr())
 	code := exitOK
-	if err := web.Serve(ctx, ln); err != nil {
+	if err := web.Serve(ctx, ln, st.panel, log); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		code = exitError
 	}

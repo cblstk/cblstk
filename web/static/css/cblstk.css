@@ -108,3 +108,96 @@ main {
 	color: var(--muted);
 	font-size: 0.875rem;
 }
+
+/* Server states (design.md): running foam; starting and stopping gold;
+ * crashed love; stopped muted. The name is always shown as text too. */
+.state {
+	display: inline-block;
+	padding: 0.125rem 0.5rem;
+	border: 1px solid currentColor;
+	border-radius: 0.25rem;
+	font-size: 0.875rem;
+}
+
+.state-running {
+	color: var(--state-running);
+}
+
+.state-starting,
+.state-stopping {
+	color: var(--state-waking);
+}
+
+.state-crashed {
+	color: var(--state-crashed);
+}
+
+.state-stopped {
+	color: var(--state-sleeping);
+}
+
+a {
+	color: var(--accent);
+}
+
+table.servers {
+	border-collapse: collapse;
+}
+
+table.servers th,
+table.servers td {
+	padding: 0.375rem 1rem 0.375rem 0;
+	text-align: left;
+}
+
+table.servers th {
+	color: var(--subtle);
+	font-weight: 400;
+}
+
+.details {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 0.25rem 1rem;
+}
+
+.details dt {
+	color: var(--subtle);
+}
+
+.details dd {
+	margin: 0;
+}
+
+.server-state {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	flex-wrap: wrap;
+	margin: 1.5rem 0;
+}
+
+.server-state form {
+	margin: 0;
+}
+
+button {
+	font: inherit;
+	color: var(--text);
+	background: var(--overlay);
+	border: 1px solid var(--muted);
+	border-radius: 0.25rem;
+	padding: 0.25rem 1rem;
+	cursor: pointer;
+}
+
+button:disabled {
+	color: var(--muted);
+	cursor: default;
+}
+
+.error {
+	color: var(--state-crashed);
+	flex-basis: 100%;
+	margin: 0;
+}

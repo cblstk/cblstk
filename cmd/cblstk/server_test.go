@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -142,7 +143,7 @@ func TestStackStopsServersOnClose(t *testing.T) {
 
 	ctx := context.Background()
 	var logs bytes.Buffer
-	st, err := openStack(ctx, data, &logs)
+	st, err := openStack(ctx, data, slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {
 		t.Fatalf("openStack: %v", err)
 	}

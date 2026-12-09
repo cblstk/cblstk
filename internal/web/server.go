@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
-	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
-	"github.com/a-h/templ"
 )
 
 const (
@@ -28,22 +27,22 @@ func init() {
 
 // NewHandler returns the panel's HTTP handler for a listener on port. Every
 // route is behind guard.
-func NewHandler(port string) http.Handler {
+func NewHandler(port string, p Panel, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /{$}", templ.Handler(templates.Home()))
+	(&pages{panel: p, log: log}).register(mux)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
 	return guard(mux, port)
 }
 
 // Serve serves the panel on ln until ctx is canceled, then shuts down
 // gracefully, giving open requests up to shutdownTimeout to finish.
-func Serve(ctx context.Context, ln net.Listener) error {
+func Serve(ctx context.Context, ln net.Listener, p Panel, log *slog.Logger) error {
 	_, port, err := net.SplitHostPort(ln.Addr().String())
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
 	srv := &http.Server{
-		Handler:           NewHandler(port),
+		Handler:           NewHandler(port, p, log),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	// Every path below receives from errc exactly once, so the server

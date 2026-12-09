@@ -1,0 +1,79 @@
+package templates
+
+import "strconv"
+
+// ServerList is the start page: the hero and every server.
+templ ServerList(rows []ServerRow) {
+	@Layout("Cobblestack") {
+		<section class="hero">
+			<h1>cbl<span class="ember">stk</span> <span class="pronunciation">[cobblestack]</span></h1>
+			<p class="ipa">[ˈkɒb.əl.stæk]</p>
+		</section>
+		if len(rows) == 0 {
+			<p data-testid="no-servers">No servers yet. Add one with <code>cblstk server add</code>.</p>
+		} else {
+			<table class="servers" data-testid="server-list">
+				<thead>
+					<tr><th>Server</th><th>State</th><th>Memory</th><th>Port</th></tr>
+				</thead>
+				<tbody>
+					for _, row := range rows {
+						<tr data-testid="server-row">
+							<td><a href={ templ.URL(row.URL) }>{ row.Name }</a></td>
+							<td>@badge(row.StateLabel, row.StateClass)</td>
+							<td>{ strconv.Itoa(row.MemMB) } MB</td>
+							<td>{ strconv.Itoa(row.Port) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	}
+}
+
+// Server is the page of one server: its details and its state block.
+templ Server(page ServerPage) {
+	@Layout(page.Name + " - Cobblestack") {
+		<p><a href="/">All servers</a></p>
+		<h1 data-testid="server-name">{ page.Name }</h1>
+		<dl class="details">
+			<dt>Memory</dt>
+			<dd>{ strconv.Itoa(page.MemMB) } MB</dd>
+			<dt>Port</dt>
+			<dd>{ strconv.Itoa(page.Port) }</dd>
+			<dt>Directory</dt>
+			<dd><code>{ page.Dir }</code></dd>
+		</dl>
+		@State(page.State)
+	}
+}
+
+// State is a server's state badge and its Start and Stop buttons. It
+// replaces itself with a fresh copy every 2 s and after every action. The
+// forms also work without JavaScript.
+templ State(s StateView) {
+	<div
+		id="server-state"
+		class="server-state"
+		data-testid="server-state"
+		hx-get={ templ.URL(s.StateURL) }
+		hx-trigger="every 2s"
+		hx-swap="outerHTML"
+	>
+		@badge(s.Label, s.Class)
+		<form method="post" action={ templ.URL(s.StartURL) } hx-post={ templ.URL(s.StartURL) } hx-target="#server-state" hx-swap="outerHTML">
+			<button type="submit" data-testid="start" disabled?={ !s.CanStart }>Start</button>
+		</form>
+		<form method="post" action={ templ.URL(s.StopURL) } hx-post={ templ.URL(s.StopURL) } hx-target="#server-state" hx-swap="outerHTML">
+			<button type="submit" data-testid="stop" disabled?={ !s.CanStop }>Stop</button>
+		</form>
+		if s.Error != "" {
+			<p class="error" role="alert" data-testid="action-error">{ s.Error }</p>
+		}
+	</div>
+}
+
+// badge shows a state by name, coloured by class: never by colour alone.
+templ badge(label, class string) {
+	<span class={ "state", class } data-testid="state">{ label }</span>
+}

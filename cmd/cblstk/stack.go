@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -52,21 +51,20 @@ type stack struct {
 }
 
 // openStack opens the data directory and starts a local node with the
-// process runner and the panel on top of it. Errors from recording state
-// are logged to logOut.
+// process runner and the panel on top of it, logging to log.
 //
 // It ignores ctx's cancellation: setup is short and runs to the end, so a
 // Ctrl-C during it never cuts a migration or reconcile short; the caller
 // then shuts down. The panel also records until close has the node close
 // its watch, so it outlives ctx and gets the last stops.
-func openStack(ctx context.Context, dataDir string, logOut io.Writer) (*stack, error) {
+func openStack(ctx context.Context, dataDir string, log *slog.Logger) (*stack, error) {
 	ctx = context.WithoutCancel(ctx)
 	database, serversDir, err := openData(ctx, dataDir)
 	if err != nil {
 		return nil, err
 	}
 	nd := node.NewLocal(&runner.Process{Root: serversDir})
-	svc, err := panel.New(ctx, database, nd, slog.New(slog.NewTextHandler(logOut, nil)))
+	svc, err := panel.New(ctx, database, nd, log)
 	if err != nil {
 		_ = database.Close()
 		return nil, err
