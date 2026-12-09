@@ -6,6 +6,7 @@ tool github.com/a-h/templ/cmd/templ
 
 require (
 	github.com/a-h/templ v0.3.1118
+	github.com/coder/websocket v1.8.16
 	modernc.org/sqlite v1.64.0
 )
 
