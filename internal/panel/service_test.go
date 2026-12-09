@@ -29,9 +29,15 @@ type fakeNode struct {
 	commands []string
 	history  []byte
 	unknown  bool // StreamConsole reports the server as unknown
+	live     []nodeapi.Status
+	listErr  error
 }
 
-func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) { return nil, nil }
+func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.live, f.listErr
+}
 
 func (f *fakeNode) StartServer(_ context.Context, s nodeapi.Server) error {
 	f.mu.Lock()
@@ -391,5 +397,65 @@ func TestDoneWhenTheNodeClosesWatch(t *testing.T) {
 	case <-svc.Done():
 	case <-time.After(5 * time.Second):
 		t.Fatal("Done did not close after the node closed its watch")
+	}
+}
+
+// The node knows a server's new state as soon as an action returns; the
+// database catches up when the panel records the event. Pages must show
+// the node's state, or a fresh Start would still read "stopped".
+func TestStateComesFromTheNode(t *testing.T) {
+	tests := []struct {
+		name     string
+		live     []nodeapi.Status
+		listErr  error
+		want     map[int64]nodeapi.State
+		wantLogs string
+	}{
+		{
+			name: "node runs one of them",
+			live: []nodeapi.Status{{ServerID: 1, State: nodeapi.StateStarting}},
+			want: map[int64]nodeapi.State{1: nodeapi.StateStarting, 2: nodeapi.StateStopped},
+		},
+		{
+			name: "node knows a server the panel does not",
+			live: []nodeapi.Status{{ServerID: 9, State: nodeapi.StateRunning}, {ServerID: 2, State: nodeapi.StateCrashed}},
+			want: map[int64]nodeapi.State{1: nodeapi.StateStopped, 2: nodeapi.StateCrashed},
+		},
+		{
+			name:     "node unreachable: the recorded state, logged",
+			live:     []nodeapi.Status{{ServerID: 1, State: nodeapi.StateRunning}},
+			listErr:  errors.New("node gone"),
+			want:     map[int64]nodeapi.State{1: nodeapi.StateStopped, 2: nodeapi.StateStopped},
+			wantLogs: "node gone",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t, seedDemo, seedOther)
+			f.node.live, f.node.listErr = tt.live, tt.listErr
+			ctx := context.Background()
+			list, err := f.svc.Servers(ctx)
+			if err != nil {
+				t.Fatalf("Servers: %v", err)
+			}
+			if len(list) != 2 {
+				t.Fatalf("Servers = %+v, want 2", list)
+			}
+			for _, srv := range list {
+				if srv.State != tt.want[srv.ID] {
+					t.Errorf("Servers: server %d is %s, want %s", srv.ID, srv.State, tt.want[srv.ID])
+				}
+				one, err := f.svc.Server(ctx, srv.ID)
+				if err != nil || one.State != tt.want[srv.ID] {
+					t.Errorf("Server(%d) = %s, %v; want %s", srv.ID, one.State, err, tt.want[srv.ID])
+				}
+			}
+			if !strings.Contains(f.logs.String(), tt.wantLogs) {
+				t.Errorf("logs %q, want %q", f.logs, tt.wantLogs)
+			}
+			if got := f.query(t, "SELECT state FROM servers WHERE id = 1"); got != "stopped" {
+				t.Errorf("recorded state = %s; reading must not write", got)
+			}
+		})
 	}
 }

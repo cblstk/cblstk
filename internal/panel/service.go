@@ -106,6 +106,51 @@ func (s *Service) record(ctx context.Context, ev nodeapi.StateEvent) error {
 	return tx.Commit()
 }
 
+// Servers lists every server, by name, with its current state (see Server).
+func (s *Service) Servers(ctx context.Context) ([]Server, error) {
+	list, err := s.Store.Servers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	live := s.liveStates(ctx)
+	for i := range list {
+		if st, ok := live[list[i].ID]; ok {
+			list[i].State = st
+		}
+	}
+	return list, nil
+}
+
+// Server returns server id with its current state: the node's while the
+// node knows the server, else the recorded one. The database records a
+// change only when the consumer gets to its event, so a page rendered
+// right after Start would otherwise still show the old state.
+func (s *Service) Server(ctx context.Context, id int64) (Server, error) {
+	srv, err := s.Store.Server(ctx, id)
+	if err != nil {
+		return Server{}, err
+	}
+	if st, ok := s.liveStates(ctx)[id]; ok {
+		srv.State = st
+	}
+	return srv, nil
+}
+
+// liveStates asks the node for the state of every server it knows. If the
+// node cannot answer, callers fall back to the recorded states.
+func (s *Service) liveStates(ctx context.Context) map[int64]nodeapi.State {
+	list, err := s.node.ListServers(ctx)
+	if err != nil {
+		s.log.Warn("list node servers; showing recorded states", "err", err)
+		return nil
+	}
+	states := make(map[int64]nodeapi.State, len(list))
+	for _, st := range list {
+		states[st.ServerID] = st.State
+	}
+	return states
+}
+
 // Start asks the node to start server id with its stored spec.
 func (s *Service) Start(ctx context.Context, id int64) error {
 	srv, err := s.Server(ctx, id)
