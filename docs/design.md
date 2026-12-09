@@ -1,18 +1,45 @@
-# Design - M0/M1
+# Design - M0 to M2
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
 - M1: start/stop a server and a live console in the browser (no auth yet, dev only,
 	bound to 127.0.0.1)
+- M2: local accounts, sessions, per-server roles, admin pages, and running behind a
+	TLS reverse proxy
 
 ## Data model (SQLite)
-- users(id, username, password_hash, totp_secret, oidc_sub, created_at)
+- users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
+	disabled, created_at)  -- users are disabled, never deleted
+- sessions(token_hash, user_id, created_at, last_seen_at, expires_at)  -- SHA-256 of the token
 - servers(id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb,
 	state, created_at)
 - server_roles(user_id, server_id, role)  -- owner | operator | viewer
 - nodes(id, name, api_url, token_hash)    -- one row "local" in v1
 - usage(server_id, started_at, stopped_at, mem_limit_mb)  -- for quotas/billing later
-- audit_log(id, user_id, server_id, action, at)
+- audit_log(id, user_id, server_id, action, detail, at)
+
+## Auth (M2, details in docs/plans/M2.md)
+- Passwords: argon2id (t=3, m=64 MiB, p=4) in PHC strings; 12 to 256 characters.
+	Optional TOTP (RFC 6238, SHA-1, 6 digits, 30 s, +-1 step, no code used twice)
+- No default account and no setup wizard: the first admin comes from
+	`cblstk user add -admin`, which prints a generated password once
+- Sessions: random 32-byte token in an HttpOnly, SameSite=Lax cookie (Secure behind
+	`-public-url`); 7 days idle, 30 days at most; a new token on every login
+- Logins are rate-limited per username (lockout doubling from 1 to 15 minutes) and per
+	client IP; every failure looks the same
+- Permissions are decided in the panel only: every Service method the web calls takes the
+	acting user. No role on a server means 404; too weak a role means 403
+
+| Action | viewer | operator | owner | admin |
+|---|---|---|---|---|
+| see the server, its state and console output | yes | yes | yes | yes |
+| start, stop, send console commands | | yes | yes | yes |
+| grant and revoke viewer and operator on the server | | | yes | yes |
+| grant and revoke owner | | | | yes |
+| manage users | | | | yes |
+
+- Exposure: loopback only by default. With `-public-url https://...` cblstk listens on any
+	address and a reverse proxy terminates TLS; the public host joins the Host allowlist
 
 ## Runner interface (internal/runner)
 	type Runner interface {
@@ -50,5 +77,5 @@
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
-- M2 auth + roles, M3 systemd runner on the Pi, M4 backups/stats/wake-on-join,
+- M3 systemd runner on the Pi, M4 backups/stats/wake-on-join,
 	M5 server creation, Modrinth, OIDC, Docker image
