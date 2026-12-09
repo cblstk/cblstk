@@ -1,0 +1,395 @@
+package panel
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/db"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+)
+
+// fakeNode records what the panel asks of it. The test feeds state events
+// through events, which Watch hands out as is.
+type fakeNode struct {
+	events chan nodeapi.StateEvent
+
+	mu       sync.Mutex
+	err      error // returned by every action when set
+	started  []nodeapi.Server
+	stopped  []int64
+	commands []string
+	history  []byte
+	unknown  bool // StreamConsole reports the server as unknown
+}
+
+func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) { return nil, nil }
+
+func (f *fakeNode) StartServer(_ context.Context, s nodeapi.Server) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.started = append(f.started, s)
+	return f.err
+}
+
+func (f *fakeNode) StopServer(_ context.Context, id int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = append(f.stopped, id)
+	return f.err
+}
+
+func (f *fakeNode) SendCommand(_ context.Context, _ int64, cmd string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.commands = append(f.commands, cmd)
+	return f.err
+}
+
+func (f *fakeNode) StreamConsole(context.Context, int64) ([]byte, <-chan []byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.unknown {
+		return nil, nil, nodeapi.ErrUnknownServer
+	}
+	live := make(chan []byte, 1)
+	live <- []byte("live")
+	return f.history, live, f.err
+}
+
+func (f *fakeNode) Stats(context.Context, int64) (nodeapi.Stats, error) {
+	return nodeapi.Stats{}, nil
+}
+
+func (f *fakeNode) Watch(context.Context) <-chan nodeapi.StateEvent { return f.events }
+
+// emit hands ev to the panel and returns once it is recorded: the consumer
+// takes the next event only after finishing the last one.
+func (f *fakeNode) emit(ev nodeapi.StateEvent) {
+	f.events <- ev
+	f.events <- nodeapi.StateEvent{ServerID: -1, To: nodeapi.StateRunning} // a no-op barrier
+}
+
+type fixture struct {
+	db   *sql.DB
+	node *fakeNode
+	svc  *Service
+	logs *bytes.Buffer
+}
+
+// newFixture opens a fresh database, runs seed against it, then starts the
+// service on a fake node.
+func newFixture(t *testing.T, seed ...string) *fixture {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "cblstk.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	for _, q := range seed {
+		if _, err := database.ExecContext(ctx, q); err != nil {
+			t.Fatalf("seed %q: %v", q, err)
+		}
+	}
+	f := &fixture{db: database, node: &fakeNode{events: make(chan nodeapi.StateEvent)}, logs: &bytes.Buffer{}}
+	log := slog.New(slog.NewTextHandler(f.logs, nil))
+	f.svc, err = New(ctx, database, f.node, log)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		<-f.svc.Done()
+		_ = database.Close()
+	})
+	return f
+}
+
+const (
+	seedDemo = `INSERT INTO servers (id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb)
+		VALUES (1, 'demo', 1, '/srv/demo', 'server.jar', 'java', '["-XX:+UseG1GC","-Dname=a b"]', 25565, 2048)`
+	seedOther = `INSERT INTO servers (id, name, node_id, dir, jar, java_path, port, mem_limit_mb)
+		VALUES (2, 'another', 1, '/srv/another', 'paper.jar', '/usr/bin/java', 25566, 1024)`
+)
+
+func (f *fixture) query(t *testing.T, q string) string {
+	t.Helper()
+	var s sql.NullString
+	if err := f.db.QueryRowContext(context.Background(), q).Scan(&s); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	return s.String
+}
+
+var t0 = time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+
+func event(id int64, from, to nodeapi.State, minute int) nodeapi.StateEvent {
+	return nodeapi.StateEvent{ServerID: id, From: from, To: to, At: t0.Add(time.Duration(minute) * time.Minute)}
+}
+
+func TestRecordStateAndUsage(t *testing.T) {
+	f := newFixture(t, seedDemo)
+	steps := []struct {
+		ev        nodeapi.StateEvent
+		wantState string
+		wantUsage string // every usage row as started|stopped|mem, by start
+	}{
+		{
+			ev:        event(1, nodeapi.StateStopped, nodeapi.StateStarting, 0),
+			wantState: "starting",
+			wantUsage: "2026-12-09T10:00:00.000Z||2048",
+		},
+		{
+			ev:        event(1, nodeapi.StateStarting, nodeapi.StateRunning, 1),
+			wantState: "running",
+			wantUsage: "2026-12-09T10:00:00.000Z||2048",
+		},
+		{
+			ev:        event(1, nodeapi.StateRunning, nodeapi.StateStopping, 5),
+			wantState: "stopping",
+			wantUsage: "2026-12-09T10:00:00.000Z||2048",
+		},
+		{
+			ev:        event(1, nodeapi.StateStopping, nodeapi.StateStopped, 6),
+			wantState: "stopped",
+			wantUsage: "2026-12-09T10:00:00.000Z|2026-12-09T10:06:00.000Z|2048",
+		},
+		{
+			ev:        event(1, nodeapi.StateStopped, nodeapi.StateStarting, 10),
+			wantState: "starting",
+			wantUsage: "2026-12-09T10:00:00.000Z|2026-12-09T10:06:00.000Z|2048,2026-12-09T10:10:00.000Z||2048",
+		},
+		{
+			ev:        event(1, nodeapi.StateStarting, nodeapi.StateCrashed, 11),
+			wantState: "crashed",
+			wantUsage: "2026-12-09T10:00:00.000Z|2026-12-09T10:06:00.000Z|2048,2026-12-09T10:10:00.000Z|2026-12-09T10:11:00.000Z|2048",
+		},
+	}
+	for _, st := range steps {
+		f.node.emit(st.ev)
+		if got := f.query(t, "SELECT state FROM servers WHERE id = 1"); got != st.wantState {
+			t.Errorf("after %s -> %s: state = %q, want %q", st.ev.From, st.ev.To, got, st.wantState)
+		}
+		got := f.query(t, `SELECT group_concat(started_at || '|' || coalesce(stopped_at, '') || '|' || mem_limit_mb, ',')
+			FROM (SELECT * FROM usage WHERE server_id = 1 ORDER BY started_at)`)
+		if got != st.wantUsage {
+			t.Errorf("after %s -> %s: usage = %q, want %q", st.ev.From, st.ev.To, got, st.wantUsage)
+		}
+	}
+	if f.logs.Len() != 0 {
+		t.Errorf("unexpected log output: %s", f.logs)
+	}
+}
+
+func TestRecordUnknownServerIsLogged(t *testing.T) {
+	f := newFixture(t, seedDemo)
+	f.node.emit(event(99, nodeapi.StateStopped, nodeapi.StateStarting, 0))
+	if got := f.query(t, "SELECT count(*) FROM usage"); got != "0" {
+		t.Errorf("usage rows = %s, want 0", got)
+	}
+	if !strings.Contains(f.logs.String(), "server_id=99") {
+		t.Errorf("logs = %q, want a failure for server 99", f.logs)
+	}
+	// The consumer keeps going after a failure.
+	f.node.emit(event(1, nodeapi.StateStopped, nodeapi.StateStarting, 1))
+	if got := f.query(t, "SELECT state FROM servers WHERE id = 1"); got != "starting" {
+		t.Errorf("state after a failed event = %q, want starting", got)
+	}
+}
+
+func TestReconcileAtStart(t *testing.T) {
+	f := newFixture(t,
+		seedDemo, seedOther,
+		`INSERT INTO servers (id, name, node_id, dir, jar, java_path, port, mem_limit_mb, state)
+			VALUES (3, 'c', 1, '/srv/c', 's.jar', 'java', 1, 512, 'crashed'),
+			       (4, 'd', 1, '/srv/d', 's.jar', 'java', 1, 512, 'starting'),
+			       (5, 'e', 1, '/srv/e', 's.jar', 'java', 1, 512, 'stopping')`,
+		`UPDATE servers SET state = 'running' WHERE id = 1`,
+		`INSERT INTO usage (server_id, started_at, stopped_at, mem_limit_mb) VALUES
+			(1, '2026-01-01T00:00:00.000Z', NULL, 2048),
+			(2, '2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z', 1024)`,
+	)
+	if got := f.query(t, "SELECT group_concat(id || '=' || state, ',') FROM (SELECT * FROM servers ORDER BY id)"); got != "1=stopped,2=stopped,3=crashed,4=stopped,5=stopped" {
+		t.Errorf("states after reconcile = %s", got)
+	}
+	if got := f.query(t, "SELECT count(*) FROM usage WHERE stopped_at IS NULL"); got != "0" {
+		t.Errorf("open usage rows after reconcile = %s, want 0", got)
+	}
+	if got := f.query(t, "SELECT stopped_at FROM usage WHERE server_id = 2"); got != "2026-01-01T01:00:00.000Z" {
+		t.Errorf("a closed usage row changed: stopped_at = %s", got)
+	}
+	closed, err := time.Parse(timeFormat, f.query(t, "SELECT stopped_at FROM usage WHERE server_id = 1"))
+	if err != nil || time.Since(closed) > time.Minute || time.Since(closed) < 0 {
+		t.Errorf("open usage row closed at %v (%v), want now", closed, err)
+	}
+}
+
+func TestServers(t *testing.T) {
+	f := newFixture(t, seedDemo, seedOther)
+	ctx := context.Background()
+	list, err := f.svc.Servers(ctx)
+	if err != nil {
+		t.Fatalf("Servers: %v", err)
+	}
+	demo := Server{
+		ID: 1, Name: "demo", Dir: "/srv/demo", Jar: "server.jar", JavaPath: "java",
+		JavaArgs: []string{"-XX:+UseG1GC", "-Dname=a b"}, Port: 25565, MemLimitMB: 2048, State: nodeapi.StateStopped,
+	}
+	another := Server{
+		ID: 2, Name: "another", Dir: "/srv/another", Jar: "paper.jar", JavaPath: "/usr/bin/java",
+		Port: 25566, MemLimitMB: 1024, State: nodeapi.StateStopped,
+	}
+	if !reflect.DeepEqual(list, []Server{another, demo}) {
+		t.Errorf("Servers = %+v, want another then demo", list)
+	}
+	got, err := f.svc.Server(ctx, 1)
+	if err != nil || !reflect.DeepEqual(got, demo) {
+		t.Errorf("Server(1) = %+v, %v; want %+v", got, err, demo)
+	}
+	if _, err := f.svc.Server(ctx, 42); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Server(42): %v, want ErrNotFound", err)
+	}
+}
+
+func TestServerBadJavaArgs(t *testing.T) {
+	f := newFixture(t, seedDemo, `UPDATE servers SET java_args = 'not json' WHERE id = 1`)
+	if _, err := f.svc.Server(context.Background(), 1); err == nil {
+		t.Error("Server with unreadable java_args succeeded")
+	}
+	if _, err := f.svc.Servers(context.Background()); err == nil {
+		t.Error("Servers with unreadable java_args succeeded")
+	}
+}
+
+func TestActions(t *testing.T) {
+	f := newFixture(t, seedDemo)
+	ctx := context.Background()
+
+	if err := f.svc.Start(ctx, 1); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	want := nodeapi.Server{
+		ID: 1, Dir: "/srv/demo", Jar: "server.jar", JavaPath: "java",
+		JavaArgs: []string{"-XX:+UseG1GC", "-Dname=a b"}, MemLimitMB: 2048,
+	}
+	if !reflect.DeepEqual(f.node.started, []nodeapi.Server{want}) {
+		t.Errorf("node started %+v, want %+v", f.node.started, want)
+	}
+	if err := f.svc.Stop(ctx, 1); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if err := f.svc.SendCommand(ctx, 1, "say hi"); err != nil {
+		t.Fatalf("SendCommand: %v", err)
+	}
+	if !reflect.DeepEqual(f.node.stopped, []int64{1}) || !reflect.DeepEqual(f.node.commands, []string{"say hi"}) {
+		t.Errorf("node stopped %v and got commands %q", f.node.stopped, f.node.commands)
+	}
+
+	errNode := errors.New("node says no")
+	f.node.err = errNode
+	for name, call := range map[string]func() error{
+		"Start":       func() error { return f.svc.Start(ctx, 1) },
+		"Stop":        func() error { return f.svc.Stop(ctx, 1) },
+		"SendCommand": func() error { return f.svc.SendCommand(ctx, 1, "list") },
+	} {
+		if err := call(); !errors.Is(err, errNode) {
+			t.Errorf("%s: %v, want the node's error", name, err)
+		}
+	}
+}
+
+func TestActionsOnUnknownServer(t *testing.T) {
+	f := newFixture(t, seedDemo)
+	ctx := context.Background()
+	for name, call := range map[string]func() error{
+		"Start":       func() error { return f.svc.Start(ctx, 42) },
+		"Stop":        func() error { return f.svc.Stop(ctx, 42) },
+		"SendCommand": func() error { return f.svc.SendCommand(ctx, 42, "list") },
+		"Console":     func() error { _, _, err := f.svc.Console(ctx, 42); return err },
+	} {
+		if err := call(); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v, want ErrNotFound", name, err)
+		}
+	}
+	if len(f.node.started)+len(f.node.stopped)+len(f.node.commands) != 0 {
+		t.Error("the node was asked about a server the panel does not have")
+	}
+}
+
+func TestConsole(t *testing.T) {
+	f := newFixture(t, seedDemo)
+	ctx := context.Background()
+
+	f.node.history = []byte("hello\n")
+	history, live, err := f.svc.Console(ctx, 1)
+	if err != nil || string(history) != "hello\n" || string(<-live) != "live" {
+		t.Errorf("Console = %q, live, %v; want the node's history and live output", history, err)
+	}
+
+	// A server the node has never run has an empty console that is closed.
+	f.node.unknown = true
+	history, live, err = f.svc.Console(ctx, 1)
+	if err != nil || len(history) != 0 {
+		t.Fatalf("Console of a never-started server = %q, %v; want empty and no error", history, err)
+	}
+	if _, open := <-live; open {
+		t.Error("live channel of a never-started server is open")
+	}
+
+	f.node.unknown = false
+	errNode := errors.New("node says no")
+	f.node.err = errNode
+	if _, _, err := f.svc.Console(ctx, 1); !errors.Is(err, errNode) {
+		t.Errorf("Console: %v, want the node's error", err)
+	}
+}
+
+func TestDoneAfterCancel(t *testing.T) {
+	f := newFixture(t)
+	select {
+	case <-f.svc.Done():
+		t.Fatal("Done closed while the context is live")
+	default:
+	}
+	// Cleanup cancels the context and waits on Done; reaching the end of
+	// the test with cleanup passing proves it closes.
+}
+
+func TestNewFailsWithoutDatabase(t *testing.T) {
+	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "cblstk.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	database.Close()
+	node := &fakeNode{events: make(chan nodeapi.StateEvent)}
+	if _, err := New(context.Background(), database, node, slog.New(slog.DiscardHandler)); err == nil {
+		t.Error("New on a closed database succeeded")
+	}
+}
+
+func TestDoneWhenTheNodeClosesWatch(t *testing.T) {
+	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "cblstk.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	node := &fakeNode{events: make(chan nodeapi.StateEvent)}
+	svc, err := New(context.Background(), database, node, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	close(node.events)
+	select {
+	case <-svc.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("Done did not close after the node closed its watch")
+	}
+}
