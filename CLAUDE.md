@@ -35,7 +35,7 @@ Canonical repo on Forgejo, mirrored to GitHub (CI builds there).
 - UI work: follow docs/brand/brand.md (colors, fonts, logo) - use CSS variables, never hardcode hex values in templates
 
 ## Safety
-- Never touch /home/pi/fabric_server, mc-server.sh or the mc-fabric* systemd units
+- Never touch Minecraft servers, scripts or systemd units that cblstk did not create
 - Never run anything as root; never edit system files without asking
 - Dev uses ./dev-data and the process runner only
 
@@ -54,5 +54,5 @@ Canonical repo on Forgejo, mirrored to GitHub (CI builds there).
 	/security-review and the insecure-defaults audit (/insecure-defaults:audit)
 - When adding or upgrading a Go dependency, run the supply-chain-risk-auditor skill
 	(the "ask before adding a dependency" rule above still applies)
-- Use the forgejo MCP for issues and PRs on cblstk/cblstk (git.h0stb3rry.org). It needs the
-	WireGuard tunnel up: if a call fails, report it instead of retrying
+- Use the forgejo MCP for issues and PRs on cblstk/cblstk (git.h0stb3rry.org). If a call
+	fails, report it instead of retrying
