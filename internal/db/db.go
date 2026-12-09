@@ -25,13 +25,7 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	// Create the file owner-only before SQLite does: it will hold password
-	// hashes, and SQLite gives the -wal and -shm files the same mode.
-	f, err := os.OpenFile(abs, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("open database: %w", err)
-	}
-	if err := f.Close(); err != nil {
+	if err := ownerOnly(abs); err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	db, err := sql.Open("sqlite", dsn(abs))
@@ -43,6 +37,26 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open database %s: %w", abs, err)
 	}
 	return db, nil
+}
+
+// ownerOnly creates the database file owner-only before SQLite opens it,
+// or makes an existing one owner-only again, with any -wal and -shm files
+// left from an earlier run. The database holds password hashes and TOTP
+// secrets; SQLite gives new -wal and -shm files the database's mode.
+func ownerOnly(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // dsn builds the driver's connection string. Every connection enforces

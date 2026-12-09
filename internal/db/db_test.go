@@ -270,3 +270,34 @@ func TestEmbeddedMigrationsLoad(t *testing.T) {
 		t.Errorf("first embedded migration = %v, want 0001_init.sql", ms)
 	}
 }
+
+// TestOpenTightensLooseFiles checks that a database left readable by
+// others, by hand or by a restored backup, is made owner-only again before
+// it is used, with the -wal and -shm files of a run still holding them: they
+// hold password hashes and TOTP secrets too.
+func TestOpenTightensLooseFiles(t *testing.T) {
+	first, path := openTemp(t, "cblstk.db")
+	if _, err := first.ExecContext(t.Context(), `INSERT INTO users (username, password_hash) VALUES ('alice', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{path, path + "-wal", path + "-shm"}
+	for _, p := range files {
+		if err := os.Chmod(p, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	second, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = second.Close() })
+	for _, p := range files {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Errorf("%s mode = %o, want 600", filepath.Base(p), mode)
+		}
+	}
+}
