@@ -541,3 +541,88 @@ func TestLocalWatch(t *testing.T) {
 	}
 	wantEvent(t, events, 1, nodeapi.StateRunning, nodeapi.StateStopping)
 }
+
+func TestLocalShutdown(t *testing.T) {
+	n, r, events := newTestNode(t)
+	ctx := context.Background()
+	running := startRunning(t, n, r, events, 1)
+	if err := n.StartServer(ctx, testServer(2)); err != nil {
+		t.Fatalf("StartServer: %v", err)
+	}
+	wantEvent(t, events, 2, nodeapi.StateStopped, nodeapi.StateStarting)
+	starting := r.last()
+
+	result := make(chan error, 1)
+	go func() { result <- n.Shutdown(ctx) }()
+
+	// Both servers are asked to stop, in either order.
+	got := map[int64]nodeapi.State{}
+	for range 2 {
+		ev := nextEvent(t, events)
+		got[ev.ServerID] = ev.From
+		if ev.To != nodeapi.StateStopping || ev.ExitCode != 0 {
+			t.Errorf("shutdown moved server %d to %s with exit code %d, want stopping and 0", ev.ServerID, ev.To, ev.ExitCode)
+		}
+	}
+	if got[1] != nodeapi.StateRunning || got[2] != nodeapi.StateStarting {
+		t.Errorf("stopped from %v, want 1 from running and 2 from starting", got)
+	}
+	<-running.stopped
+	<-starting.stopped
+	select {
+	case err := <-result:
+		t.Fatalf("Shutdown returned %v before the servers exited", err)
+	default:
+	}
+
+	running.exit(0, nil)
+	starting.exit(-1, nil)
+	for range 2 {
+		if ev := nextEvent(t, events); ev.To != nodeapi.StateStopped {
+			t.Errorf("server %d ended %s, want stopped", ev.ServerID, ev.To)
+		}
+	}
+	if err := <-result; err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	// Every change was delivered, then the watch closed.
+	if ev, open := <-events; open {
+		t.Errorf("watch still open after shutdown, got %+v", ev)
+	}
+	if _, open := <-n.Watch(ctx); open {
+		t.Error("a watch after shutdown is open")
+	}
+	if err := n.StartServer(ctx, testServer(1)); !errors.Is(err, ErrClosed) {
+		t.Errorf("StartServer after shutdown: %v, want ErrClosed", err)
+	}
+}
+
+func TestLocalShutdownTimesOut(t *testing.T) {
+	n, r, events := newTestNode(t)
+	inst := startRunning(t, n, r, events, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := n.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Shutdown with a server that never exits: %v, want DeadlineExceeded", err)
+	}
+	<-inst.stopped
+	// The watch still closes, so the panel is never left waiting.
+	timeout := time.After(5 * time.Second)
+	for open := true; open; {
+		select {
+		case _, open = <-events:
+		case <-timeout:
+			t.Fatal("watch did not close after a timed-out shutdown")
+		}
+	}
+}
+
+func TestLocalShutdownIdle(t *testing.T) {
+	n, _, events := newTestNode(t)
+	if err := n.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown with nothing running: %v", err)
+	}
+	if _, open := <-events; open {
+		t.Error("watch open after shutdown")
+	}
+}

@@ -3,6 +3,7 @@ package node
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,13 +23,18 @@ const (
 	maxCommand = 1024
 )
 
+// ErrClosed means the node has shut down and starts nothing.
+var ErrClosed = errors.New("node is shut down")
+
 // Local is a node that runs servers on this machine. It implements
 // nodeapi.API. Every state change happens under one lock, in the order the
 // watchers see it.
 type Local struct {
-	runner runner.Runner
+	runner      runner.Runner
+	supervisors sync.WaitGroup
 
 	mu       sync.Mutex
+	closed   bool
 	servers  map[int64]*server
 	watchers map[*watcher]struct{}
 }
@@ -65,6 +71,9 @@ func (n *Local) ListServers(_ context.Context) ([]nodeapi.Status, error) {
 func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.closed {
+		return fmt.Errorf("start server %d: %w", s.ID, ErrClosed)
+	}
 	srv := n.servers[s.ID]
 	if srv == nil {
 		srv = &server{id: s.ID, state: nodeapi.StateStopped, console: newConsole(historySize)}
@@ -86,7 +95,7 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 	srv.inst = inst
 	srv.console.begin()
 	n.fire(srv, nodeapi.EventStart, 0)
-	go n.supervise(srv, inst)
+	n.supervisors.Go(func() { n.supervise(srv, inst) })
 	return nil
 }
 
@@ -143,9 +152,48 @@ func (n *Local) StopServer(_ context.Context, id int64) error {
 	case !n.fire(srv, nodeapi.EventStop, 0):
 		return fmt.Errorf("stop server %d: %w", id, nodeapi.ErrNotRunning)
 	}
-	// Stop escalates to SIGKILL, so it returns once the process is gone.
-	go func(inst runner.Instance) { _ = inst.Stop(context.Background()) }(srv.inst)
+	stopInBackground(srv.inst)
 	return nil
+}
+
+// stopInBackground stops inst without waiting. Stop escalates to SIGKILL,
+// so the goroutine ends once the process is gone.
+func stopInBackground(inst runner.Instance) {
+	go func() { _ = inst.Stop(context.Background()) }()
+}
+
+// Shutdown stops every server and waits until they have exited and their
+// last state changes are queued, or until ctx ends. Then it closes every
+// watch channel once what was queued has been delivered. The node starts
+// nothing afterwards.
+func (n *Local) Shutdown(ctx context.Context) error {
+	n.mu.Lock()
+	n.closed = true
+	for _, srv := range n.servers {
+		if n.fire(srv, nodeapi.EventStop, 0) {
+			stopInBackground(srv.inst)
+		}
+	}
+	n.mu.Unlock()
+
+	exited := make(chan struct{})
+	go func() {
+		n.supervisors.Wait()
+		close(exited)
+	}()
+	var err error
+	select {
+	case <-exited:
+	case <-ctx.Done():
+		err = fmt.Errorf("shut down node: %w", ctx.Err())
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for w := range n.watchers {
+		w.close()
+	}
+	return err
 }
 
 // SendCommand writes one console command to a server with a process. The
@@ -220,6 +268,9 @@ func (n *Local) Watch(ctx context.Context) <-chan nodeapi.StateEvent {
 	w := newWatcher()
 	n.mu.Lock()
 	n.watchers[w] = struct{}{}
+	if n.closed {
+		w.close()
+	}
 	n.mu.Unlock()
 	go func() {
 		w.run(ctx)
@@ -233,15 +284,26 @@ func (n *Local) Watch(ctx context.Context) <-chan nodeapi.StateEvent {
 // watcher queues state changes for one Watch caller. State changes are rare,
 // so the queue stays short even when the caller lags.
 type watcher struct {
-	out  chan nodeapi.StateEvent
-	wake chan struct{}
+	out       chan nodeapi.StateEvent
+	wake      chan struct{}
+	closing   chan struct{}
+	closeOnce sync.Once
 
 	mu    sync.Mutex
 	queue []nodeapi.StateEvent
 }
 
 func newWatcher() *watcher {
-	return &watcher{out: make(chan nodeapi.StateEvent), wake: make(chan struct{}, 1)}
+	return &watcher{
+		out:     make(chan nodeapi.StateEvent),
+		wake:    make(chan struct{}, 1),
+		closing: make(chan struct{}),
+	}
+}
+
+// close makes run deliver what is queued and then close out.
+func (w *watcher) close() {
+	w.closeOnce.Do(func() { close(w.closing) })
 }
 
 // push queues ev without blocking.
@@ -255,23 +317,32 @@ func (w *watcher) push(ev nodeapi.StateEvent) {
 	}
 }
 
-// run delivers queued changes until ctx ends, then closes out.
+// run delivers queued changes until ctx ends or the watcher is closed,
+// then closes out.
 func (w *watcher) run(ctx context.Context) {
 	defer close(w.out)
 	for {
-		w.mu.Lock()
-		queued := w.queue
-		w.queue = nil
-		w.mu.Unlock()
-		for _, ev := range queued {
-			select {
-			case w.out <- ev:
-			case <-ctx.Done():
-				return
-			}
-		}
+		w.deliver(ctx)
 		select {
 		case <-w.wake:
+		case <-w.closing:
+			w.deliver(ctx)
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// deliver sends everything queued so far, giving up when ctx ends.
+func (w *watcher) deliver(ctx context.Context) {
+	w.mu.Lock()
+	queued := w.queue
+	w.queue = nil
+	w.mu.Unlock()
+	for _, ev := range queued {
+		select {
+		case w.out <- ev:
 		case <-ctx.Done():
 			return
 		}
