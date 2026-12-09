@@ -1,0 +1,201 @@
+package panel
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+)
+
+// ErrNotFound means the panel has no server with that id.
+var ErrNotFound = errors.New("server not found")
+
+// ErrInvalidServer means a new server failed validation.
+var ErrInvalidServer = errors.New("invalid server")
+
+// ErrNameTaken means another server already has that name.
+var ErrNameTaken = errors.New("server name already taken")
+
+// Memory limits for a server, in MB.
+const (
+	MinMemMB = 512
+	MaxMemMB = 65536
+)
+
+// Server is a server as the panel stores it.
+type Server struct {
+	ID         int64
+	Name       string
+	Dir        string
+	Jar        string
+	JavaPath   string
+	JavaArgs   []string
+	Port       int
+	MemLimitMB int
+	State      nodeapi.State
+}
+
+// spec is what the node needs to run s.
+func (s Server) spec() nodeapi.Server {
+	return nodeapi.Server{
+		ID: s.ID, Dir: s.Dir, Jar: s.Jar, JavaPath: s.JavaPath,
+		JavaArgs: s.JavaArgs, MemLimitMB: s.MemLimitMB,
+	}
+}
+
+// Store reads and writes server records. It never talks to a node, so the
+// CLI can use it while cblstk all runs.
+type Store struct {
+	db *sql.DB
+}
+
+// NewStore returns a store on db.
+func NewStore(db *sql.DB) *Store {
+	return &Store{db: db}
+}
+
+const serverColumns = `id, name, dir, jar, java_path, java_args, port, mem_limit_mb, state`
+
+// Servers returns every server, by name.
+func (s *Store) Servers(ctx context.Context) ([]Server, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+serverColumns+` FROM servers ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list servers: %w", err)
+	}
+	defer rows.Close()
+	var list []Server
+	for rows.Next() {
+		srv, err := scanServer(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list servers: %w", err)
+		}
+		list = append(list, srv)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list servers: %w", err)
+	}
+	return list, nil
+}
+
+// Server returns server id, or ErrNotFound.
+func (s *Store) Server(ctx context.Context, id int64) (Server, error) {
+	srv, err := scanServer(s.db.QueryRowContext(ctx, `SELECT `+serverColumns+` FROM servers WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Server{}, fmt.Errorf("server %d: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return Server{}, fmt.Errorf("server %d: %w", id, err)
+	}
+	return srv, nil
+}
+
+func scanServer(row interface{ Scan(dest ...any) error }) (Server, error) {
+	var srv Server
+	var args, state string
+	if err := row.Scan(&srv.ID, &srv.Name, &srv.Dir, &srv.Jar, &srv.JavaPath, &args, &srv.Port, &srv.MemLimitMB, &state); err != nil {
+		return Server{}, err
+	}
+	srv.State = nodeapi.State(state)
+	if args != "" {
+		if err := json.Unmarshal([]byte(args), &srv.JavaArgs); err != nil {
+			return Server{}, fmt.Errorf("server %d java_args: %w", srv.ID, err)
+		}
+	}
+	return srv, nil
+}
+
+// NewServer is a server to add.
+type NewServer struct {
+	Name       string
+	Dir        string // absolute, inside the servers directory
+	Jar        string // file name inside Dir
+	JavaPath   string
+	JavaArgs   []string
+	Port       int
+	MemLimitMB int
+}
+
+var serverName = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+
+// validate reports every problem with ns at once. It only checks values:
+// the panel never touches files, and the runner checks Dir and Jar on disk
+// (symlinks resolved) when the server starts.
+func (ns NewServer) validate(serversDir string) error {
+	checks := []struct {
+		ok      bool
+		problem string
+	}{
+		{serverName.MatchString(ns.Name), "name must be 1 to 32 characters of a-z, 0-9 and -"},
+		{inside(serversDir, ns.Dir), "dir must be an absolute path inside " + serversDir},
+		{filepath.Base(ns.Jar) == ns.Jar && ns.Jar != "." && ns.Jar != "..", "jar must be a file name inside dir"},
+		{ns.JavaPath != "", "java path must not be empty"},
+		{!slices.Contains(ns.JavaArgs, ""), "java args must not contain empty arguments"},
+		{ns.Port >= 1 && ns.Port <= 65535, "port must be 1 to 65535"},
+		{ns.MemLimitMB >= MinMemMB && ns.MemLimitMB <= MaxMemMB, fmt.Sprintf("memory must be %d to %d MB", MinMemMB, MaxMemMB)},
+	}
+	var problems []error
+	for _, c := range checks {
+		if !c.ok {
+			problems = append(problems, errors.New(c.problem))
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("%w: %w", ErrInvalidServer, errors.Join(problems...))
+	}
+	return nil
+}
+
+// inside reports whether dir is an absolute path strictly inside root.
+func inside(root, dir string) bool {
+	rel, err := filepath.Rel(root, dir)
+	return err == nil && filepath.IsAbs(dir) && rel != "." && filepath.IsLocal(rel)
+}
+
+// Add stores a new server on the local node, stopped.
+func (s *Store) Add(ctx context.Context, serversDir string, ns NewServer) (Server, error) {
+	if err := ns.validate(serversDir); err != nil {
+		return Server{}, err
+	}
+	args := ""
+	if len(ns.JavaArgs) > 0 {
+		b, err := json.Marshal(ns.JavaArgs)
+		if err != nil {
+			return Server{}, fmt.Errorf("add server %s: %w", ns.Name, err)
+		}
+		args = string(b)
+	}
+	id, err := s.insert(ctx, ns, args)
+	if err != nil {
+		return Server{}, fmt.Errorf("add server %s: %w", ns.Name, err)
+	}
+	return s.Server(ctx, id)
+}
+
+func (s *Store) insert(ctx context.Context, ns NewServer, args string) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }() // a no-op after Commit
+	var taken bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE name = ?)`, ns.Name).Scan(&taken); err != nil {
+		return 0, err
+	}
+	if taken {
+		return 0, ErrNameTaken
+	}
+	var id int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO servers (name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb)
+		VALUES (?, (SELECT id FROM nodes WHERE name = 'local'), ?, ?, ?, ?, ?, ?) RETURNING id`,
+		ns.Name, filepath.Clean(ns.Dir), ns.Jar, ns.JavaPath, args, ns.Port, ns.MemLimitMB).Scan(&id)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}

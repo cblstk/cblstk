@@ -33,6 +33,7 @@ Commands:
   all       run the panel and a local node in one process
   panel     run the panel only
   node      run a node only
+  server    add and list servers
   version   print version information
   help      show this help
 
@@ -61,6 +62,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runVersion(args[1:], stdout, stderr)
 	case "all":
 		return runAll(ctx, args[1:], stdout, stderr)
+	case "server":
+		return runServer(ctx, args[1:], stdout, stderr)
 	case "panel", "node":
 		fmt.Fprintf(stderr, "cblstk %s: not implemented yet (M1)\n", cmd)
 		return exitUsage
@@ -82,6 +85,7 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("all", stderr)
 	addr := fs.String("addr", defaultAddr, "listen address, loopback only until auth lands in M2")
+	data := fs.String("data", defaultData, "data directory: the database and servers/")
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return code
 	}
@@ -94,12 +98,24 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		return exitError
 	}
-	fmt.Fprintf(stdout, "cblstk: serving the panel on http://%s\n", ln.Addr())
-	if err := web.Serve(ctx, ln); err != nil {
+	st, err := openStack(ctx, *data, stderr)
+	if err != nil {
+		_ = ln.Close()
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		return exitError
 	}
-	return exitOK
+	fmt.Fprintf(stdout, "cblstk: serving the panel on http://%s\n", ln.Addr())
+	code := exitOK
+	if err := web.Serve(ctx, ln); err != nil {
+		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
+		code = exitError
+	}
+	fmt.Fprintln(stdout, "cblstk: stopping servers")
+	if err := st.close(ctx); err != nil {
+		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
+		code = exitError
+	}
+	return code
 }
 
 func newFlagSet(cmd string, stderr io.Writer) *flag.FlagSet {

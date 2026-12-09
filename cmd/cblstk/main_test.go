@@ -178,7 +178,7 @@ func TestRunAllServesUntilCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel() // already canceled: all must listen, report the address, then shut down cleanly
 	var stdout, stderr bytes.Buffer
-	code := run(ctx, []string{"all", "-addr", "127.0.0.1:0"}, &stdout, &stderr)
+	code := run(ctx, []string{"all", "-addr", "127.0.0.1:0", "-data", t.TempDir()}, &stdout, &stderr)
 	if code != exitOK {
 		t.Errorf("exit code = %d, want %d (stderr %q)", code, exitOK, stderr.String())
 	}

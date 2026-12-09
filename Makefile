@@ -9,7 +9,7 @@ ARCHES := amd64 arm64
 # build info (git tag or pseudo-version), so no -X flags are needed.
 BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"
 
-.PHONY: generate build build-all test lint clean
+.PHONY: generate build build-all test lint clean dev-demo
 
 ## generate: format .templ files and regenerate *_templ.go (commit the result)
 generate:
@@ -39,6 +39,21 @@ lint:
 	@command -v golangci-lint >/dev/null || \
 		{ echo "golangci-lint not installed: https://golangci-lint.run/welcome/install/"; exit 1; }
 	golangci-lint run
+
+## dev-demo: build fakemc (a stand-in Minecraft server) and add a "demo"
+## server that runs it to ./dev-data; then run: go run ./cmd/cblstk all
+DEMO := dev-data/servers/demo
+dev-demo:
+	mkdir -p -m 700 dev-data
+	mkdir -p dev-data/bin $(DEMO)
+	go build -o dev-data/bin/fakemc ./internal/runner/testdata/fakemc
+	touch $(DEMO)/server.jar
+	@if go run $(PKG) server list -data dev-data | grep -qw demo; then \
+		echo "demo server already added"; \
+	else \
+		go run $(PKG) server add -data dev-data -name demo -jar server.jar \
+			-java $(CURDIR)/dev-data/bin/fakemc -mem 512; \
+	fi
 
 ## clean: remove build output
 clean:

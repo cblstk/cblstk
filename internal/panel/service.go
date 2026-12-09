@@ -3,7 +3,6 @@ package panel
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,37 +11,14 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
-// ErrNotFound means the panel has no server with that id.
-var ErrNotFound = errors.New("server not found")
-
 // timeFormat is how times are stored: UTC with milliseconds, the same shape
 // as the schema's created_at default.
 const timeFormat = "2006-01-02T15:04:05.000Z"
 
-// Server is a server as the panel stores it.
-type Server struct {
-	ID         int64
-	Name       string
-	Dir        string
-	Jar        string
-	JavaPath   string
-	JavaArgs   []string
-	Port       int
-	MemLimitMB int
-	State      nodeapi.State
-}
-
-// spec is what the node needs to run s.
-func (s Server) spec() nodeapi.Server {
-	return nodeapi.Server{
-		ID: s.ID, Dir: s.Dir, Jar: s.Jar, JavaPath: s.JavaPath,
-		JavaArgs: s.JavaArgs, MemLimitMB: s.MemLimitMB,
-	}
-}
-
 // Service is the panel's backend for the UI. It is the only writer of
 // server state and usage rows: it records what the node reports.
 type Service struct {
+	*Store
 	db   *sql.DB
 	node nodeapi.API
 	log  *slog.Logger
@@ -52,7 +28,7 @@ type Service struct {
 // New reconciles the stored state with a node that has just started, then
 // records the node's state changes until ctx ends; Done closes after that.
 func New(ctx context.Context, db *sql.DB, node nodeapi.API, log *slog.Logger) (*Service, error) {
-	s := &Service{db: db, node: node, log: log, done: make(chan struct{})}
+	s := &Service{Store: NewStore(db), db: db, node: node, log: log, done: make(chan struct{})}
 	if err := s.reconcile(ctx); err != nil {
 		return nil, err
 	}
@@ -128,56 +104,6 @@ func (s *Service) record(ctx context.Context, ev nodeapi.StateEvent) error {
 		return err
 	}
 	return tx.Commit()
-}
-
-const serverColumns = `id, name, dir, jar, java_path, java_args, port, mem_limit_mb, state`
-
-// Servers returns every server, by name.
-func (s *Service) Servers(ctx context.Context) ([]Server, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+serverColumns+` FROM servers ORDER BY name`)
-	if err != nil {
-		return nil, fmt.Errorf("list servers: %w", err)
-	}
-	defer rows.Close()
-	var list []Server
-	for rows.Next() {
-		srv, err := scanServer(rows)
-		if err != nil {
-			return nil, fmt.Errorf("list servers: %w", err)
-		}
-		list = append(list, srv)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list servers: %w", err)
-	}
-	return list, nil
-}
-
-// Server returns server id, or ErrNotFound.
-func (s *Service) Server(ctx context.Context, id int64) (Server, error) {
-	srv, err := scanServer(s.db.QueryRowContext(ctx, `SELECT `+serverColumns+` FROM servers WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Server{}, fmt.Errorf("server %d: %w", id, ErrNotFound)
-	}
-	if err != nil {
-		return Server{}, fmt.Errorf("server %d: %w", id, err)
-	}
-	return srv, nil
-}
-
-func scanServer(row interface{ Scan(dest ...any) error }) (Server, error) {
-	var srv Server
-	var args, state string
-	if err := row.Scan(&srv.ID, &srv.Name, &srv.Dir, &srv.Jar, &srv.JavaPath, &args, &srv.Port, &srv.MemLimitMB, &state); err != nil {
-		return Server{}, err
-	}
-	srv.State = nodeapi.State(state)
-	if args != "" {
-		if err := json.Unmarshal([]byte(args), &srv.JavaArgs); err != nil {
-			return Server{}, fmt.Errorf("server %d java_args: %w", srv.ID, err)
-		}
-	}
-	return srv, nil
 }
 
 // Start asks the node to start server id with its stored spec.
