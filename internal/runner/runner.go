@@ -1,0 +1,61 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Default timings for stopping a server.
+const (
+	// DefaultStopTimeout is how long a server gets to stop after the "stop"
+	// command before it is sent SIGTERM. It matches TimeoutStopSec of the
+	// existing systemd units.
+	DefaultStopTimeout = 90 * time.Second
+	// DefaultKillGrace is how long a server gets after SIGTERM before SIGKILL.
+	DefaultKillGrace = 10 * time.Second
+)
+
+// Errors returned by runners and instances, wrapped with context.
+var (
+	ErrInvalidSpec = errors.New("invalid server spec")
+	ErrExited      = errors.New("server process has exited")
+)
+
+// Runner starts server processes.
+type Runner interface {
+	Start(ctx context.Context, s Spec) (Instance, error)
+}
+
+// Instance is one running server process.
+type Instance interface {
+	// SendCommand writes cmd and a newline to the server's console.
+	SendCommand(cmd string) error
+	// Output delivers raw console bytes (stdout and stderr) and closes when
+	// the process's output ends. It must be drained, or the server blocks.
+	Output() <-chan []byte
+	// Stop sends "stop", then SIGTERM after the stop timeout, then SIGKILL
+	// after the kill grace. It returns when the process has exited or ctx
+	// ends; the escalation continues either way. Safe to call more than once.
+	Stop(ctx context.Context) error
+	// Wait blocks until the process exits and returns its exit code, -1 when
+	// a signal ended it. Safe to call more than once.
+	Wait() (exitCode int, err error)
+	// Stats reports resource usage while the process runs.
+	Stats() (Stats, error)
+}
+
+// Spec describes one server process.
+type Spec struct {
+	Dir         string   // working directory; must be inside the runner's root
+	JavaPath    string   // java binary, looked up in PATH when it has no slash
+	JavaArgs    []string // extra JVM arguments, before -Xmx and -jar
+	Jar         string   // plain file name of the jar inside Dir
+	MemLimitMB  int      // passed as -Xmx
+	StopTimeout time.Duration
+}
+
+// Stats is the resource usage of a server process.
+type Stats struct {
+	RSSBytes int64
+}
