@@ -1,0 +1,54 @@
+name: Release
+
+# A pushed v* tag (Forgejo's push mirror carries tags to GitHub) is checked
+# and built like any commit, then published as a GitHub Release with both
+# binaries and SHA256SUMS. On the Pi: sha256sum -c --ignore-missing SHA256SUMS.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    # The only job that can write to the repository, and it runs no
+    # repository code: it publishes the artifacts built above.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: cblstk-linux-*
+          merge-multiple: true
+          path: dist
+      - name: Binaries carry the tag's version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          chmod +x dist/cblstk-linux-amd64
+          got="$(dist/cblstk-linux-amd64 version)"
+          echo "$got"
+          case "$got" in
+            "cblstk $TAG ("*) ;;
+            *) echo "binary version is not $TAG"; exit 1 ;;
+          esac
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum cblstk-linux-amd64 cblstk-linux-arm64 > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=()
+          case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            "${prerelease[@]}" dist/cblstk-linux-amd64 dist/cblstk-linux-arm64 dist/SHA256SUMS

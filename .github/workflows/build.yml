@@ -1,0 +1,87 @@
+name: Check and build
+
+# Reusable: CI runs it on every push and pull request, the release workflow
+# on a tag, so the checks and the build matrix are defined only here.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
+      - name: templ fmt
+        run: go tool templ fmt -fail web/templates
+      - name: generated templ code is committed and current
+        run: |
+          go tool templ generate
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "run make generate and commit the result:"; git status --porcelain; git diff; exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # The race detector needs cgo. Only the tests use it; shipped binaries are CGO_ENABLED=0.
+      - run: go test -race ./...
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            file-arch: x86-64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            file-arch: ARM aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # Full history and tags, so the embedded version is the tag or a proper pseudo-version.
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make build-linux-${{ matrix.arch }}
+      - name: Smoke test
+        env:
+          BIN: dist/cblstk-linux-${{ matrix.arch }}
+          FILE_ARCH: ${{ matrix.file-arch }}
+        run: |
+          info="$(file "$BIN")"
+          echo "$info"
+          echo "$info" | grep -q "statically linked"
+          echo "$info" | grep -q "$FILE_ARCH"
+          "./$BIN" version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cblstk-linux-${{ matrix.arch }}
+          path: dist/cblstk-linux-${{ matrix.arch }}
+          if-no-files-found: error
