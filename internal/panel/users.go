@@ -291,13 +291,23 @@ func endSessions(ctx context.Context, tx *sql.Tx, id int64) error {
 	return err
 }
 
-// audit records that by did action; detail names what it was done to.
+// audit records that by did action, on no server; detail names what it
+// was done to.
 func audit(ctx context.Context, tx *sql.Tx, by Actor, action, detail string) error {
-	var user any // NULL for the command line
+	return auditOn(ctx, tx, by, 0, action, detail)
+}
+
+// auditOn records that by did action on server id.
+func auditOn(ctx context.Context, tx *sql.Tx, by Actor, serverID int64, action, detail string) error {
+	var user, server any // NULL for the command line and for no server
 	if by.UserID != 0 {
 		user = by.UserID
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)`, user, action, detail)
+	if serverID != 0 {
+		server = serverID
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit_log (user_id, server_id, action, detail) VALUES (?, ?, ?, ?)`,
+		user, server, action, detail)
 	return err
 }
 
