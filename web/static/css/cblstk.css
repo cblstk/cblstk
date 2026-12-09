@@ -201,3 +201,48 @@ button:disabled {
 	flex-basis: 100%;
 	margin: 0;
 }
+
+/* Console: console.js reads the screen's computed colours for xterm.js
+ * (background, foreground, outline = cursor, border = selection). */
+.console h2 {
+	font-size: 1rem;
+	font-weight: 400;
+	color: var(--subtle);
+}
+
+.console-screen {
+	height: 28rem;
+	padding: 0.5rem;
+	background: var(--console);
+	color: var(--text);
+	outline-color: var(--accent);
+	border: 1px solid var(--overlay);
+	border-radius: 0.25rem;
+	font-family: var(--font-console);
+}
+
+.console-input {
+	display: flex;
+	gap: 0.5rem;
+	margin-top: 0.5rem;
+}
+
+.console-input label {
+	align-self: center;
+	color: var(--subtle);
+}
+
+.console-input input {
+	flex: 1;
+	font: inherit;
+	color: var(--text);
+	background: var(--surface);
+	border: 1px solid var(--muted);
+	border-radius: 0.25rem;
+	padding: 0.25rem 0.5rem;
+}
+
+.console-status {
+	color: var(--subtle);
+	font-size: 0.875rem;
+}

@@ -27,9 +27,10 @@ type ServerRow struct {
 
 // ServerPage is the page of one server.
 type ServerPage struct {
-	Name  string
-	Dir   string
-	MemMB int
-	Port  int
-	State StateView
+	Name       string
+	Dir        string
+	MemMB      int
+	Port       int
+	State      StateView
+	ConsoleURL string // the console WebSocket, relative to the page's origin
 }

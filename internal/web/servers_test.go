@@ -272,3 +272,11 @@ func TestPathID(t *testing.T) {
 		})
 	}
 }
+
+func (f *fakePanel) SendCommand(context.Context, int64, string) error { return nil }
+
+func (f *fakePanel) Console(context.Context, int64) ([]byte, <-chan []byte, error) {
+	closed := make(chan []byte)
+	close(closed)
+	return nil, closed, nil
+}

@@ -4,7 +4,7 @@ import "strconv"
 
 // ServerList is the start page: the hero and every server.
 templ ServerList(rows []ServerRow) {
-	@Layout("Cobblestack") {
+	@Layout("Cobblestack", nil) {
 		<section class="hero">
 			<h1>cbl<span class="ember">stk</span> <span class="pronunciation">[cobblestack]</span></h1>
 			<p class="ipa">[ˈkɒb.əl.stæk]</p>
@@ -33,7 +33,7 @@ templ ServerList(rows []ServerRow) {
 
 // Server is the page of one server: its details and its state block.
 templ Server(page ServerPage) {
-	@Layout(page.Name + " - Cobblestack") {
+	@Layout(page.Name+" - Cobblestack", consoleAssets()) {
 		<p><a href="/">All servers</a></p>
 		<h1 data-testid="server-name">{ page.Name }</h1>
 		<dl class="details">
@@ -45,7 +45,31 @@ templ Server(page ServerPage) {
 			<dd><code>{ page.Dir }</code></dd>
 		</dl>
 		@State(page.State)
+		@console(page.ConsoleURL)
 	}
+}
+
+// consoleAssets loads xterm.js and the console's own script.
+templ consoleAssets() {
+	<link rel="stylesheet" href="/static/vendor/xterm/xterm.css"/>
+	<script src="/static/vendor/xterm/xterm.js" defer></script>
+	<script src="/static/vendor/xterm-addon-fit/addon-fit.js" defer></script>
+	<script src="/static/js/console.js" defer></script>
+}
+
+// console is the live console: console.js fills the screen from url and
+// sends the input line as commands.
+templ console(url string) {
+	<section class="console" data-testid="console" data-console-url={ url }>
+		<h2>Console</h2>
+		<div class="console-screen" data-console-screen></div>
+		<form class="console-input" data-console-input>
+			<label for="console-command">Command</label>
+			<input id="console-command" name="command" autocomplete="off" spellcheck="false" maxlength="1024" disabled/>
+			<button type="submit" disabled>Send</button>
+		</form>
+		<p class="console-status" data-console-status role="status">Console needs JavaScript.</p>
+	</section>
 }
 
 // State is a server's state badge and its Start and Stop buttons. It

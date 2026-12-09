@@ -2,8 +2,9 @@ package templates
 
 // Layout is the page frame every panel page renders inside. title is the
 // full document title; brand.md uses "Cobblestack" in titles. htmx is told
-// to run no eval and no inline scripts, which the CSP forbids anyway.
-templ Layout(title string) {
+// to run no eval and no inline scripts, which the CSP forbids anyway. head,
+// if not nil, adds a page's own stylesheets and scripts.
+templ Layout(title string, head templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -14,6 +15,9 @@ templ Layout(title string) {
 			<link rel="stylesheet" href="/static/css/cblstk.css"/>
 			<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'/>
 			<script src="/static/vendor/htmx/htmx.min.js" defer></script>
+			if head != nil {
+				@head
+			}
 		</head>
 		<body>
 			<header class="site-header">

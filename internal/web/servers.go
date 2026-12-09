@@ -23,6 +23,8 @@ type Panel interface {
 	Server(ctx context.Context, id int64) (panel.Server, error)
 	Start(ctx context.Context, id int64) error
 	Stop(ctx context.Context, id int64) error
+	SendCommand(ctx context.Context, id int64, cmd string) error
+	Console(ctx context.Context, id int64) (history []byte, live <-chan []byte, err error)
 }
 
 // pages serves the server list, server pages, state fragments and actions.
@@ -37,6 +39,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/state", p.serverState)
 	mux.HandleFunc("POST /servers/{id}/start", p.action("start", p.panel.Start))
 	mux.HandleFunc("POST /servers/{id}/stop", p.action("stop", p.panel.Stop))
+	mux.HandleFunc("GET /servers/{id}/console", p.console)
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +65,7 @@ func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p.render(w, r, templates.Server(templates.ServerPage{
 		Name: srv.Name, Dir: srv.Dir, MemMB: srv.MemLimitMB, Port: srv.Port,
-		State: stateView(srv, ""),
+		State: stateView(srv, ""), ConsoleURL: serverURL(srv.ID) + "/console",
 	}))
 }
 
