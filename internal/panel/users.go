@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/auth"
 )
@@ -63,16 +64,27 @@ func canonicalUsername(name string) (string, bool) {
 // Accounts manages users and their logins. Like Store, it never talks to
 // a node, so the CLI can use it while cblstk all runs.
 type Accounts struct {
-	db     *sql.DB
-	hasher *auth.Hasher
+	db      *sql.DB
+	hasher  *auth.Hasher
+	limiter *auth.Limiter
+	now     func() time.Time
+	// dummy is the hash an unknown username is checked against: a valid
+	// hash with the default parameters, so it costs what a real one does.
+	dummy string
 }
 
 // hashSlots is how many password hashes run at once (64 MiB each).
 const hashSlots = 2
 
 // NewAccounts returns the accounts stored in database.
-func NewAccounts(database *sql.DB) *Accounts {
-	return &Accounts{db: database, hasher: auth.NewHasher(hashSlots)}
+func NewAccounts(ctx context.Context, database *sql.DB) (*Accounts, error) {
+	a := &Accounts{db: database, hasher: auth.NewHasher(hashSlots), limiter: auth.NewLimiter(), now: time.Now}
+	dummy, err := a.hasher.Hash(ctx, rand.Text())
+	if err != nil {
+		return nil, fmt.Errorf("accounts: %w", err)
+	}
+	a.dummy = dummy
+	return a, nil
 }
 
 const userColumns = `id, username, is_admin, disabled, totp_secret IS NOT NULL`

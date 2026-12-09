@@ -19,7 +19,11 @@ func newAccounts(t *testing.T) *Accounts {
 		t.Fatalf("db.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	return NewAccounts(database)
+	a, err := NewAccounts(t.Context(), database)
+	if err != nil {
+		t.Fatalf("NewAccounts: %v", err)
+	}
+	return a
 }
 
 // mustCreate adds a user through the command line and returns it with its
