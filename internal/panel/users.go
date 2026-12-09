@@ -1,0 +1,309 @@
+package panel
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/auth"
+)
+
+var (
+	// ErrUserNotFound means the panel has no user with that id or name.
+	ErrUserNotFound = errors.New("user not found")
+	// ErrInvalidUsername means a username breaks the naming rules.
+	ErrInvalidUsername = errors.New("invalid username: use 1 to 32 of a-z, 0-9, _, . and -, starting with a letter or digit")
+	// ErrUsernameTaken means another user already has that name, in any case.
+	ErrUsernameTaken = errors.New("username already taken")
+	// ErrForbidden means the actor may not do this.
+	ErrForbidden = errors.New("permission denied")
+	// ErrLastAdmin means the change would leave the panel without an
+	// enabled admin.
+	ErrLastAdmin = errors.New("the panel needs at least one enabled admin")
+	// ErrSelf means an admin tried to disable themselves or drop their own
+	// admin role.
+	ErrSelf = errors.New("admins cannot disable themselves or remove their own admin role")
+)
+
+// Actor is who asks for an action: a logged-in user, or CLI.
+type Actor struct {
+	UserID int64 // 0 for CLI
+	Admin  bool
+}
+
+// CLI is the command line. It has the database file, so it may do what an
+// admin may; its audit rows have no user.
+var CLI = Actor{Admin: true}
+
+// User is an account as the panel shows it; the password hash and TOTP
+// secret never leave the panel.
+type User struct {
+	ID       int64
+	Username string // lower case
+	Admin    bool
+	Disabled bool
+	TOTP     bool // two-factor login is on
+}
+
+// usernamePattern is a canonical username: lower case, so that a name
+// typed in any case finds the same account.
+var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,31}$`)
+
+// canonicalUsername returns name in lower case and whether it is a valid
+// username.
+func canonicalUsername(name string) (string, bool) {
+	name = strings.ToLower(name)
+	return name, usernamePattern.MatchString(name)
+}
+
+// Accounts manages users and their logins. Like Store, it never talks to
+// a node, so the CLI can use it while cblstk all runs.
+type Accounts struct {
+	db     *sql.DB
+	hasher *auth.Hasher
+}
+
+// hashSlots is how many password hashes run at once (64 MiB each).
+const hashSlots = 2
+
+// NewAccounts returns the accounts stored in database.
+func NewAccounts(database *sql.DB) *Accounts {
+	return &Accounts{db: database, hasher: auth.NewHasher(hashSlots)}
+}
+
+const userColumns = `id, username, is_admin, disabled, totp_secret IS NOT NULL`
+
+// Users lists every user by name. Admins only.
+func (a *Accounts) Users(ctx context.Context, by Actor) ([]User, error) {
+	if !by.Admin {
+		return nil, fmt.Errorf("list users: %w", ErrForbidden)
+	}
+	rows, err := a.db.QueryContext(ctx, `SELECT `+userColumns+` FROM users ORDER BY username`)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	defer rows.Close()
+	var list []User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list users: %w", err)
+		}
+		list = append(list, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	return list, nil
+}
+
+// UserByName returns the user called name, in any case. Admins only.
+func (a *Accounts) UserByName(ctx context.Context, by Actor, name string) (User, error) {
+	if !by.Admin {
+		return User{}, fmt.Errorf("user %q: %w", name, ErrForbidden)
+	}
+	name, _ = canonicalUsername(name)
+	u, err := scanUser(a.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE username = ?`, name))
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, fmt.Errorf("user %q: %w", name, ErrUserNotFound)
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("user %q: %w", name, err)
+	}
+	return u, nil
+}
+
+// CreateUser adds a user called name, lower-cased, with a generated
+// password, which it returns: the only time anyone sees it. Admins only.
+func (a *Accounts) CreateUser(ctx context.Context, by Actor, name string, admin bool) (User, string, error) {
+	if !by.Admin {
+		return User{}, "", fmt.Errorf("add user: %w", ErrForbidden)
+	}
+	name, ok := canonicalUsername(name)
+	if !ok {
+		return User{}, "", fmt.Errorf("add user %q: %w", name, ErrInvalidUsername)
+	}
+	password, hash, err := a.newPassword(ctx)
+	if err != nil {
+		return User{}, "", fmt.Errorf("add user %s: %w", name, err)
+	}
+	u := User{Username: name, Admin: admin}
+	err = inTx(ctx, a.db, func(tx *sql.Tx) error {
+		var taken bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE username = ?)`, name).Scan(&taken); err != nil {
+			return err
+		}
+		if taken {
+			return ErrUsernameTaken
+		}
+		if err := tx.QueryRowContext(ctx, `INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, ?) RETURNING id`,
+			name, hash, admin).Scan(&u.ID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, by, "user_add", name)
+	})
+	if err != nil {
+		return User{}, "", fmt.Errorf("add user %s: %w", name, err)
+	}
+	return u, password, nil
+}
+
+// ResetPassword gives user id a new generated password, which it returns,
+// and ends all of the user's sessions. Admins only.
+func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (string, error) {
+	password, hash, err := a.newPassword(ctx)
+	if err != nil {
+		return "", fmt.Errorf("reset password of user %d: %w", id, err)
+	}
+	err = a.change(ctx, by, id, "reset password", func(tx *sql.Tx, u User) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, id); err != nil {
+			return err
+		}
+		if err := endSessions(ctx, tx, id); err != nil {
+			return err
+		}
+		return audit(ctx, tx, by, "password_reset", u.Username)
+	})
+	if err != nil {
+		return "", err
+	}
+	return password, nil
+}
+
+// ResetTOTP turns two-factor login off for user id, for a user who lost
+// their authenticator. Admins only.
+func (a *Accounts) ResetTOTP(ctx context.Context, by Actor, id int64) error {
+	return a.change(ctx, by, id, "reset TOTP", func(tx *sql.Tx, u User) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret = NULL, totp_last_step = 0 WHERE id = ?`, id); err != nil {
+			return err
+		}
+		return audit(ctx, tx, by, "totp_reset", u.Username)
+	})
+}
+
+// SetDisabled disables or enables user id. A disabled user cannot log in,
+// and disabling ends all of the user's sessions. An admin cannot disable
+// themselves or the last enabled admin. Admins only.
+func (a *Accounts) SetDisabled(ctx context.Context, by Actor, id int64, disabled bool) error {
+	action := map[bool]string{true: "user_disable", false: "user_enable"}[disabled]
+	return a.change(ctx, by, id, strings.ReplaceAll(action, "_", " "), func(tx *sql.Tx, u User) error {
+		if disabled {
+			if err := keepAnAdmin(ctx, tx, by, u); err != nil {
+				return err
+			}
+			if err := endSessions(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET disabled = ? WHERE id = ?`, disabled, id); err != nil {
+			return err
+		}
+		return audit(ctx, tx, by, action, u.Username)
+	})
+}
+
+// SetAdmin makes user id an admin or takes the role away. An admin cannot
+// drop their own role or the last enabled admin's. Admins only.
+func (a *Accounts) SetAdmin(ctx context.Context, by Actor, id int64, admin bool) error {
+	action := map[bool]string{true: "admin_grant", false: "admin_revoke"}[admin]
+	return a.change(ctx, by, id, strings.ReplaceAll(action, "_", " "), func(tx *sql.Tx, u User) error {
+		if !admin {
+			if err := keepAnAdmin(ctx, tx, by, u); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET is_admin = ? WHERE id = ?`, admin, id); err != nil {
+			return err
+		}
+		return audit(ctx, tx, by, action, u.Username)
+	})
+}
+
+// change runs fn on user id in one transaction, for an admin only. The
+// transaction takes the write lock at once, so checks such as keepAnAdmin
+// see no concurrent change.
+func (a *Accounts) change(ctx context.Context, by Actor, id int64, what string, fn func(*sql.Tx, User) error) error {
+	if !by.Admin {
+		return fmt.Errorf("%s of user %d: %w", what, id, ErrForbidden)
+	}
+	err := inTx(ctx, a.db, func(tx *sql.Tx) error {
+		u, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE id = ?`, id))
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return fn(tx, u)
+	})
+	if err != nil {
+		return fmt.Errorf("%s of user %d: %w", what, id, err)
+	}
+	return nil
+}
+
+// newPassword generates a password and its hash: 26 characters of base32,
+// 128 bits.
+func (a *Accounts) newPassword(ctx context.Context) (password, hash string, err error) {
+	password = rand.Text()
+	hash, err = a.hasher.Hash(ctx, password)
+	return password, hash, err
+}
+
+// keepAnAdmin refuses to take u out of the enabled admins if by is u or u
+// is the last one.
+func keepAnAdmin(ctx context.Context, tx *sql.Tx, by Actor, u User) error {
+	if by.UserID == u.ID {
+		return ErrSelf
+	}
+	if !u.Admin || u.Disabled {
+		return nil
+	}
+	var others int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE is_admin = 1 AND disabled = 0 AND id != ?`, u.ID).Scan(&others); err != nil {
+		return err
+	}
+	if others == 0 {
+		return ErrLastAdmin
+	}
+	return nil
+}
+
+// endSessions logs user id out everywhere.
+func endSessions(ctx context.Context, tx *sql.Tx, id int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id)
+	return err
+}
+
+// audit records that by did action; detail names what it was done to.
+func audit(ctx context.Context, tx *sql.Tx, by Actor, action, detail string) error {
+	var user any // NULL for the command line
+	if by.UserID != 0 {
+		user = by.UserID
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)`, user, action, detail)
+	return err
+}
+
+// inTx runs fn in a transaction and commits it if fn succeeds.
+func inTx(ctx context.Context, database *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }() // a no-op after Commit
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func scanUser(row interface{ Scan(dest ...any) error }) (User, error) {
+	var u User
+	err := row.Scan(&u.ID, &u.Username, &u.Admin, &u.Disabled, &u.TOTP)
+	return u, err
+}
