@@ -35,6 +35,7 @@ Commands:
   panel     run the panel only
   node      run a node only
   server    add and list servers
+  user      manage users and their roles on servers
   version   print version information
   help      show this help
 
@@ -65,6 +66,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runAll(ctx, args[1:], stdout, stderr)
 	case "server":
 		return runServer(ctx, args[1:], stdout, stderr)
+	case "user":
+		return runUser(ctx, args[1:], stdout, stderr)
 	case "panel", "node":
 		fmt.Fprintf(stderr, "cblstk %s: not implemented yet (M1)\n", cmd)
 		return exitUsage
