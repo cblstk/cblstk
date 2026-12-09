@@ -13,6 +13,15 @@ import (
 	"testing"
 )
 
+// get sends GET path to h as a browser on the panel's own host would.
+func get(h http.Handler, path string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "localhost:8080"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
 func TestHandler(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -106,12 +115,10 @@ func TestHandler(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 		},
 	}
-	handler := NewHandler()
+	handler := NewHandler("8080")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.givePath, nil))
-			res := rec.Result()
+			res := get(handler, tt.givePath).Result()
 			if res.StatusCode != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", res.StatusCode, tt.wantStatus)
 			}
@@ -141,16 +148,14 @@ func TestBrandAssetsMatchDocs(t *testing.T) {
 		{name: "favicon", givePath: "/static/favicon.svg", wantFile: "../../docs/brand/cblstk-favicon-16.svg"},
 		{name: "logo", givePath: "/static/logo.svg", wantFile: "../../docs/brand/cblstk-mark.svg"},
 	}
-	handler := NewHandler()
+	handler := NewHandler("8080")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			want, err := os.ReadFile(tt.wantFile)
 			if err != nil {
 				t.Fatalf("read brand source: %v", err)
 			}
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.givePath, nil))
-			if got := rec.Body.Bytes(); string(got) != string(want) {
+			if got := get(handler, tt.givePath).Body.Bytes(); string(got) != string(want) {
 				t.Errorf("%s differs from %s", tt.givePath, tt.wantFile)
 			}
 		})
@@ -194,6 +199,21 @@ func TestServe(t *testing.T) {
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Errorf("GET / status = %d, want %d", res.StatusCode, http.StatusOK)
+	}
+
+	// The real server is guarded: a rebinding Host is refused.
+	req, err := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String()+"/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "evil.example"
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET with a foreign Host: %v", err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Errorf("GET with a foreign Host: status %d, want %d", res.StatusCode, http.StatusForbidden)
 	}
 
 	cancel()

@@ -26,19 +26,24 @@ func init() {
 	_ = mime.AddExtensionType(".woff2", "font/woff2")
 }
 
-// NewHandler returns the panel's HTTP handler.
-func NewHandler() http.Handler {
+// NewHandler returns the panel's HTTP handler for a listener on port. Every
+// route is behind guard.
+func NewHandler(port string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", templ.Handler(templates.Home()))
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
-	return mux
+	return guard(mux, port)
 }
 
 // Serve serves the panel on ln until ctx is canceled, then shuts down
 // gracefully, giving open requests up to shutdownTimeout to finish.
 func Serve(ctx context.Context, ln net.Listener) error {
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		return fmt.Errorf("serve: %w", err)
+	}
 	srv := &http.Server{
-		Handler:           NewHandler(),
+		Handler:           NewHandler(port),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	// Every path below receives from errc exactly once, so the server
