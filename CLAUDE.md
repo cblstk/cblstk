@@ -50,8 +50,11 @@ Canonical repo on Forgejo, mirrored to GitHub (CI builds there).
 		ub-mode's "push to the main line"
 - When touching .templ files, use the golang:templ skill, then run `go tool templ generate`
 	and `go test ./...` before finishing
-- Before committing changes to auth, sessions, process spawning or config defaults, run
-	/security-review and the insecure-defaults audit (/insecure-defaults:audit)
+- Before committing changes to auth, sessions, permission checks, process spawning or config
+	defaults, run /security-review
+- Before asking to push, if any unpushed commit made such changes, run the insecure-defaults
+	audit (/insecure-defaults:audit) once on the Go files they changed
+	(`git diff --name-only origin/main..HEAD`); fix findings in their own commit before the push
 - When adding or upgrading a Go dependency, run the supply-chain-risk-auditor skill
 	(the "ask before adding a dependency" rule above still applies)
 - Use the forgejo MCP for issues and PRs on cblstk/cblstk (git.h0stb3rry.org). If a call
