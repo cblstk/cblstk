@@ -43,6 +43,9 @@
 	--state-crashed:  light-dark(#B4637A, #EB6F92); /* love */
 	--state-sleeping: light-dark(#9893A5, #6E6A86); /* muted */
 
+	/* QR codes stay dark on light in both themes: scanners need it. */
+	--qr-dark:        #191724;
+	--qr-light:       #FFFAF3;
 	--font-ui: "JetBrains Mono", ui-monospace, monospace;
 	--font-console: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
 }
@@ -263,24 +266,28 @@ button:disabled {
 }
 
 /* Login form */
-.login {
+.login,
+.settings {
 	max-width: 24rem;
 }
 
-.login form {
+.login form,
+.settings form {
 	display: flex;
 	flex-direction: column;
 	gap: 1rem;
 }
 
-.login label {
+.login label,
+.settings label {
 	display: flex;
 	flex-direction: column;
 	gap: 0.25rem;
 	color: var(--subtle);
 }
 
-.login input {
+.login input,
+.settings input {
 	font: inherit;
 	color: var(--text);
 	background: var(--surface);
@@ -290,17 +297,21 @@ button:disabled {
 }
 
 .login input:focus-visible,
-.login button:focus-visible {
+.login button:focus-visible,
+.settings input:focus-visible,
+.settings button:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 1px;
 }
 
-.login .hint {
+.login .hint,
+.settings .hint {
 	color: var(--muted);
 	font-size: 0.875rem;
 }
 
-.login button {
+.login button,
+.settings button {
 	align-self: flex-start;
 }
 
@@ -313,4 +324,31 @@ button:disabled {
 
 .notice code {
 	color: var(--accent);
+}
+
+.settings h2 {
+	margin-top: 2rem;
+}
+
+.totp-qr {
+	width: 12rem;
+	max-width: 100%;
+}
+
+.totp-qr svg {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+.totp-qr-light {
+	fill: var(--qr-light);
+}
+
+.totp-qr-dark {
+	fill: var(--qr-dark);
+}
+
+.totp-key {
+	overflow-wrap: anywhere;
 }

@@ -251,13 +251,13 @@ func TestChangePassword(t *testing.T) {
 	other, _ := mustLogin(t, a, "alice", password, "")
 	const next = "a much better password"
 
-	if err := a.ChangePassword(t.Context(), s, "wrong password", next); !errors.Is(err, ErrWrongPassword) {
+	if err := a.ChangePassword(t.Context(), s, "wrong password", "", next); !errors.Is(err, ErrWrongPassword) {
 		t.Errorf("ChangePassword with a wrong current password: %v, want ErrWrongPassword", err)
 	}
-	if err := a.ChangePassword(t.Context(), s, password, "short"); !errors.Is(err, auth.ErrPasswordRules) {
+	if err := a.ChangePassword(t.Context(), s, password, "", "short"); !errors.Is(err, auth.ErrPasswordRules) {
 		t.Errorf("ChangePassword to a short password: %v, want ErrPasswordRules", err)
 	}
-	if err := a.ChangePassword(t.Context(), s, password, next); err != nil {
+	if err := a.ChangePassword(t.Context(), s, password, "", next); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
 	if _, err := a.Session(t.Context(), token); err != nil {
@@ -348,9 +348,9 @@ func TestAccountChecks_Limited(t *testing.T) {
 	_, password := mustCreate(t, a, "alice", false)
 	_, s := mustLogin(t, a, "alice", password, "")
 	for range 5 {
-		_ = a.ChangePassword(t.Context(), s, "wrong password", "a much better password")
+		_ = a.ChangePassword(t.Context(), s, "wrong password", "", "a much better password")
 	}
-	if err := a.ChangePassword(t.Context(), s, password, "a much better password"); !errors.Is(err, ErrTooManyAttempts) {
+	if err := a.ChangePassword(t.Context(), s, password, "", "a much better password"); !errors.Is(err, ErrTooManyAttempts) {
 		t.Errorf("ChangePassword after 5 wrong current passwords: %v, want ErrTooManyAttempts", err)
 	}
 }
@@ -448,11 +448,11 @@ func TestPasswords_AtMaxLength(t *testing.T) {
 	_, password := mustCreate(t, a, "alice", false)
 	_, s := mustLogin(t, a, "alice", password, "")
 	long := strings.Repeat("p", auth.MaxPasswordLength)
-	if err := a.ChangePassword(t.Context(), s, password, long); err != nil {
+	if err := a.ChangePassword(t.Context(), s, password, "", long); err != nil {
 		t.Fatalf("ChangePassword to %d characters: %v", len(long), err)
 	}
 	mustLogin(t, a, "alice", long, "")
-	if err := a.ChangePassword(t.Context(), s, long, password); err != nil {
+	if err := a.ChangePassword(t.Context(), s, long, "", password); err != nil {
 		t.Errorf("ChangePassword confirmed with a %d-character password: %v", len(long), err)
 	}
 }
@@ -516,5 +516,50 @@ func TestLogin_ConcurrentCodeReuse(t *testing.T) {
 	mustLogin(t, a, "alice", password, rfcCode)
 	if ok, err := a.checkLogin(t.Context(), stale, true, password, rfcCode); ok || err != nil {
 		t.Errorf("checkLogin with the code another login used = %v, %v; want false, nil", ok, err)
+	}
+}
+
+// TestChangePassword_TOTP checks that with two-factor login on, a password
+// change needs a current, unused code as well as the password.
+func TestChangePassword_TOTP(t *testing.T) {
+	a := newAccounts(t)
+	at(a, rfcTime)
+	alice, password := mustCreate(t, a, "alice", false)
+	withTOTP(t, a, alice.ID)
+	_, s := mustLogin(t, a, "alice", password, rfcEarlyCode)
+	const next = "a much better password"
+	hash := scalar(t, a.db, `SELECT password_hash FROM users WHERE id = ?`, alice.ID)
+
+	for _, code := range []string{"", "000000", rfcEarlyCode} {
+		if err := a.ChangePassword(t.Context(), s, password, code, next); !errors.Is(err, ErrWrongCode) {
+			t.Errorf("ChangePassword with code %q: %v, want ErrWrongCode", code, err)
+		}
+	}
+	if got := scalar(t, a.db, `SELECT password_hash FROM users WHERE id = ?`, alice.ID); got != hash {
+		t.Fatal("a refused change changed the password")
+	}
+	if err := a.ChangePassword(t.Context(), s, password, rfcCode, next); err != nil {
+		t.Fatalf("ChangePassword with a current code: %v", err)
+	}
+	if err := a.ChangePassword(t.Context(), s, next, rfcCode, password); !errors.Is(err, ErrWrongCode) {
+		t.Errorf("ChangePassword reusing the code: %v, want ErrWrongCode", err)
+	}
+}
+
+// TestChangePassword_KeepsTheLockout checks that a password change without
+// the code does not clear failures counted against the user: otherwise a
+// stolen session and password could guess codes without limit.
+func TestChangePassword_KeepsTheLockout(t *testing.T) {
+	a := newAccounts(t)
+	at(a, rfcTime)
+	alice, password := mustCreate(t, a, "alice", false)
+	withTOTP(t, a, alice.ID)
+	_, s := mustLogin(t, a, "alice", password, rfcEarlyCode)
+	for range 4 {
+		_, _, _ = a.Login(t.Context(), "alice", password, "000000", "10.0.0.1")
+	}
+	_ = a.ChangePassword(t.Context(), s, password, "", password)
+	if _, _, err := a.Login(t.Context(), "alice", password, rfcCode, "10.0.0.1"); !errors.Is(err, ErrTooManyAttempts) {
+		t.Errorf("Login after four wrong codes and a password change: %v, want ErrTooManyAttempts", err)
 	}
 }

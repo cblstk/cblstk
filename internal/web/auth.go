@@ -28,6 +28,9 @@ type Accounts interface {
 	Session(ctx context.Context, token string) (panel.Session, error)
 	Logout(ctx context.Context, s panel.Session) error
 	HasUsers(ctx context.Context) (bool, error)
+	ChangePassword(ctx context.Context, s panel.Session, current, code, next string) error
+	EnableTOTP(ctx context.Context, s panel.Session, password, secret, code string) error
+	DisableTOTP(ctx context.Context, s panel.Session, password, code string) error
 }
 
 type sessionKey struct{}

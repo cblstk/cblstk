@@ -136,13 +136,16 @@ func (a *Accounts) checkLogin(ctx context.Context, c credentials, found bool, pa
 	if !c.user.TOTP {
 		return true, nil
 	}
-	err = a.useCode(ctx, c.user.ID, c.secret, c.lastStep, code,
-		`UPDATE users SET totp_last_step = ?2 WHERE id = ?1 AND totp_last_step < ?2`)
+	err = a.useCode(ctx, c.user.ID, c.secret, c.lastStep, code, keepStep)
 	if errors.Is(err, ErrWrongCode) {
 		return false, nil
 	}
 	return err == nil, err
 }
+
+// keepStep is useCode's update for a code that only confirms an action:
+// it records the code's step, so the code cannot be used again.
+const keepStep = `UPDATE users SET totp_last_step = ?2 WHERE id = ?1 AND totp_last_step < ?2`
 
 // useCode checks code against user id's secret and, if it is valid and
 // newer than lastStep, runs update with ?1 the user and ?2 the code's
@@ -243,13 +246,19 @@ func (a *Accounts) Logout(ctx context.Context, s Session) error {
 	return nil
 }
 
-// ChangePassword sets s's user's password to next after checking current,
-// and ends the user's other sessions. next must follow auth.CheckPassword.
-func (a *Accounts) ChangePassword(ctx context.Context, s Session, current, next string) error {
+// ChangePassword sets s's user's password to next after checking current
+// and, with two-factor login on, code, and ends the user's other sessions.
+// next must follow auth.CheckPassword. Without the code check, changing
+// the password to itself would clear the limiter's count of wrong codes,
+// letting a stolen session and password guess codes without limit.
+func (a *Accounts) ChangePassword(ctx context.Context, s Session, current, code, next string) error {
 	if err := auth.CheckPassword(next); err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
 	if err := a.checkPassword(ctx, s.User, current); err != nil {
+		return fmt.Errorf("change password: %w", err)
+	}
+	if err := a.checkCode(ctx, s.User.ID, code); err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
 	a.limiter.Succeeded(s.User.Username)
@@ -312,10 +321,8 @@ func (a *Accounts) DisableTOTP(ctx context.Context, s Session, password, code st
 	if err := a.checkPassword(ctx, s.User, password); err != nil {
 		return fmt.Errorf("turn off TOTP: %w", err)
 	}
-	var stored string
-	var lastStep int64
-	if err := a.db.QueryRowContext(ctx, `SELECT coalesce(totp_secret, ''), totp_last_step FROM users WHERE id = ?`,
-		s.User.ID).Scan(&stored, &lastStep); err != nil {
+	stored, lastStep, err := a.storedTOTP(ctx, s.User.ID)
+	if err != nil {
 		return fmt.Errorf("turn off TOTP: %w", err)
 	}
 	if stored == "" {
@@ -330,6 +337,24 @@ func (a *Accounts) DisableTOTP(ctx context.Context, s Session, password, code st
 		return fmt.Errorf("turn off TOTP: %w", err)
 	}
 	return nil
+}
+
+// storedTOTP returns user id's TOTP secret, "" with two-factor login off,
+// and the step of the last code used.
+func (a *Accounts) storedTOTP(ctx context.Context, id int64) (secret string, lastStep int64, err error) {
+	err = a.db.QueryRowContext(ctx, `SELECT coalesce(totp_secret, ''), totp_last_step FROM users WHERE id = ?`,
+		id).Scan(&secret, &lastStep)
+	return secret, lastStep, err
+}
+
+// checkCode confirms an account change with a current code, if user id
+// has two-factor login on, and uses the code up.
+func (a *Accounts) checkCode(ctx context.Context, id int64, code string) error {
+	stored, lastStep, err := a.storedTOTP(ctx, id)
+	if err != nil || stored == "" {
+		return err
+	}
+	return a.useCode(ctx, id, stored, lastStep, code, keepStep)
 }
 
 // checkPassword confirms an account change with u's password. The checks

@@ -39,6 +39,15 @@ type ServerPage struct {
 	CanCommand bool   // the user may send console commands: show the input
 }
 
+// AccountPage is the logged-in user's account page.
+type AccountPage struct {
+	TOTP    bool   // two-factor login is on: offer to turn it off
+	TOTPKey string // with it off, the set-up key, in base32
+	TOTPURI string // the otpauth link for TOTPKey, drawn as a QR code
+	Notice  string // what the last change did
+	Error   string // why the last change failed
+}
+
 // Viewer is the logged-in user, for the page header.
 type Viewer struct {
 	Username string

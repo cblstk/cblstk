@@ -1,0 +1,95 @@
+package templates
+
+// Account is the logged-in user's account page: change the password, and
+// turn two-factor login on or off. Every change asks for the password.
+templ Account(page AccountPage) {
+	@Layout("Account - Cobblestack", totpAssets(page.TOTP)) {
+		<section class="settings" data-testid="settings">
+			<h1>Account</h1>
+			if page.Notice != "" {
+				<p class="notice" role="status" data-testid="account-notice">{ page.Notice }</p>
+			}
+			if page.Error != "" {
+				<p class="error" role="alert" data-testid="account-error">{ page.Error }</p>
+			}
+			<h2>Password</h2>
+			<form method="post" action="/account/password">
+				<label>
+					Current password
+					<input type="password" name="current" autocomplete="current-password" required/>
+				</label>
+				if page.TOTP {
+					@codeField()
+				}
+				<label>
+					New password <span class="hint">(12 to 256 characters)</span>
+					<input type="password" name="next" autocomplete="new-password" minlength="12" maxlength="256" required/>
+				</label>
+				<label>
+					New password again
+					<input type="password" name="again" autocomplete="new-password" minlength="12" maxlength="256" required/>
+				</label>
+				<button type="submit">Change password</button>
+			</form>
+			<h2>Two-factor login</h2>
+			if page.TOTP {
+				@totpOff()
+			} else {
+				@totpOn(page.TOTPKey, page.TOTPURI)
+			}
+		</section>
+	}
+}
+
+// totpAssets loads the QR code drawing while set-up is on the page.
+templ totpAssets(on bool) {
+	if !on {
+		<script src="/static/vendor/qrcode-generator/qrcode.js" defer></script>
+		<script src="/static/js/totp.js" defer></script>
+	}
+}
+
+// totpOn is the set-up form: scan key, then confirm with a code from the
+// app. The key travels back with the form, so an unfinished set-up leaves
+// nothing stored.
+templ totpOn(key, uri string) {
+	<p>
+		Two-factor login is off. To turn it on, scan this code with an
+		authenticator app, or type the key into it, then enter a code it shows.
+	</p>
+	<div class="totp-qr" data-totp-qr data-otpauth={ uri }>
+		<p class="hint">The QR code needs JavaScript: type the key instead.</p>
+	</div>
+	<p>Key: <code class="totp-key" data-testid="totp-key">{ key }</code></p>
+	<form method="post" action="/account/totp/on">
+		<input type="hidden" name="secret" value={ key }/>
+		@passwordAndCode()
+		<button type="submit">Turn on</button>
+	</form>
+}
+
+// totpOff turns two-factor login off with the password and a code.
+templ totpOff() {
+	<p data-testid="totp-on">Two-factor login is on: every login needs a code from your app.</p>
+	<form method="post" action="/account/totp/off">
+		@passwordAndCode()
+		<button type="submit">Turn off</button>
+	</form>
+}
+
+// passwordAndCode are the fields that confirm a two-factor change.
+templ passwordAndCode() {
+	<label>
+		Password
+		<input type="password" name="password" autocomplete="current-password" required/>
+	</label>
+	@codeField()
+}
+
+// codeField asks for a current code from the authenticator app.
+templ codeField() {
+	<label>
+		Code from the app
+		<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required/>
+	</label>
+}

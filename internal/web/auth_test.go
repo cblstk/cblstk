@@ -21,29 +21,33 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
 
-// goodToken is alice's session token and bobToken bob's; brokenToken makes
-// the session lookup fail.
+// goodToken is alice's session token, bobToken bob's and carolToken
+// carol's; brokenToken makes the session lookup fail.
 const (
 	goodToken   = "good-token"
 	bobToken    = "bob-token"
+	carolToken  = "carol-token"
 	brokenToken = "broken-token"
 )
 
 var (
 	alice = panel.User{ID: 1, Username: "alice", Admin: true}
 	bob   = panel.User{ID: 2, Username: "bob"}
+	carol = panel.User{ID: 3, Username: "carol", TOTP: true}
 )
 
 // fakeAccounts logs alice in with "right password" and knows her session
 // and bob's.
 type fakeAccounts struct {
-	noUsers  bool
-	loginErr error       // returned by Login when set
-	ended    atomic.Bool // every session has ended, as after a logout
+	noUsers    bool
+	loginErr   error       // returned by Login when set
+	accountErr error       // returned by every account change when set
+	ended      atomic.Bool // every session has ended, as after a logout
 
 	mu      sync.Mutex
 	logins  []string // username|code|clientIP of every attempt
 	logouts []panel.Session
+	changes []string // each account change and what it was given, joined by |
 }
 
 func (f *fakeAccounts) Login(_ context.Context, username, password, code, clientIP string) (string, panel.Session, error) {
@@ -67,6 +71,8 @@ func (f *fakeAccounts) Session(_ context.Context, token string) (panel.Session, 
 		return panel.Session{User: alice}, nil
 	case token == bobToken:
 		return panel.Session{User: bob}, nil
+	case token == carolToken:
+		return panel.Session{User: carol}, nil
 	case token == brokenToken:
 		return panel.Session{}, errors.New("database on fire")
 	}
@@ -354,19 +360,7 @@ func TestWebNeverActsAsCLI(t *testing.T) {
 // TestLoginWithRealAccounts runs a login, a page and a logout through the
 // real panel accounts.
 func TestLoginWithRealAccounts(t *testing.T) {
-	database, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "cblstk.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = database.Close() })
-	a, err := panel.NewAccounts(t.Context(), database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, password, err := a.CreateUser(t.Context(), panel.CLI, "bob", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a, password := realAccounts(t, "bob")
 	h := handlerWith(a)
 
 	rec, _ := request(h, "POST", "/login", "", url.Values{"username": {"bob"}, "password": {password}}, nil)
@@ -382,4 +376,24 @@ func TestLoginWithRealAccounts(t *testing.T) {
 	if rec, _ := request(h, "GET", "/", token, nil, nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("page after logout: %d, want a redirect to the login page", rec.Code)
 	}
+}
+
+// realAccounts returns the panel's accounts on a fresh database with one
+// user, name, and that user's password.
+func realAccounts(t *testing.T, name string) (*panel.Accounts, string) {
+	t.Helper()
+	database, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "cblstk.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	a, err := panel.NewAccounts(t.Context(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, password, err := a.CreateUser(t.Context(), panel.CLI, name, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, password
 }
