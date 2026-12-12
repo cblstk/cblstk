@@ -69,16 +69,27 @@ func startServer(t *testing.T, p Panel) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Config.Handler = NewHandler(port, p, slog.New(slog.DiscardHandler))
+	srv.Config.Handler = NewHandler(port, p, &fakeAccounts{}, slog.New(slog.DiscardHandler))
 	srv.Start()
 	t.Cleanup(srv.Close)
 	return srv.Listener.Addr().String()
+}
+
+// loggedIn adds the session cookie to a copy of header.
+func loggedIn(header http.Header) http.Header {
+	h := header.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	h.Add("Cookie", sessionCookie+"="+goodToken)
+	return h
 }
 
 func dial(t *testing.T, addr, path string, header http.Header) *websocket.Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	header = loggedIn(header)
 	conn, res, err := websocket.Dial(ctx, "ws://"+addr+path, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
 		status := 0
@@ -195,6 +206,7 @@ func TestConsoleRefusals(t *testing.T) {
 		header http.Header
 		want   int
 	}{
+		{name: "no session", path: "/servers/1/console", header: http.Header{}, want: http.StatusUnauthorized},
 		{name: "unknown server", path: "/servers/9/console", want: http.StatusNotFound},
 		{name: "bad id", path: "/servers/x/console", want: http.StatusNotFound},
 		{name: "foreign origin", path: "/servers/1/console", header: http.Header{"Origin": {"http://evil.example"}}, want: http.StatusForbidden},
@@ -204,7 +216,13 @@ func TestConsoleRefusals(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			opts := &websocket.DialOptions{HTTPHeader: tt.header}
+			header := tt.header
+			if header == nil {
+				header = loggedIn(nil)
+			} else if tt.name != "no session" {
+				header = loggedIn(header)
+			}
+			opts := &websocket.DialOptions{HTTPHeader: header}
 			if host := tt.header.Get("Host"); host != "" {
 				opts.Host = host
 			}

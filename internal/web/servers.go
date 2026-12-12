@@ -124,26 +124,36 @@ func (p *pages) server(w http.ResponseWriter, r *http.Request) (panel.Server, bo
 	return srv, true
 }
 
-// fail answers 404 for a missing server and 500 otherwise. The cause of a
-// 500 goes to the log, never to the browser.
+// fail answers 404 for a missing server and 500 otherwise.
 func (p *pages) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, panel.ErrNotFound) {
 		http.NotFound(w, r)
 		return
 	}
-	p.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	http.Error(w, "internal error", http.StatusInternalServerError)
+	internalError(w, r, p.log, err)
 }
 
-// render writes c only if it renders completely.
 func (p *pages) render(w http.ResponseWriter, r *http.Request, c templ.Component) {
+	render(w, r, p.log, http.StatusOK, c)
+}
+
+// render writes c with status, only if it renders completely.
+func render(w http.ResponseWriter, r *http.Request, log *slog.Logger, status int, c templ.Component) {
 	var buf bytes.Buffer
 	if err := c.Render(r.Context(), &buf); err != nil {
-		p.fail(w, r, err)
+		internalError(w, r, log, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	_, _ = buf.WriteTo(w)
+}
+
+// internalError answers 500. The cause goes to the log, never to the
+// browser.
+func internalError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
+	log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
 // pathID reads a positive server id from the path.

@@ -1,0 +1,374 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/db"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+)
+
+// goodToken is the session token fakeAccounts knows; brokenToken makes its
+// session lookup fail.
+const (
+	goodToken   = "good-token"
+	brokenToken = "broken-token"
+)
+
+var alice = panel.User{ID: 1, Username: "alice", Admin: true}
+
+// fakeAccounts logs alice in with "right password" and knows one session.
+type fakeAccounts struct {
+	noUsers  bool
+	loginErr error // returned by Login when set
+
+	mu      sync.Mutex
+	logins  []string // username|code|clientIP of every attempt
+	logouts []panel.Session
+}
+
+func (f *fakeAccounts) Login(_ context.Context, username, password, code, clientIP string) (string, panel.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.logins = append(f.logins, username+"|"+code+"|"+clientIP)
+	if f.loginErr != nil {
+		return "", panel.Session{}, f.loginErr
+	}
+	if username != "alice" || password != "right password" {
+		return "", panel.Session{}, panel.ErrBadLogin
+	}
+	return goodToken, panel.Session{User: alice}, nil
+}
+
+func (f *fakeAccounts) Session(_ context.Context, token string) (panel.Session, error) {
+	switch token {
+	case goodToken:
+		return panel.Session{User: alice}, nil
+	case brokenToken:
+		return panel.Session{}, errors.New("database on fire")
+	}
+	return panel.Session{}, panel.ErrNoSession
+}
+
+func (f *fakeAccounts) Logout(_ context.Context, s panel.Session) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.logouts = append(f.logouts, s)
+	return nil
+}
+
+func (f *fakeAccounts) HasUsers(context.Context) (bool, error) { return !f.noUsers, nil }
+
+// request sends a request to h as the panel's own page would, with the
+// session cookie token if it is not empty, and returns the response and
+// what was logged.
+func request(h func(*slog.Logger) http.Handler, method, target, token string, form url.Values, header http.Header) (*httptest.ResponseRecorder, string) {
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req := httptest.NewRequest(method, target, body)
+	req.Host = "localhost:8080"
+	req.RemoteAddr = "192.0.2.7:51000"
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	if token != "" {
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+	}
+	var logs strings.Builder
+	rec := httptest.NewRecorder()
+	h(slog.New(slog.NewTextHandler(&logs, nil))).ServeHTTP(rec, req)
+	return rec, logs.String()
+}
+
+func handlerWith(a Accounts) func(*slog.Logger) http.Handler {
+	return func(log *slog.Logger) http.Handler { return NewHandler("8080", demoPanel(), a, log) }
+}
+
+func TestRequiresLogin(t *testing.T) {
+	tests := []struct {
+		name         string
+		giveMethod   string
+		giveTarget   string
+		giveToken    string
+		giveHeader   http.Header
+		wantStatus   int
+		wantLocation string // Location, or HX-Redirect for htmx
+	}{
+		{name: "page", giveMethod: "GET", giveTarget: "/", wantStatus: http.StatusSeeOther, wantLocation: "/login?next=%2F"},
+		{name: "page with a query", giveMethod: "GET", giveTarget: "/servers/1?tab=log", wantStatus: http.StatusSeeOther, wantLocation: "/login?next=%2Fservers%2F1%3Ftab%3Dlog"},
+		{name: "unknown session", giveMethod: "GET", giveTarget: "/servers/1", giveToken: "stale", wantStatus: http.StatusSeeOther, wantLocation: "/login?next=%2Fservers%2F1"},
+		{name: "form post", giveMethod: "POST", giveTarget: "/servers/1/start", wantStatus: http.StatusSeeOther, wantLocation: "/login"},
+		{name: "htmx", giveMethod: "GET", giveTarget: "/servers/1/state", giveHeader: http.Header{"Hx-Request": {"true"}}, wantStatus: http.StatusUnauthorized, wantLocation: "/login"},
+		{name: "websocket", giveMethod: "GET", giveTarget: "/servers/1/console", giveHeader: http.Header{"Upgrade": {"websocket"}}, wantStatus: http.StatusUnauthorized},
+		{name: "logout", giveMethod: "POST", giveTarget: "/logout", wantStatus: http.StatusSeeOther, wantLocation: "/login"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := demoPanel()
+			rec, _ := request(func(log *slog.Logger) http.Handler { return NewHandler("8080", p, &fakeAccounts{}, log) },
+				tt.giveMethod, tt.giveTarget, tt.giveToken, nil, tt.giveHeader)
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			got := rec.Header().Get("Location") + rec.Header().Get("HX-Redirect")
+			if got != tt.wantLocation {
+				t.Errorf("redirect = %q, want %q", got, tt.wantLocation)
+			}
+			if len(p.started) != 0 {
+				t.Error("an action ran without a session")
+			}
+		})
+	}
+}
+
+func TestPublicRoutes(t *testing.T) {
+	for _, target := range []string{"/login", "/static/css/cblstk.css", "/static/logo.svg"} {
+		if rec, _ := request(handlerWith(&fakeAccounts{}), "GET", target, "", nil, nil); rec.Code != http.StatusOK {
+			t.Errorf("GET %s without a session: %d, want 200", target, rec.Code)
+		}
+	}
+}
+
+func TestSessionLookupFailure(t *testing.T) {
+	rec, logs := request(handlerWith(&fakeAccounts{}), "GET", "/", brokenToken, nil, nil)
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "fire") {
+		t.Errorf("status %d, body %q; want 500 without the cause", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(logs, "database on fire") {
+		t.Errorf("the cause is not logged: %q", logs)
+	}
+}
+
+func TestLoginPage(t *testing.T) {
+	rec, _ := request(handlerWith(&fakeAccounts{}), "GET", "/login?next=%2Fservers%2F1", "", nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	wantBody(t, rec.Body.String(), `action="/login"`, `name="username"`, `type="password"`, `name="code"`,
+		`name="next" value="/servers/1"`, "<title>Log in - Cobblestack</title>")
+	if strings.Contains(rec.Body.String(), "cblstk user add") || strings.Contains(rec.Body.String(), `action="/logout"`) {
+		t.Error("the login page shows the no-users hint or a logout button")
+	}
+
+	rec, _ = request(handlerWith(&fakeAccounts{noUsers: true}), "GET", "/login", "", nil, nil)
+	wantBody(t, rec.Body.String(), `data-testid="no-users"`, "cblstk user add -name")
+
+	rec, _ = request(handlerWith(&fakeAccounts{}), "GET", "/login?next=%2Fservers%2F2", goodToken, nil, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/servers/2" {
+		t.Errorf("logged in: %d to %q, want 303 to /servers/2", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestLoginPost(t *testing.T) {
+	tests := []struct {
+		name         string
+		giveForm     url.Values
+		giveErr      error
+		wantStatus   int
+		wantLocation string
+		wantCookie   bool
+		wantBody     string
+	}{
+		{
+			name:       "right password",
+			giveForm:   url.Values{"username": {"alice"}, "password": {"right password"}, "next": {"/servers/1"}},
+			wantStatus: http.StatusSeeOther, wantLocation: "/servers/1", wantCookie: true,
+		},
+		{
+			name:       "foreign next",
+			giveForm:   url.Values{"username": {"alice"}, "password": {"right password"}, "next": {"https://evil.example/"}},
+			wantStatus: http.StatusSeeOther, wantLocation: "/", wantCookie: true,
+		},
+		{
+			name:       "wrong password",
+			giveForm:   url.Values{"username": {"alice"}, "password": {"wrong"}, "next": {"/servers/1"}},
+			wantStatus: http.StatusUnauthorized, wantBody: "Wrong username, password or code",
+		},
+		{
+			name:     "too many attempts",
+			giveForm: url.Values{"username": {"alice"}, "password": {"right password"}},
+			giveErr:  panel.ErrTooManyAttempts, wantStatus: http.StatusTooManyRequests, wantBody: "try again in a few minutes",
+		},
+		{
+			name:     "panel failure",
+			giveForm: url.Values{"username": {"alice"}, "password": {"right password"}},
+			giveErr:  errors.New("database on fire"), wantStatus: http.StatusInternalServerError, wantBody: "internal error",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &fakeAccounts{loginErr: tt.giveErr}
+			rec, _ := request(handlerWith(a), "POST", "/login", "", tt.giveForm, nil)
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := rec.Header().Get("Location"); got != tt.wantLocation {
+				t.Errorf("Location = %q, want %q", got, tt.wantLocation)
+			}
+			cookies := rec.Result().Cookies()
+			if tt.wantCookie != (len(cookies) == 1 && cookies[0].Value == goodToken) {
+				t.Errorf("cookies = %v, want the session cookie %v", cookies, tt.wantCookie)
+			}
+			if !strings.Contains(rec.Body.String(), tt.wantBody) || strings.Contains(rec.Body.String(), "fire") {
+				t.Errorf("body = %q, want %q and no internal cause", rec.Body.String(), tt.wantBody)
+			}
+			if len(a.logins) != 1 || a.logins[0] != "alice||192.0.2.7" {
+				t.Errorf("Login calls = %q, want one for alice from 192.0.2.7", a.logins)
+			}
+		})
+	}
+}
+
+func TestLoginPost_KeepsTheForm(t *testing.T) {
+	form := url.Values{"username": {"alice"}, "password": {"wrong"}, "code": {"123456"}, "next": {"/servers/1"}}
+	rec, _ := request(handlerWith(&fakeAccounts{}), "POST", "/login", "", form, nil)
+	body := rec.Body.String()
+	wantBody(t, body, `value="alice"`, `name="next" value="/servers/1"`, `role="alert"`)
+	if strings.Contains(body, "wrong") || strings.Contains(body, "123456") {
+		t.Error("the failed form echoes the password or the code")
+	}
+}
+
+func TestLoginPost_Limits(t *testing.T) {
+	big := url.Values{"username": {"alice"}, "password": {strings.Repeat("x", maxLoginForm)}}
+	a := &fakeAccounts{}
+	if rec, _ := request(handlerWith(a), "POST", "/login", "", big, nil); rec.Code != http.StatusBadRequest || len(a.logins) != 0 {
+		t.Errorf("an oversized form: %d with %d logins, want 400 and none", rec.Code, len(a.logins))
+	}
+}
+
+func TestSessionCookie(t *testing.T) {
+	form := url.Values{"username": {"alice"}, "password": {"right password"}}
+	rec, _ := request(handlerWith(&fakeAccounts{}), "POST", "/login", "", form, nil)
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("cookies = %v, want one", cookies)
+	}
+	c := cookies[0]
+	if c.Name != "cblstk_session" || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/" ||
+		c.MaxAge != int(panel.SessionMaxAge.Seconds()) || c.Secure {
+		t.Errorf("cookie = %+v, want cblstk_session, HttpOnly, SameSite=Lax, Path=/, Max-Age of a session, not Secure on plain HTTP", c)
+	}
+}
+
+func TestLogout(t *testing.T) {
+	a := &fakeAccounts{}
+	rec, _ := request(handlerWith(a), "POST", "/logout", goodToken, url.Values{}, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+		t.Errorf("logout: %d to %q, want 303 to /login", rec.Code, rec.Header().Get("Location"))
+	}
+	if len(a.logouts) != 1 || a.logouts[0].User != alice {
+		t.Errorf("Logout calls = %v, want alice's session", a.logouts)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != sessionCookie || cookies[0].MaxAge >= 0 {
+		t.Errorf("cookies = %v, want the session cookie cleared", cookies)
+	}
+}
+
+func TestHeaderShowsUser(t *testing.T) {
+	rec, _ := request(handlerWith(&fakeAccounts{}), "GET", "/", goodToken, nil, nil)
+	wantBody(t, rec.Body.String(), `data-testid="account"`, ">alice<", `action="/logout"`)
+}
+
+func TestLocalPath(t *testing.T) {
+	tests := []struct {
+		give string
+		want string
+	}{
+		{give: "/servers/1", want: "/servers/1"},
+		{give: "/servers/1?tab=log", want: "/servers/1?tab=log"},
+		{give: "", want: "/"},
+		{give: "servers/1", want: "/"},
+		{give: "//evil.example/", want: "/"},
+		{give: "/\\evil.example/", want: "/"},
+		{give: "https://evil.example/", want: "/"},
+		{give: "/%2F%2Fevil.example", want: "/%2F%2Fevil.example"},
+		{give: "/ok\n", want: "/"},
+		{give: "/login", want: "/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.give, func(t *testing.T) {
+			if got := localPath(tt.give); got != tt.want {
+				t.Errorf("localPath(%q) = %q, want %q", tt.give, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestWebNeverActsAsCLI checks that no web code uses panel.CLI: every
+// actor the web passes to the panel comes from the request's session.
+func TestWebNeverActsAsCLI(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "CLI" {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == "panel" {
+					t.Errorf("%s uses panel.CLI", fset.Position(sel.Pos()))
+				}
+			}
+			return true
+		})
+	}
+}
+
+// TestLoginWithRealAccounts runs a login, a page and a logout through the
+// real panel accounts.
+func TestLoginWithRealAccounts(t *testing.T) {
+	database, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "cblstk.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	a, err := panel.NewAccounts(t.Context(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, password, err := a.CreateUser(t.Context(), panel.CLI, "bob", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWith(a)
+
+	rec, _ := request(h, "POST", "/login", "", url.Values{"username": {"bob"}, "password": {password}}, nil)
+	cookies := rec.Result().Cookies()
+	if rec.Code != http.StatusSeeOther || len(cookies) != 1 {
+		t.Fatalf("login: %d with cookies %v", rec.Code, cookies)
+	}
+	token := cookies[0].Value
+	if rec, _ := request(h, "GET", "/", token, nil, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), ">bob<") {
+		t.Errorf("page after login: %d", rec.Code)
+	}
+	request(h, "POST", "/logout", token, url.Values{}, nil)
+	if rec, _ := request(h, "GET", "/", token, nil, nil); rec.Code != http.StatusSeeOther {
+		t.Errorf("page after logout: %d, want a redirect to the login page", rec.Code)
+	}
+}

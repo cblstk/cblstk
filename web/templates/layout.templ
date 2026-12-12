@@ -3,7 +3,8 @@ package templates
 // Layout is the page frame every panel page renders inside. title is the
 // full document title; brand.md uses "Cobblestack" in titles. htmx is told
 // to run no eval and no inline scripts, which the CSP forbids anyway. head,
-// if not nil, adds a page's own stylesheets and scripts.
+// if not nil, adds a page's own stylesheets and scripts. The header shows
+// the logged-in user, if ctx has one (WithViewer).
 templ Layout(title string, head templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -25,6 +26,14 @@ templ Layout(title string, head templ.Component) {
 					<img src="/static/logo.svg" alt="" width="32" height="32"/>
 					<span class="wordmark">cbl<span class="ember">stk</span></span>
 				</a>
+				if v, ok := viewerFrom(ctx); ok {
+					<nav class="account" data-testid="account">
+						<span class="username">{ v.Username }</span>
+						<form method="post" action="/logout">
+							<button type="submit">Log out</button>
+						</form>
+					</nav>
+				}
 			</header>
 			<main>
 				{ children... }

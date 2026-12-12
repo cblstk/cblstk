@@ -1,0 +1,181 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
+)
+
+const (
+	// sessionCookie holds the session token; the panel keeps only its hash.
+	sessionCookie = "cblstk_session"
+	// maxLoginForm caps the login form's body: a username, a password of at
+	// most auth.MaxPasswordLength characters, a code and a path.
+	maxLoginForm = 8 << 10
+)
+
+// Accounts is what the web layer needs from the panel's accounts.
+// *panel.Accounts implements it.
+type Accounts interface {
+	Login(ctx context.Context, username, password, code, clientIP string) (string, panel.Session, error)
+	Session(ctx context.Context, token string) (panel.Session, error)
+	Logout(ctx context.Context, s panel.Session) error
+	HasUsers(ctx context.Context) (bool, error)
+}
+
+type sessionKey struct{}
+
+// sessionFrom returns the session require put in ctx.
+func sessionFrom(ctx context.Context) (panel.Session, bool) {
+	s, ok := ctx.Value(sessionKey{}).(panel.Session)
+	return s, ok
+}
+
+// auth serves the login and logout routes and guards every other route.
+type auth struct {
+	accounts Accounts
+	log      *slog.Logger
+	secure   bool // the panel is served over HTTPS: mark the cookie Secure
+}
+
+func (a *auth) register(public, private *http.ServeMux) {
+	public.HandleFunc("GET /login", a.loginPage)
+	public.HandleFunc("POST /login", a.login)
+	private.HandleFunc("POST /logout", a.logout)
+}
+
+// require serves next only for a request with a live session, which it
+// puts in the request's context. Without one, a page is redirected to the
+// login form and comes back after it; htmx is told to go there; a
+// WebSocket upgrade is refused.
+func (a *auth) require(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s, err := a.session(r)
+		if errors.Is(err, panel.ErrNoSession) {
+			toLogin(w, r)
+			return
+		}
+		if err != nil {
+			internalError(w, r, a.log, err)
+			return
+		}
+		ctx := context.WithValue(r.Context(), sessionKey{}, s)
+		ctx = templates.WithViewer(ctx, templates.Viewer{Username: s.User.Username})
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// session looks up the session r's cookie names.
+func (a *auth) session(r *http.Request) (panel.Session, error) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return panel.Session{}, panel.ErrNoSession
+	}
+	return a.accounts.Session(r.Context(), c.Value)
+}
+
+// toLogin answers a request that needs a session and has none.
+func toLogin(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case isWebSocket(r):
+		http.Error(w, "not logged in", http.StatusUnauthorized)
+	case r.Header.Get("HX-Request") == "true":
+		w.Header().Set("HX-Redirect", "/login")
+		w.WriteHeader(http.StatusUnauthorized)
+	case r.Method == http.MethodGet || r.Method == http.MethodHead:
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+	default:
+		// A form post cannot be repeated after the login: start over.
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}
+}
+
+func (a *auth) loginPage(w http.ResponseWriter, r *http.Request) {
+	next := localPath(r.URL.Query().Get("next"))
+	if _, err := a.session(r); err == nil {
+		http.Redirect(w, r, next, http.StatusSeeOther)
+		return
+	}
+	a.renderLogin(w, r, http.StatusOK, templates.LoginPage{Next: next})
+}
+
+func (a *auth) login(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginForm)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	page := templates.LoginPage{Next: localPath(r.PostForm.Get("next")), Username: r.PostForm.Get("username")}
+	token, _, err := a.accounts.Login(r.Context(), page.Username, r.PostForm.Get("password"), r.PostForm.Get("code"), clientIP(r))
+	switch {
+	case errors.Is(err, panel.ErrBadLogin):
+		page.Error = "Wrong username, password or code."
+		a.renderLogin(w, r, http.StatusUnauthorized, page)
+	case errors.Is(err, panel.ErrTooManyAttempts):
+		page.Error = "Too many attempts: try again in a few minutes."
+		a.renderLogin(w, r, http.StatusTooManyRequests, page)
+	case err != nil:
+		internalError(w, r, a.log, err)
+	default:
+		a.setCookie(w, token, int(panel.SessionMaxAge.Seconds()))
+		http.Redirect(w, r, page.Next, http.StatusSeeOther)
+	}
+}
+
+func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
+	s, _ := sessionFrom(r.Context()) // require put it there
+	if err := a.accounts.Logout(r.Context(), s); err != nil {
+		internalError(w, r, a.log, err)
+		return
+	}
+	a.setCookie(w, "", -1)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+// setCookie sets the session cookie to token for maxAge seconds, or
+// deletes it when maxAge is negative. JavaScript cannot read it, and
+// browsers do not send it with requests other sites start, except plain
+// links.
+func (a *auth) setCookie(w http.ResponseWriter, token string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: a.secure,
+	})
+}
+
+// renderLogin renders the login form with status, saying how to make the
+// first admin while there is no user.
+func (a *auth) renderLogin(w http.ResponseWriter, r *http.Request, status int, page templates.LoginPage) {
+	has, err := a.accounts.HasUsers(r.Context())
+	if err != nil {
+		internalError(w, r, a.log, err)
+		return
+	}
+	page.NoUsers = !has
+	render(w, r, a.log, status, templates.Login(page))
+}
+
+// localPath returns next if it is a path on this panel, else "/": the
+// login form must never send the browser to another site, nor back to
+// itself.
+func localPath(next string) string {
+	u, err := url.Parse(next)
+	if err != nil || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") ||
+		strings.Contains(next, `\`) || u.Host != "" || u.Path == "/login" {
+		return "/"
+	}
+	return next
+}
+
+// clientIP is the address the request came from, for the login limiter.
+func clientIP(r *http.Request) string {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr) // net/http always sets host:port
+	return host
+}

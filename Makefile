@@ -40,8 +40,9 @@ lint:
 		{ echo "golangci-lint not installed: https://golangci-lint.run/welcome/install/"; exit 1; }
 	golangci-lint run
 
-## dev-demo: build fakemc (a stand-in Minecraft server) and add a "demo"
-## server that runs it to ./dev-data; then run: go run ./cmd/cblstk all
+## dev-demo: build fakemc (a stand-in Minecraft server), add a "demo" server
+## that runs it and an "admin" user (its password is printed once) to
+## ./dev-data; then run: go run ./cmd/cblstk all
 DEMO := dev-data/servers/demo
 dev-demo:
 	mkdir -p -m 700 dev-data
@@ -53,6 +54,11 @@ dev-demo:
 	else \
 		go run $(PKG) server add -data dev-data -name demo -jar server.jar \
 			-java $(CURDIR)/dev-data/bin/fakemc -mem 512; \
+	fi
+	@if go run $(PKG) user list -data dev-data | grep -qw admin; then \
+		echo "admin user already added (new password: go run $(PKG) user passwd -data dev-data -name admin)"; \
+	else \
+		go run $(PKG) user add -data dev-data -name admin -admin; \
 	fi
 
 ## clean: remove build output

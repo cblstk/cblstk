@@ -11,12 +11,14 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/auth"
 )
 
-// Session lifetimes: a session ends sessionIdle after its last request or
-// sessionMax after login, whichever comes first. last_seen_at is written at
-// most every seenEvery, so most requests only read.
+// SessionMaxAge is how long a session lasts at most after login; the
+// session cookie lives as long.
+const SessionMaxAge = 30 * 24 * time.Hour
+
+// A session also ends sessionIdle after its last request. last_seen_at is
+// written at most every seenEvery, so most requests only read.
 const (
 	sessionIdle = 7 * 24 * time.Hour
-	sessionMax  = 30 * 24 * time.Hour
 	seenEvery   = 5 * time.Minute
 )
 
@@ -185,7 +187,7 @@ func (a *Accounts) startSession(ctx context.Context, c credentials) (string, err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at)
 			SELECT ?, id, ?, ?, ? FROM users WHERE id = ? AND password_hash = ? AND disabled = 0`,
-			auth.HashToken(token), now.Format(timeFormat), now.Format(timeFormat), now.Add(sessionMax).Format(timeFormat),
+			auth.HashToken(token), now.Format(timeFormat), now.Format(timeFormat), now.Add(SessionMaxAge).Format(timeFormat),
 			c.user.ID, c.hash)
 		if err != nil {
 			return err

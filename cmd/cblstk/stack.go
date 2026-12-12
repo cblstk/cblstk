@@ -45,9 +45,10 @@ func openData(ctx context.Context, dataDir string) (*sql.DB, string, error) {
 // stack is the panel and a local node in one process, as cblstk all runs
 // them.
 type stack struct {
-	db    *sql.DB
-	node  *node.Local
-	panel *panel.Service
+	db       *sql.DB
+	node     *node.Local
+	panel    *panel.Service
+	accounts *panel.Accounts
 }
 
 // openStack opens the data directory and starts a local node with the
@@ -63,13 +64,18 @@ func openStack(ctx context.Context, dataDir string, log *slog.Logger) (*stack, e
 	if err != nil {
 		return nil, err
 	}
+	accounts, err := panel.NewAccounts(ctx, database)
+	if err != nil {
+		_ = database.Close()
+		return nil, err
+	}
 	nd := node.NewLocal(&runner.Process{Root: serversDir})
 	svc, err := panel.New(ctx, database, nd, log)
 	if err != nil {
 		_ = database.Close()
 		return nil, err
 	}
-	return &stack{db: database, node: nd, panel: svc}, nil
+	return &stack{db: database, node: nd, panel: svc, accounts: accounts}, nil
 }
 
 // close stops every server, waits for the panel to record the last state

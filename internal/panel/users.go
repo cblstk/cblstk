@@ -113,6 +113,17 @@ func (a *Accounts) Users(ctx context.Context, by Actor) ([]User, error) {
 	return list, nil
 }
 
+// HasUsers reports whether the panel has any user, disabled ones
+// included. Anyone may ask: the login page uses it to explain how to make
+// the first admin.
+func (a *Accounts) HasUsers(ctx context.Context) (bool, error) {
+	var has bool
+	if err := a.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users)`).Scan(&has); err != nil {
+		return false, fmt.Errorf("has users: %w", err)
+	}
+	return has, nil
+}
+
 // UserByName returns the user called name, in any case. Admins only.
 func (a *Accounts) UserByName(ctx context.Context, by Actor, name string) (User, error) {
 	if !by.Admin {

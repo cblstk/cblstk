@@ -26,23 +26,27 @@ func init() {
 }
 
 // NewHandler returns the panel's HTTP handler for a listener on port. Every
-// route is behind guard.
-func NewHandler(port string, p Panel, log *slog.Logger) http.Handler {
-	mux := http.NewServeMux()
-	(&pages{panel: p, log: log}).register(mux)
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
-	return guard(mux, port)
+// route is behind guard; every route but the login form and the static
+// files needs a session.
+func NewHandler(port string, p Panel, a Accounts, log *slog.Logger) http.Handler {
+	au := &auth{accounts: a, log: log}
+	public, private := http.NewServeMux(), http.NewServeMux()
+	au.register(public, private)
+	(&pages{panel: p, log: log}).register(private)
+	public.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
+	public.Handle("/", au.require(private))
+	return guard(public, port)
 }
 
 // Serve serves the panel on ln until ctx is canceled, then shuts down
 // gracefully, giving open requests up to shutdownTimeout to finish.
-func Serve(ctx context.Context, ln net.Listener, p Panel, log *slog.Logger) error {
+func Serve(ctx context.Context, ln net.Listener, p Panel, a Accounts, log *slog.Logger) error {
 	_, port, err := net.SplitHostPort(ln.Addr().String())
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
 	srv := &http.Server{
-		Handler:           NewHandler(port, p, log),
+		Handler:           NewHandler(port, p, a, log),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	// Every path below receives from errc exactly once, so the server

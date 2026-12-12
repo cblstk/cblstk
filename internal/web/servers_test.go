@@ -63,13 +63,14 @@ func demoPanel() *fakePanel {
 	}}
 }
 
-// serve sends a request as the panel's own page would and returns the
-// response and what was logged.
+// serve sends a request as the panel's own page would, logged in, and
+// returns the response and what was logged.
 func serve(p Panel, method, path string, htmx bool) (*httptest.ResponseRecorder, string) {
 	var logs bytes.Buffer
-	h := NewHandler("8080", p, slog.New(slog.NewTextHandler(&logs, nil)))
+	h := NewHandler("8080", p, &fakeAccounts{}, slog.New(slog.NewTextHandler(&logs, nil)))
 	req := httptest.NewRequest(method, path, nil)
 	req.Host = "localhost:8080"
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: goodToken})
 	if htmx {
 		req.Header.Set("HX-Request", "true")
 	}

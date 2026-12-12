@@ -25,7 +25,8 @@ const (
 	exitUsage = 2
 )
 
-// defaultAddr is loopback only: the panel has no authentication until M2.
+// defaultAddr is loopback only: the panel serves plain HTTP, so it stays on
+// loopback until -public-url puts it behind a TLS reverse proxy.
 const defaultAddr = "127.0.0.1:8080"
 
 const usage = `Usage: cblstk <command> [flags]
@@ -88,7 +89,7 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 
 func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("all", stderr)
-	addr := fs.String("addr", defaultAddr, "listen address, loopback only until auth lands in M2")
+	addr := fs.String("addr", defaultAddr, "listen address, loopback only")
 	data := fs.String("data", defaultData, "data directory: the database and servers/")
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return code
@@ -110,8 +111,13 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	fmt.Fprintf(stdout, "cblstk: serving the panel on http://%s\n", ln.Addr())
+	// Part of setup, like openStack: it runs even if ctx is already done.
+	// On an error it says nothing; the login page says the same.
+	if has, err := st.accounts.HasUsers(context.WithoutCancel(ctx)); err == nil && !has {
+		fmt.Fprintln(stdout, "cblstk: no users yet: create the first admin with cblstk user add -name <name> -admin")
+	}
 	code := exitOK
-	if err := web.Serve(ctx, ln, st.panel, log); err != nil {
+	if err := web.Serve(ctx, ln, st.panel, st.accounts, log); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		code = exitError
 	}
@@ -147,7 +153,8 @@ func parseFlags(fs *flag.FlagSet, args []string, stderr io.Writer) (code int, ok
 }
 
 // checkLoopback refuses listen addresses other machines can reach. The panel
-// has no authentication until M2, so it must only listen on loopback.
+// serves plain HTTP, so passwords and session cookies must not cross a
+// network: it only listens on loopback.
 func checkLoopback(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -159,5 +166,5 @@ func checkLoopback(addr string) error {
 	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
 		return nil
 	}
-	return fmt.Errorf("listen address %q is not a loopback address; the panel has no authentication until M2", addr)
+	return fmt.Errorf("listen address %q is not a loopback address; the panel serves plain HTTP and only listens on loopback", addr)
 }

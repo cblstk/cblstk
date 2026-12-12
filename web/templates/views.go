@@ -1,5 +1,7 @@
 package templates
 
+import "context"
+
 // The view models the templates render. Package web builds them; a template
 // only reads fields and decides nothing.
 
@@ -33,4 +35,30 @@ type ServerPage struct {
 	Port       int
 	State      StateView
 	ConsoleURL string // the console WebSocket, relative to the page's origin
+}
+
+// Viewer is the logged-in user, for the page header.
+type Viewer struct {
+	Username string
+}
+
+type viewerKey struct{}
+
+// WithViewer returns ctx with the logged-in user, for the header of any
+// page rendered with it.
+func WithViewer(ctx context.Context, v Viewer) context.Context {
+	return context.WithValue(ctx, viewerKey{}, v)
+}
+
+func viewerFrom(ctx context.Context) (Viewer, bool) {
+	v, ok := ctx.Value(viewerKey{}).(Viewer)
+	return v, ok
+}
+
+// LoginPage is the login form.
+type LoginPage struct {
+	Next     string // a local path to go to after logging in
+	Username string // kept after a failed attempt; the password never is
+	Error    string
+	NoUsers  bool // nobody can log in yet: say how to make the first admin
 }

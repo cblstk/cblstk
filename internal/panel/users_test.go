@@ -356,3 +356,17 @@ func TestSetAdmin(t *testing.T) {
 }
 
 func actorOf(u User) Actor { return Actor{UserID: u.ID, Admin: u.Admin} }
+
+func TestHasUsers(t *testing.T) {
+	a := newAccounts(t)
+	if has, err := a.HasUsers(t.Context()); has || err != nil {
+		t.Errorf("HasUsers on a new panel = %v, %v; want false", has, err)
+	}
+	u, _ := mustCreate(t, a, "alice", false)
+	if err := a.SetDisabled(t.Context(), CLI, u.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := a.HasUsers(t.Context()); !has || err != nil {
+		t.Errorf("HasUsers with a disabled user = %v, %v; want true: the first admin exists", has, err)
+	}
+}

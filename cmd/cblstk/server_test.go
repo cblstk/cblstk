@@ -116,6 +116,18 @@ func TestAllOpensDataDir(t *testing.T) {
 			t.Errorf("all did not create %s: %v", path, err)
 		}
 	}
+	checkOutput(t, "stdout", stdout.String(), "no users yet: create the first admin with cblstk user add -name <name> -admin")
+
+	if code, _, stderr := runCLI(t, "user", "add", "-data", data, "-name", "root", "-admin"); code != exitOK {
+		t.Fatalf("user add: exit %d, stderr %q", code, stderr)
+	}
+	stdout.Reset()
+	if code := run(ctx, []string{"all", "-addr", "127.0.0.1:0", "-data", data}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("all: exit %d, stderr %q", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "no users yet") {
+		t.Errorf("all says there are no users after one was added: %q", stdout.String())
+	}
 	if code := run(t.Context(), []string{"all", "-addr", "127.0.0.1:0", "-data", "/proc/cblstk"}, &stdout, &stderr); code != exitError {
 		t.Errorf("all with an unusable data dir: exit %d, want %d", code, exitError)
 	}
