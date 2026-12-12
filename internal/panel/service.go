@@ -106,9 +106,10 @@ func (s *Service) record(ctx context.Context, ev nodeapi.StateEvent) error {
 	return tx.Commit()
 }
 
-// Servers lists every server, by name, with its current state (see Server).
-func (s *Service) Servers(ctx context.Context) ([]Server, error) {
-	list, err := s.Store.Servers(ctx)
+// Servers lists, by name, the servers by has a role on (every server for
+// an admin), each with its current state (see Server) and by's role.
+func (s *Service) Servers(ctx context.Context, by Actor) ([]Server, error) {
+	list, err := s.servers(ctx, by)
 	if err != nil {
 		return nil, err
 	}
@@ -121,14 +122,23 @@ func (s *Service) Servers(ctx context.Context) ([]Server, error) {
 	return list, nil
 }
 
-// Server returns server id with its current state: the node's while the
-// node knows the server, else the recorded one. The database records a
-// change only when the consumer gets to its event, so a page rendered
-// right after Start would otherwise still show the old state.
-func (s *Service) Server(ctx context.Context, id int64) (Server, error) {
-	srv, err := s.Store.Server(ctx, id)
+// Server returns server id with its current state and by's role, for a
+// viewer or better (see allow). The state is the node's while the node
+// knows the server, else the recorded one: the database records a change
+// only when the consumer gets to its event, so a page rendered right after
+// Start would otherwise still show the old state.
+func (s *Service) Server(ctx context.Context, by Actor, id int64) (Server, error) {
+	return s.allowed(ctx, by, id, RoleViewer)
+}
+
+// allowed returns server id as Server does, if by holds at least min on it.
+func (s *Service) allowed(ctx context.Context, by Actor, id int64, min Role) (Server, error) {
+	srv, err := s.server(ctx, by, id)
 	if err != nil {
 		return Server{}, err
+	}
+	if err := allow(by, srv.Role, min); err != nil {
+		return Server{}, fmt.Errorf("server %d: %w", id, err)
 	}
 	if st, ok := s.liveStates(ctx)[id]; ok {
 		srv.State = st
@@ -151,45 +161,60 @@ func (s *Service) liveStates(ctx context.Context) map[int64]nodeapi.State {
 	return states
 }
 
-// Start asks the node to start server id with its stored spec.
-func (s *Service) Start(ctx context.Context, id int64) error {
-	srv, err := s.Server(ctx, id)
+// Start asks the node to start server id with its stored spec. by needs
+// operator or better.
+func (s *Service) Start(ctx context.Context, by Actor, id int64) error {
+	srv, err := s.allowed(ctx, by, id, RoleOperator)
 	if err != nil {
 		return err
 	}
 	if err := s.node.StartServer(ctx, srv.spec()); err != nil {
 		return fmt.Errorf("start server %d: %w", id, err)
 	}
+	s.audit(ctx, by, id, "server_start", "")
 	return nil
 }
 
-// Stop asks the node to stop server id.
-func (s *Service) Stop(ctx context.Context, id int64) error {
-	if _, err := s.Server(ctx, id); err != nil {
+// Stop asks the node to stop server id. by needs operator or better.
+func (s *Service) Stop(ctx context.Context, by Actor, id int64) error {
+	if _, err := s.allowed(ctx, by, id, RoleOperator); err != nil {
 		return err
 	}
 	if err := s.node.StopServer(ctx, id); err != nil {
 		return fmt.Errorf("stop server %d: %w", id, err)
 	}
+	s.audit(ctx, by, id, "server_stop", "")
 	return nil
 }
 
-// SendCommand sends one console command to server id.
-func (s *Service) SendCommand(ctx context.Context, id int64, cmd string) error {
-	if _, err := s.Server(ctx, id); err != nil {
+// SendCommand sends one console command to server id. by needs operator
+// or better.
+func (s *Service) SendCommand(ctx context.Context, by Actor, id int64, cmd string) error {
+	if _, err := s.allowed(ctx, by, id, RoleOperator); err != nil {
 		return err
 	}
 	if err := s.node.SendCommand(ctx, id, cmd); err != nil {
 		return fmt.Errorf("send command to server %d: %w", id, err)
 	}
+	s.audit(ctx, by, id, "server_command", cmd)
 	return nil
+}
+
+// audit writes the audit row for what by did on server id. The action
+// has already happened, so a failure is logged rather than returned.
+func (s *Service) audit(ctx context.Context, by Actor, id int64, action, detail string) {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error { return auditOn(ctx, tx, by, id, action, detail) })
+	if err != nil {
+		s.log.Error("record server action", "action", action, "server_id", id, "err", err)
+	}
 }
 
 // Console returns server id's recent console output and a channel of live
 // output that closes when ctx ends or the server exits. A server the node
-// has never run has an empty console and a closed channel.
-func (s *Service) Console(ctx context.Context, id int64) (history []byte, live <-chan []byte, err error) {
-	if _, err := s.Server(ctx, id); err != nil {
+// has never run has an empty console and a closed channel. by needs viewer
+// or better.
+func (s *Service) Console(ctx context.Context, by Actor, id int64) (history []byte, live <-chan []byte, err error) {
+	if _, err := s.Server(ctx, by, id); err != nil {
 		return nil, nil, err
 	}
 	history, live, err = s.node.StreamConsole(ctx, id)

@@ -57,7 +57,7 @@ func (a *auth) register(public, private *http.ServeMux) {
 // WebSocket upgrade is refused.
 func (a *auth) require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s, err := a.session(r)
+		s, err := a.session(r.Context(), r)
 		if errors.Is(err, panel.ErrNoSession) {
 			toLogin(w, r)
 			return
@@ -73,12 +73,12 @@ func (a *auth) require(next http.Handler) http.Handler {
 }
 
 // session looks up the session r's cookie names.
-func (a *auth) session(r *http.Request) (panel.Session, error) {
+func (a *auth) session(ctx context.Context, r *http.Request) (panel.Session, error) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return panel.Session{}, panel.ErrNoSession
 	}
-	return a.accounts.Session(r.Context(), c.Value)
+	return a.accounts.Session(ctx, c.Value)
 }
 
 // toLogin answers a request that needs a session and has none.
@@ -99,7 +99,7 @@ func toLogin(w http.ResponseWriter, r *http.Request) {
 
 func (a *auth) loginPage(w http.ResponseWriter, r *http.Request) {
 	next := localPath(r.URL.Query().Get("next"))
-	if _, err := a.session(r); err == nil {
+	if _, err := a.session(r.Context(), r); err == nil {
 		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}

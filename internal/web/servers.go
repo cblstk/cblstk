@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/a-h/templ"
 
@@ -17,20 +18,24 @@ import (
 )
 
 // Panel is what the web layer needs from the panel. *panel.Service
-// implements it.
+// implements it. Every method takes the asking user and decides what they
+// may do; the web layer only passes the session's user on.
 type Panel interface {
-	Servers(ctx context.Context) ([]panel.Server, error)
-	Server(ctx context.Context, id int64) (panel.Server, error)
-	Start(ctx context.Context, id int64) error
-	Stop(ctx context.Context, id int64) error
-	SendCommand(ctx context.Context, id int64, cmd string) error
-	Console(ctx context.Context, id int64) (history []byte, live <-chan []byte, err error)
+	Servers(ctx context.Context, by panel.Actor) ([]panel.Server, error)
+	Server(ctx context.Context, by panel.Actor, id int64) (panel.Server, error)
+	Start(ctx context.Context, by panel.Actor, id int64) error
+	Stop(ctx context.Context, by panel.Actor, id int64) error
+	SendCommand(ctx context.Context, by panel.Actor, id int64, cmd string) error
+	Console(ctx context.Context, by panel.Actor, id int64) (history []byte, live <-chan []byte, err error)
 }
 
-// pages serves the server list, server pages, state fragments and actions.
+// pages serves the server list, server pages, state fragments, actions
+// and consoles.
 type pages struct {
-	panel Panel
-	log   *slog.Logger
+	panel   Panel
+	auth    *auth
+	log     *slog.Logger
+	recheck time.Duration // how often an open console checks its session and access
 }
 
 func (p *pages) register(mux *http.ServeMux) {
@@ -43,7 +48,7 @@ func (p *pages) register(mux *http.ServeMux) {
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
-	list, err := p.panel.Servers(r.Context())
+	list, err := p.panel.Servers(r.Context(), actor(r))
 	if err != nil {
 		p.fail(w, r, err)
 		return
@@ -63,49 +68,67 @@ func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p.render(w, r, templates.Server(templates.ServerPage{
-		Name: srv.Name, Dir: srv.Dir, MemMB: srv.MemLimitMB, Port: srv.Port,
-		State: stateView(srv, ""), ConsoleURL: serverURL(srv.ID) + "/console",
-	}))
+	by := actor(r)
+	page := templates.ServerPage{
+		Name: srv.Name, MemMB: srv.MemLimitMB, Port: srv.Port,
+		State: stateView(by, srv, ""), ConsoleURL: serverURL(srv.ID) + "/console",
+		CanCommand: panel.Can(by, srv.Role, panel.RoleOperator),
+	}
+	if by.Admin {
+		page.Dir = srv.Dir // a path on the panel's machine
+	}
+	p.render(w, r, templates.Server(page))
 }
 
 func (p *pages) serverState(w http.ResponseWriter, r *http.Request) {
 	if srv, ok := p.server(w, r); ok {
-		p.render(w, r, templates.State(stateView(srv, "")))
+		p.render(w, r, templates.State(stateView(actor(r), srv, "")))
 	}
 }
 
 // action runs act on the server in the path. htmx gets the new state block,
 // with the failure if act failed; a plain form post is redirected back to
 // the server page.
-func (p *pages) action(verb string, act func(context.Context, int64) error) http.HandlerFunc {
+func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(r)
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		err := act(r.Context(), id)
-		if errors.Is(err, panel.ErrNotFound) {
-			http.NotFound(w, r)
+		by := actor(r)
+		err := act(r.Context(), by, id)
+		if refused(w, r, err) {
 			return
 		}
 		message := ""
 		if err != nil {
 			p.log.Warn("server action failed", "action", verb, "server_id", id, "err", err)
-			message = fmt.Sprintf("Could not %s: %v", verb, err)
+			message = actionError(by, verb, err)
 		}
 		if r.Header.Get("HX-Request") != "true" {
 			http.Redirect(w, r, serverURL(id), http.StatusSeeOther)
 			return
 		}
-		srv, err := p.panel.Server(r.Context(), id)
+		srv, err := p.panel.Server(r.Context(), by, id)
 		if err != nil {
 			p.fail(w, r, err)
 			return
 		}
-		p.render(w, r, templates.State(stateView(srv, message)))
+		p.render(w, r, templates.State(stateView(by, srv, message)))
 	}
+}
+
+// actionError tells the user why an action failed. Only admins get the
+// cause, which can name paths on the panel's machine; the log has it too.
+func actionError(by panel.Actor, verb string, err error) string {
+	switch {
+	case by.Admin:
+		return fmt.Sprintf("Could not %s: %v", verb, err)
+	case errors.Is(err, nodeapi.ErrInvalidTransition):
+		return "Could not " + verb + ": not possible in its current state."
+	}
+	return "Could not " + verb + ": internal error."
 }
 
 // server loads the server in the path, answering 404 or 500 itself when it
@@ -116,7 +139,7 @@ func (p *pages) server(w http.ResponseWriter, r *http.Request) (panel.Server, bo
 		http.NotFound(w, r)
 		return panel.Server{}, false
 	}
-	srv, err := p.panel.Server(r.Context(), id)
+	srv, err := p.panel.Server(r.Context(), actor(r), id)
 	if err != nil {
 		p.fail(w, r, err)
 		return panel.Server{}, false
@@ -124,13 +147,33 @@ func (p *pages) server(w http.ResponseWriter, r *http.Request) (panel.Server, bo
 	return srv, true
 }
 
-// fail answers 404 for a missing server and 500 otherwise.
+// actor is who sent r: the user of the session require put in its
+// context. Without one it is the zero Actor, who may see nothing.
+func actor(r *http.Request) panel.Actor {
+	s, _ := sessionFrom(r.Context())
+	return s.Actor()
+}
+
+// fail answers the panel's refusals (see refused) and 500 otherwise.
 func (p *pages) fail(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, panel.ErrNotFound) {
-		http.NotFound(w, r)
-		return
+	if !refused(w, r, err) {
+		internalError(w, r, p.log, err)
 	}
-	internalError(w, r, p.log, err)
+}
+
+// refused answers 404 for a server that is missing or that the user has no
+// role on, and 403 for an action their role does not allow, reporting
+// whether err was such a refusal.
+func refused(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case errors.Is(err, panel.ErrNotFound):
+		http.NotFound(w, r)
+	case errors.Is(err, panel.ErrForbidden):
+		http.Error(w, "forbidden", http.StatusForbidden)
+	default:
+		return false
+	}
+	return true
 }
 
 func (p *pages) render(w http.ResponseWriter, r *http.Request, c templ.Component) {
@@ -174,15 +217,16 @@ func stateClass(s nodeapi.State) string {
 	return "state-" + string(s)
 }
 
-// stateView is srv's state block. Start and Stop are offered exactly when
-// the lifecycle allows them.
-func stateView(srv panel.Server, errMessage string) templates.StateView {
+// stateView is srv's state block for by. Start and Stop are shown to
+// operators and better, and enabled exactly when the lifecycle allows them.
+func stateView(by panel.Actor, srv panel.Server, errMessage string) templates.StateView {
 	base := serverURL(srv.ID)
 	_, startErr := nodeapi.Transition(srv.State, nodeapi.EventStart)
 	_, stopErr := nodeapi.Transition(srv.State, nodeapi.EventStop)
 	return templates.StateView{
 		Label: string(srv.State), Class: stateClass(srv.State),
 		StateURL: base + "/state", StartURL: base + "/start", StopURL: base + "/stop",
+		Control:  panel.Can(by, srv.Role, panel.RoleOperator),
 		CanStart: startErr == nil, CanStop: stopErr == nil, Error: errMessage,
 	}
 }

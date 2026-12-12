@@ -39,6 +39,9 @@ type Server struct {
 	Port       int
 	MemLimitMB int
 	State      nodeapi.State
+	// Role is the asking user's role on the server, "" for none: admins
+	// and the command line see servers without one.
+	Role Role
 }
 
 // spec is what the node needs to run s.
@@ -60,11 +63,24 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-const serverColumns = `id, name, dir, jar, java_path, java_args, port, mem_limit_mb, state`
+// serverSelect reads servers with user ?1's role on each.
+const serverSelect = `SELECT s.id, s.name, s.dir, s.jar, s.java_path, s.java_args, s.port, s.mem_limit_mb, s.state,
+	coalesce(r.role, '') FROM servers s LEFT JOIN server_roles r ON r.server_id = s.id AND r.user_id = ?1`
 
 // Servers returns every server, by name.
 func (s *Store) Servers(ctx context.Context) ([]Server, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+serverColumns+` FROM servers ORDER BY name`)
+	return s.servers(ctx, CLI)
+}
+
+// Server returns server id, or ErrNotFound.
+func (s *Store) Server(ctx context.Context, id int64) (Server, error) {
+	return s.server(ctx, CLI, id)
+}
+
+// servers returns, by name, the servers by has a role on, or every server
+// for an admin, each with by's role.
+func (s *Store) servers(ctx context.Context, by Actor) ([]Server, error) {
+	rows, err := s.db.QueryContext(ctx, serverSelect+` WHERE ?2 OR r.role IS NOT NULL ORDER BY s.name`, by.UserID, by.Admin)
 	if err != nil {
 		return nil, fmt.Errorf("list servers: %w", err)
 	}
@@ -83,9 +99,10 @@ func (s *Store) Servers(ctx context.Context) ([]Server, error) {
 	return list, nil
 }
 
-// Server returns server id, or ErrNotFound.
-func (s *Store) Server(ctx context.Context, id int64) (Server, error) {
-	srv, err := scanServer(s.db.QueryRowContext(ctx, `SELECT `+serverColumns+` FROM servers WHERE id = ?`, id))
+// server returns server id with by's role on it, or ErrNotFound if there
+// is no such server. It does not check that by may see it.
+func (s *Store) server(ctx context.Context, by Actor, id int64) (Server, error) {
+	srv, err := scanServer(s.db.QueryRowContext(ctx, serverSelect+` WHERE s.id = ?2`, by.UserID, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Server{}, fmt.Errorf("server %d: %w", id, ErrNotFound)
 	}
@@ -98,7 +115,7 @@ func (s *Store) Server(ctx context.Context, id int64) (Server, error) {
 func scanServer(row interface{ Scan(dest ...any) error }) (Server, error) {
 	var srv Server
 	var args, state string
-	if err := row.Scan(&srv.ID, &srv.Name, &srv.Dir, &srv.Jar, &srv.JavaPath, &args, &srv.Port, &srv.MemLimitMB, &state); err != nil {
+	if err := row.Scan(&srv.ID, &srv.Name, &srv.Dir, &srv.Jar, &srv.JavaPath, &args, &srv.Port, &srv.MemLimitMB, &state, &srv.Role); err != nil {
 		return Server{}, err
 	}
 	srv.State = nodeapi.State(state)

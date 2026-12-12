@@ -21,6 +21,28 @@ const (
 	RoleOwner    Role = "owner"
 )
 
+// rank orders the roles; none, or an unknown one, ranks 0.
+var rank = map[Role]int{RoleViewer: 1, RoleOperator: 2, RoleOwner: 3}
+
+// Can reports whether by may do what needs at least role min on a server
+// where they hold role ("" for none). Admins may do everything.
+func Can(by Actor, role, min Role) bool {
+	return by.Admin || (rank[min] > 0 && rank[role] >= rank[min])
+}
+
+// allow is Can as an error. A user with no role gets ErrNotFound, as for a
+// server that does not exist, so that other servers' existence does not
+// leak; a weaker role gets ErrForbidden.
+func allow(by Actor, role, min Role) error {
+	switch {
+	case Can(by, role, min):
+		return nil
+	case role == "":
+		return ErrNotFound
+	}
+	return ErrForbidden
+}
+
 // ParseRole returns the role named s.
 func ParseRole(s string) (Role, error) {
 	switch r := Role(s); r {
@@ -140,9 +162,7 @@ func roleTargetOf(ctx context.Context, tx *sql.Tx, by Actor, serverID int64, use
 }
 
 // canManage checks that by may manage roles on server id: an admin or an
-// owner. A user with no role gets ErrNotFound, as for a server that does
-// not exist, so that other servers' existence does not leak; a weaker
-// role gets ErrForbidden.
+// owner (see allow).
 func canManage(ctx context.Context, tx *sql.Tx, by Actor, serverID int64) error {
 	var exists bool
 	var role Role
@@ -151,13 +171,8 @@ func canManage(ctx context.Context, tx *sql.Tx, by Actor, serverID int64) error 
 		serverID, by.UserID).Scan(&exists, &role); err != nil {
 		return err
 	}
-	switch {
-	case !exists:
-		return ErrNotFound
-	case by.Admin, role == RoleOwner:
-		return nil
-	case role == "":
+	if !exists {
 		return ErrNotFound
 	}
-	return ErrForbidden
+	return allow(by, role, RoleOwner)
 }

@@ -41,11 +41,13 @@ templ Server(page ServerPage) {
 			<dd>{ strconv.Itoa(page.MemMB) } MB</dd>
 			<dt>Port</dt>
 			<dd>{ strconv.Itoa(page.Port) }</dd>
-			<dt>Directory</dt>
-			<dd><code>{ page.Dir }</code></dd>
+			if page.Dir != "" {
+				<dt>Directory</dt>
+				<dd><code>{ page.Dir }</code></dd>
+			}
 		</dl>
 		@State(page.State)
-		@console(page.ConsoleURL)
+		@console(page.ConsoleURL, page.CanCommand)
 	}
 }
 
@@ -57,17 +59,19 @@ templ consoleAssets() {
 	<script src="/static/js/console.js" defer></script>
 }
 
-// console is the live console: console.js fills the screen from url and
-// sends the input line as commands.
-templ console(url string) {
+// console is the live console: console.js fills the screen from url and,
+// for a user who may send commands, sends the input line as commands.
+templ console(url string, canCommand bool) {
 	<section class="console" data-testid="console" data-console-url={ url }>
 		<h2>Console</h2>
 		<div class="console-screen" data-console-screen></div>
-		<form class="console-input" data-console-input>
-			<label for="console-command">Command</label>
-			<input id="console-command" name="command" autocomplete="off" spellcheck="false" maxlength="1024" disabled/>
-			<button type="submit" disabled>Send</button>
-		</form>
+		if canCommand {
+			<form class="console-input" data-console-input>
+				<label for="console-command">Command</label>
+				<input id="console-command" name="command" autocomplete="off" spellcheck="false" maxlength="1024" disabled/>
+				<button type="submit" disabled>Send</button>
+			</form>
+		}
 		<p class="console-status" data-console-status role="status">Console needs JavaScript.</p>
 	</section>
 }
@@ -85,12 +89,14 @@ templ State(s StateView) {
 		hx-swap="outerHTML"
 	>
 		@badge(s.Label, s.Class)
-		<form method="post" action={ templ.URL(s.StartURL) } hx-post={ templ.URL(s.StartURL) } hx-target="#server-state" hx-swap="outerHTML">
-			<button type="submit" data-testid="start" disabled?={ !s.CanStart }>Start</button>
-		</form>
-		<form method="post" action={ templ.URL(s.StopURL) } hx-post={ templ.URL(s.StopURL) } hx-target="#server-state" hx-swap="outerHTML">
-			<button type="submit" data-testid="stop" disabled?={ !s.CanStop }>Stop</button>
-		</form>
+		if s.Control {
+			<form method="post" action={ templ.URL(s.StartURL) } hx-post={ templ.URL(s.StartURL) } hx-target="#server-state" hx-swap="outerHTML">
+				<button type="submit" data-testid="start" disabled?={ !s.CanStart }>Start</button>
+			</form>
+			<form method="post" action={ templ.URL(s.StopURL) } hx-post={ templ.URL(s.StopURL) } hx-target="#server-state" hx-swap="outerHTML">
+				<button type="submit" data-testid="stop" disabled?={ !s.CanStop }>Stop</button>
+			</form>
+		}
 		if s.Error != "" {
 			<p class="error" role="alert" data-testid="action-error">{ s.Error }</p>
 		}

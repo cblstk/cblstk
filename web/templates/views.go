@@ -12,6 +12,7 @@ type StateView struct {
 	StateURL string // polled for a fresh StateView
 	StartURL string
 	StopURL  string
+	Control  bool // the user may start and stop the server: show the buttons
 	CanStart bool
 	CanStop  bool
 	Error    string // the last action's failure, if any
@@ -30,11 +31,12 @@ type ServerRow struct {
 // ServerPage is the page of one server.
 type ServerPage struct {
 	Name       string
-	Dir        string
+	Dir        string // shown only when set: for admins
 	MemMB      int
 	Port       int
 	State      StateView
 	ConsoleURL string // the console WebSocket, relative to the page's origin
+	CanCommand bool   // the user may send console commands: show the input
 }
 
 // Viewer is the logged-in user, for the page header.

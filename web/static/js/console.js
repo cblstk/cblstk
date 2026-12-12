@@ -1,7 +1,9 @@
 // The live console on a server page. It shows the server's output in
 // xterm.js and sends the input line as commands, over the WebSocket named
 // by data-console-url. Each connection starts with the recent output, so
-// the screen is cleared on every connect.
+// the screen is cleared on every connect. A viewer's page has no input
+// form. A close with code 1008 means the session ended or access was
+// revoked: the console then stops reconnecting.
 "use strict";
 
 (() => {
@@ -10,9 +12,8 @@
 		return;
 	}
 	const screen = root.querySelector("[data-console-screen]");
-	const form = root.querySelector("[data-console-input]");
-	const input = form.querySelector("input");
-	const button = form.querySelector("button");
+	const form = root.querySelector("[data-console-input]"); // absent for viewers
+	const controls = form ? [form.querySelector("input"), form.querySelector("button")] : [];
 	const status = root.querySelector("[data-console-status]");
 
 	// Colours come from cblstk.css: the screen element is styled with the
@@ -53,8 +54,9 @@
 	let socket = null;
 
 	const setConnected = (connected, text) => {
-		input.disabled = !connected;
-		button.disabled = !connected;
+		for (const control of controls) {
+			control.disabled = !connected;
+		}
 		status.textContent = text;
 	};
 
@@ -75,15 +77,20 @@
 			delay = minDelay;
 			term.write(new Uint8Array(event.data));
 		});
-		socket.addEventListener("close", () => {
+		socket.addEventListener("close", (event) => {
+			if (event.code === 1008) {
+				setConnected(false, "Logged out or no longer allowed: reload the page.");
+				return;
+			}
 			setConnected(false, "Disconnected. Reconnecting...");
 			setTimeout(connect, delay);
 			delay = Math.min(delay * 2, maxDelay);
 		});
 	};
 
-	form.addEventListener("submit", (event) => {
+	form?.addEventListener("submit", (event) => {
 		event.preventDefault();
+		const input = controls[0];
 		const command = input.value.trim();
 		if (command === "" || !socket || socket.readyState !== WebSocket.OPEN) {
 			return;

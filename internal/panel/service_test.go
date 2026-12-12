@@ -241,7 +241,7 @@ func TestReconcileAtStart(t *testing.T) {
 func TestServers(t *testing.T) {
 	f := newFixture(t, seedDemo, seedOther)
 	ctx := context.Background()
-	list, err := f.svc.Servers(ctx)
+	list, err := f.svc.Servers(ctx, CLI)
 	if err != nil {
 		t.Fatalf("Servers: %v", err)
 	}
@@ -256,21 +256,21 @@ func TestServers(t *testing.T) {
 	if !reflect.DeepEqual(list, []Server{another, demo}) {
 		t.Errorf("Servers = %+v, want another then demo", list)
 	}
-	got, err := f.svc.Server(ctx, 1)
+	got, err := f.svc.Server(ctx, CLI, 1)
 	if err != nil || !reflect.DeepEqual(got, demo) {
 		t.Errorf("Server(1) = %+v, %v; want %+v", got, err, demo)
 	}
-	if _, err := f.svc.Server(ctx, 42); !errors.Is(err, ErrNotFound) {
+	if _, err := f.svc.Server(ctx, CLI, 42); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Server(42): %v, want ErrNotFound", err)
 	}
 }
 
 func TestServerBadJavaArgs(t *testing.T) {
 	f := newFixture(t, seedDemo, `UPDATE servers SET java_args = 'not json' WHERE id = 1`)
-	if _, err := f.svc.Server(context.Background(), 1); err == nil {
+	if _, err := f.svc.Server(context.Background(), CLI, 1); err == nil {
 		t.Error("Server with unreadable java_args succeeded")
 	}
-	if _, err := f.svc.Servers(context.Background()); err == nil {
+	if _, err := f.svc.Servers(context.Background(), CLI); err == nil {
 		t.Error("Servers with unreadable java_args succeeded")
 	}
 }
@@ -279,7 +279,7 @@ func TestActions(t *testing.T) {
 	f := newFixture(t, seedDemo)
 	ctx := context.Background()
 
-	if err := f.svc.Start(ctx, 1); err != nil {
+	if err := f.svc.Start(ctx, CLI, 1); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	want := nodeapi.Server{
@@ -289,10 +289,10 @@ func TestActions(t *testing.T) {
 	if !reflect.DeepEqual(f.node.started, []nodeapi.Server{want}) {
 		t.Errorf("node started %+v, want %+v", f.node.started, want)
 	}
-	if err := f.svc.Stop(ctx, 1); err != nil {
+	if err := f.svc.Stop(ctx, CLI, 1); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if err := f.svc.SendCommand(ctx, 1, "say hi"); err != nil {
+	if err := f.svc.SendCommand(ctx, CLI, 1, "say hi"); err != nil {
 		t.Fatalf("SendCommand: %v", err)
 	}
 	if !reflect.DeepEqual(f.node.stopped, []int64{1}) || !reflect.DeepEqual(f.node.commands, []string{"say hi"}) {
@@ -302,9 +302,9 @@ func TestActions(t *testing.T) {
 	errNode := errors.New("node says no")
 	f.node.err = errNode
 	for name, call := range map[string]func() error{
-		"Start":       func() error { return f.svc.Start(ctx, 1) },
-		"Stop":        func() error { return f.svc.Stop(ctx, 1) },
-		"SendCommand": func() error { return f.svc.SendCommand(ctx, 1, "list") },
+		"Start":       func() error { return f.svc.Start(ctx, CLI, 1) },
+		"Stop":        func() error { return f.svc.Stop(ctx, CLI, 1) },
+		"SendCommand": func() error { return f.svc.SendCommand(ctx, CLI, 1, "list") },
 	} {
 		if err := call(); !errors.Is(err, errNode) {
 			t.Errorf("%s: %v, want the node's error", name, err)
@@ -316,10 +316,10 @@ func TestActionsOnUnknownServer(t *testing.T) {
 	f := newFixture(t, seedDemo)
 	ctx := context.Background()
 	for name, call := range map[string]func() error{
-		"Start":       func() error { return f.svc.Start(ctx, 42) },
-		"Stop":        func() error { return f.svc.Stop(ctx, 42) },
-		"SendCommand": func() error { return f.svc.SendCommand(ctx, 42, "list") },
-		"Console":     func() error { _, _, err := f.svc.Console(ctx, 42); return err },
+		"Start":       func() error { return f.svc.Start(ctx, CLI, 42) },
+		"Stop":        func() error { return f.svc.Stop(ctx, CLI, 42) },
+		"SendCommand": func() error { return f.svc.SendCommand(ctx, CLI, 42, "list") },
+		"Console":     func() error { _, _, err := f.svc.Console(ctx, CLI, 42); return err },
 	} {
 		if err := call(); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: %v, want ErrNotFound", name, err)
@@ -335,14 +335,14 @@ func TestConsole(t *testing.T) {
 	ctx := context.Background()
 
 	f.node.history = []byte("hello\n")
-	history, live, err := f.svc.Console(ctx, 1)
+	history, live, err := f.svc.Console(ctx, CLI, 1)
 	if err != nil || string(history) != "hello\n" || string(<-live) != "live" {
 		t.Errorf("Console = %q, live, %v; want the node's history and live output", history, err)
 	}
 
 	// A server the node has never run has an empty console that is closed.
 	f.node.unknown = true
-	history, live, err = f.svc.Console(ctx, 1)
+	history, live, err = f.svc.Console(ctx, CLI, 1)
 	if err != nil || len(history) != 0 {
 		t.Fatalf("Console of a never-started server = %q, %v; want empty and no error", history, err)
 	}
@@ -353,7 +353,7 @@ func TestConsole(t *testing.T) {
 	f.node.unknown = false
 	errNode := errors.New("node says no")
 	f.node.err = errNode
-	if _, _, err := f.svc.Console(ctx, 1); !errors.Is(err, errNode) {
+	if _, _, err := f.svc.Console(ctx, CLI, 1); !errors.Is(err, errNode) {
 		t.Errorf("Console: %v, want the node's error", err)
 	}
 }
@@ -434,7 +434,7 @@ func TestStateComesFromTheNode(t *testing.T) {
 			f := newFixture(t, seedDemo, seedOther)
 			f.node.live, f.node.listErr = tt.live, tt.listErr
 			ctx := context.Background()
-			list, err := f.svc.Servers(ctx)
+			list, err := f.svc.Servers(ctx, CLI)
 			if err != nil {
 				t.Fatalf("Servers: %v", err)
 			}
@@ -445,7 +445,7 @@ func TestStateComesFromTheNode(t *testing.T) {
 				if srv.State != tt.want[srv.ID] {
 					t.Errorf("Servers: server %d is %s, want %s", srv.ID, srv.State, tt.want[srv.ID])
 				}
-				one, err := f.svc.Server(ctx, srv.ID)
+				one, err := f.svc.Server(ctx, CLI, srv.ID)
 				if err != nil || one.State != tt.want[srv.ID] {
 					t.Errorf("Server(%d) = %s, %v; want %s", srv.ID, one.State, err, tt.want[srv.ID])
 				}

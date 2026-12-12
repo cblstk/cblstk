@@ -159,7 +159,7 @@ func TestStackStopsServersOnClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("openStack: %v", err)
 	}
-	if err := st.panel.Start(ctx, 1); err != nil {
+	if err := st.panel.Start(ctx, panel.CLI, 1); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	waitState(t, st.panel, nodeapi.StateRunning)
@@ -192,7 +192,7 @@ func waitState(t *testing.T, svc *panel.Service, want nodeapi.State) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		srv, err := svc.Server(context.Background(), 1)
+		srv, err := svc.Server(context.Background(), panel.CLI, 1)
 		if err == nil && srv.State == want {
 			return
 		}

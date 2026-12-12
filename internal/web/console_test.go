@@ -37,15 +37,16 @@ func newConsolePanel() *consolePanel {
 	return &consolePanel{fakePanel: demoPanel(), live: make(chan []byte), ctxDone: make(chan struct{})}
 }
 
-func (c *consolePanel) Console(ctx context.Context, id int64) ([]byte, <-chan []byte, error) {
-	if _, err := c.Server(ctx, id); err != nil {
+func (c *consolePanel) Console(ctx context.Context, by panel.Actor, id int64) ([]byte, <-chan []byte, error) {
+	if _, err := c.Server(ctx, by, id); err != nil {
 		return nil, nil, err
 	}
 	context.AfterFunc(ctx, func() { close(c.ctxDone) })
 	return c.history, c.live, c.consoleErr
 }
 
-func (c *consolePanel) SendCommand(_ context.Context, _ int64, cmd string) error {
+func (c *consolePanel) SendCommand(_ context.Context, by panel.Actor, _ int64, cmd string) error {
+	c.saw(by)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.commands = append(c.commands, cmd)
@@ -64,12 +65,19 @@ func (c *consolePanel) sent() []string {
 // startServer serves p the way Serve does, on a loopback port.
 func startServer(t *testing.T, p Panel) string {
 	t.Helper()
+	return startConsole(t, p, &fakeAccounts{}, consoleRecheck)
+}
+
+// startConsole is startServer with accounts a and consoles that check
+// their session and access every recheck.
+func startConsole(t *testing.T, p Panel, a Accounts, recheck time.Duration) string {
+	t.Helper()
 	srv := httptest.NewUnstartedServer(nil)
 	_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Config.Handler = NewHandler(port, p, &fakeAccounts{}, slog.New(slog.DiscardHandler))
+	srv.Config.Handler = newHandler(port, p, a, slog.New(slog.DiscardHandler), recheck)
 	srv.Start()
 	t.Cleanup(srv.Close)
 	return srv.Listener.Addr().String()
@@ -288,5 +296,83 @@ func TestConsoleSendsShortHistory(t *testing.T) {
 	conn := dial(t, startServer(t, p), "/servers/1/console", nil)
 	if _, got := read(t, conn); got != ">" {
 		t.Errorf("first message = %q, want the one-byte history", got)
+	}
+}
+
+// TestConsoleClosesWhenAccessEnds checks that an open console closes once
+// its session ends or its user loses access to the server, and not before.
+func TestConsoleClosesWhenAccessEnds(t *testing.T) {
+	tests := []struct {
+		name string
+		end  func(*fakeAccounts, *consolePanel)
+	}{
+		{name: "logout", end: func(a *fakeAccounts, _ *consolePanel) { a.ended.Store(true) }},
+		{name: "role revoked", end: func(_ *fakeAccounts, p *consolePanel) { p.gone.Store(true) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, a := newConsolePanel(), &fakeAccounts{}
+			addr := startConsole(t, p, a, 20*time.Millisecond)
+			conn := dial(t, addr, "/servers/1/console", http.Header{"Origin": {"http://" + addr}})
+
+			p.live <- []byte("still here\n") // a few rechecks pass first
+			if _, got := read(t, conn); got != "still here\n" {
+				t.Fatalf("live message = %q", got)
+			}
+			calls := func() int { p.fakePanel.mu.Lock(); defer p.fakePanel.mu.Unlock(); return len(p.actors) }
+			start := calls()
+			waitFor(t, func() bool { return calls() >= start+3 })
+			p.live <- []byte("still here\n")
+			if _, got := read(t, conn); got != "still here\n" {
+				t.Fatalf("after some rechecks: %q, want the console still open", got)
+			}
+
+			tt.end(a, p)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _, _, err := conn.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+				t.Errorf("after the %s: %v, want a policy-violation close", tt.name, err)
+			}
+		})
+	}
+}
+
+// TestConsoleAsksAsTheSessionsUser checks that the console and its commands
+// go to the panel as the logged-in user, and that a refused command says why.
+func TestConsoleAsksAsTheSessionsUser(t *testing.T) {
+	p := newConsolePanel()
+	p.failOn, p.sendErr = "stop", fmt.Errorf("server 1: %w", panel.ErrForbidden)
+	addr := startServer(t, p)
+	header := http.Header{"Origin": {"http://" + addr}, "Cookie": {sessionCookie + "=" + bobToken}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws://"+addr+"/servers/1/console", &websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.CloseNow() }()
+	if err := conn.Write(ctx, websocket.MessageText, []byte("stop")); err != nil {
+		t.Fatal(err)
+	}
+	if typ, got := read(t, conn); typ != websocket.MessageText || got != "command not sent: your role on this server only lets you watch" {
+		t.Errorf("notice = %v %q", typ, got)
+	}
+	if !p.askedBy(panel.Session{User: bob}.Actor()) {
+		t.Errorf("asked as %v, want bob", p.actors)
+	}
+}
+
+// waitFor waits up to 5 s for cond to hold.
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(5 * time.Second)
+	for !cond() {
+		select {
+		case <-tick.C:
+		case <-deadline:
+			t.Fatal("timed out")
+		}
 	}
 }

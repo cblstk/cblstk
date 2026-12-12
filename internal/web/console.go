@@ -9,6 +9,7 @@ import (
 	"github.com/coder/websocket"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
 
 const (
@@ -23,8 +24,10 @@ const (
 // recent output, then live output, as binary messages of raw bytes, and
 // panel notices as text messages. Each text message the browser sends is
 // one console command. The connection closes normally when the output
-// ends (the server stopped, or the browser fell behind); the browser then
-// reconnects.
+// ends (the server stopped, or the browser fell behind), and the browser
+// then reconnects. It closes with a policy violation, which tells the
+// browser not to reconnect, once a check every p.recheck finds the session
+// ended or the user no longer allowed to see the server.
 func (p *pages) console(w http.ResponseWriter, r *http.Request) {
 	srv, ok := p.server(w, r)
 	if !ok {
@@ -41,30 +44,47 @@ func (p *pages) console(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
-	history, live, err := p.panel.Console(ctx, srv.ID)
+	by := actor(r)
+	history, live, err := p.panel.Console(ctx, by, srv.ID)
 	if err != nil {
 		p.log.Error("open console", "server_id", srv.ID, "err", err)
 		_ = conn.Close(websocket.StatusInternalError, "console unavailable")
 		return
 	}
-	go p.readCommands(ctx, cancel, conn, srv.ID)
-	stream(ctx, conn, history, live)
+	go p.readCommands(ctx, cancel, conn, by, srv.ID)
+	allowed := func(ctx context.Context) bool { return p.stillAllowed(ctx, r, srv.ID) }
+	stream(ctx, conn, history, live, time.NewTicker(p.recheck), allowed)
+}
+
+// stillAllowed reports whether r's session is still live and its user may
+// still see server id.
+func (p *pages) stillAllowed(ctx context.Context, r *http.Request, id int64) bool {
+	s, err := p.auth.session(ctx, r)
+	if err != nil {
+		return false
+	}
+	_, err = p.panel.Server(ctx, s.Actor(), id)
+	return err == nil
 }
 
 // stream sends history, then live output until it ends (closing the
-// connection normally), ctx ends or the browser stops taking it.
-func stream(ctx context.Context, conn *websocket.Conn, history []byte, live <-chan []byte) {
+// connection normally), ctx ends or the browser stops taking it. On each
+// tick of recheck it asks allowed, and closes the connection as a policy
+// violation once the answer is no.
+func stream(ctx context.Context, conn *websocket.Conn, history []byte, live <-chan []byte, recheck *time.Ticker, allowed func(context.Context) bool) {
+	defer recheck.Stop()
 	if len(history) > 0 && !send(ctx, conn, websocket.MessageBinary, history) {
 		return
 	}
 	for {
 		select {
-		case chunk, open := <-live:
-			if !open {
-				_ = conn.Close(websocket.StatusNormalClosure, "console output ended")
+		case <-recheck.C:
+			if !allowed(ctx) {
+				_ = conn.Close(websocket.StatusPolicyViolation, "logged out or no longer allowed")
 				return
 			}
-			if !send(ctx, conn, websocket.MessageBinary, chunk) {
+		case chunk, open := <-live:
+			if !forward(ctx, conn, chunk, open) {
 				return
 			}
 		case <-ctx.Done():
@@ -73,10 +93,21 @@ func stream(ctx context.Context, conn *websocket.Conn, history []byte, live <-ch
 	}
 }
 
+// forward sends one chunk of live output, or closes the connection
+// normally once the output has ended (open is false). It reports whether
+// the connection is still worth streaming to.
+func forward(ctx context.Context, conn *websocket.Conn, chunk []byte, open bool) bool {
+	if !open {
+		_ = conn.Close(websocket.StatusNormalClosure, "console output ended")
+		return false
+	}
+	return send(ctx, conn, websocket.MessageBinary, chunk)
+}
+
 // readCommands passes each text message to the server as a command until
 // the browser goes away, then cancels the console. A failed command is
 // reported back as a notice; a binary message closes the connection.
-func (p *pages) readCommands(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, id int64) {
+func (p *pages) readCommands(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, by panel.Actor, id int64) {
 	defer cancel()
 	for {
 		typ, data, err := conn.Read(ctx)
@@ -87,7 +118,7 @@ func (p *pages) readCommands(ctx context.Context, cancel context.CancelFunc, con
 			_ = conn.Close(websocket.StatusUnsupportedData, "commands are text messages")
 			return
 		}
-		if err := p.panel.SendCommand(ctx, id, string(data)); err != nil {
+		if err := p.panel.SendCommand(ctx, by, id, string(data)); err != nil {
 			if !send(ctx, conn, websocket.MessageText, []byte(p.commandNotice(id, err))) {
 				return
 			}
@@ -103,6 +134,10 @@ func (p *pages) commandNotice(id int64, err error) string {
 		return "command not sent: use one line of at most 1024 bytes, without control characters"
 	case errors.Is(err, nodeapi.ErrNotRunning), errors.Is(err, nodeapi.ErrUnknownServer):
 		return "command not sent: the server is not running"
+	case errors.Is(err, panel.ErrForbidden):
+		return "command not sent: your role on this server only lets you watch"
+	case errors.Is(err, panel.ErrNotFound):
+		return "command not sent: you no longer have access to this server"
 	default:
 		p.log.Error("send command", "server_id", id, "err", err)
 		return "command not sent: internal error"

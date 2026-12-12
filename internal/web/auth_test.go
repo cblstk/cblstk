@@ -14,25 +14,32 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/db"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
 
-// goodToken is the session token fakeAccounts knows; brokenToken makes its
-// session lookup fail.
+// goodToken is alice's session token and bobToken bob's; brokenToken makes
+// the session lookup fail.
 const (
 	goodToken   = "good-token"
+	bobToken    = "bob-token"
 	brokenToken = "broken-token"
 )
 
-var alice = panel.User{ID: 1, Username: "alice", Admin: true}
+var (
+	alice = panel.User{ID: 1, Username: "alice", Admin: true}
+	bob   = panel.User{ID: 2, Username: "bob"}
+)
 
-// fakeAccounts logs alice in with "right password" and knows one session.
+// fakeAccounts logs alice in with "right password" and knows her session
+// and bob's.
 type fakeAccounts struct {
 	noUsers  bool
-	loginErr error // returned by Login when set
+	loginErr error       // returned by Login when set
+	ended    atomic.Bool // every session has ended, as after a logout
 
 	mu      sync.Mutex
 	logins  []string // username|code|clientIP of every attempt
@@ -53,10 +60,14 @@ func (f *fakeAccounts) Login(_ context.Context, username, password, code, client
 }
 
 func (f *fakeAccounts) Session(_ context.Context, token string) (panel.Session, error) {
-	switch token {
-	case goodToken:
+	switch {
+	case f.ended.Load():
+		return panel.Session{}, panel.ErrNoSession
+	case token == goodToken:
 		return panel.Session{User: alice}, nil
-	case brokenToken:
+	case token == bobToken:
+		return panel.Session{User: bob}, nil
+	case token == brokenToken:
 		return panel.Session{}, errors.New("database on fire")
 	}
 	return panel.Session{}, panel.ErrNoSession

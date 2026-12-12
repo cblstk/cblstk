@@ -17,6 +17,9 @@ import (
 const (
 	readHeaderTimeout = 10 * time.Second
 	shutdownTimeout   = 10 * time.Second
+	// consoleRecheck is how often an open console checks that its session
+	// is live and its user may still see the server.
+	consoleRecheck = time.Minute
 )
 
 func init() {
@@ -29,10 +32,14 @@ func init() {
 // route is behind guard; every route but the login form and the static
 // files needs a session.
 func NewHandler(port string, p Panel, a Accounts, log *slog.Logger) http.Handler {
+	return newHandler(port, p, a, log, consoleRecheck)
+}
+
+func newHandler(port string, p Panel, a Accounts, log *slog.Logger, recheck time.Duration) http.Handler {
 	au := &auth{accounts: a, log: log}
 	public, private := http.NewServeMux(), http.NewServeMux()
 	au.register(public, private)
-	(&pages{panel: p, log: log}).register(private)
+	(&pages{panel: p, auth: au, log: log, recheck: recheck}).register(private)
 	public.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
 	public.Handle("/", au.require(private))
 	return guard(public, port)

@@ -9,26 +9,56 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
 
-// fakePanel serves fixed servers and records actions.
+// fakePanel serves fixed servers and records actions and who asked. It
+// decides nothing: tests set the panel's answers.
 type fakePanel struct {
 	servers []panel.Server
-	listErr error // returned by Servers and Server when set
-	actErr  error // returned by Start and Stop when set
+	listErr error       // returned by Servers and Server when set
+	actErr  error       // returned by Start and Stop when set
+	gone    atomic.Bool // Server finds no server, as after a revoke
 	started []int64
 	stopped []int64
+
+	mu     sync.Mutex
+	actors []panel.Actor // who asked, every call
 }
 
-func (f *fakePanel) Servers(context.Context) ([]panel.Server, error) {
+func (f *fakePanel) saw(by panel.Actor) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.actors = append(f.actors, by)
+}
+
+// askedBy reports whether every call so far came from by, and there was one.
+func (f *fakePanel) askedBy(by panel.Actor) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, a := range f.actors {
+		if a != by {
+			return false
+		}
+	}
+	return len(f.actors) > 0
+}
+
+func (f *fakePanel) Servers(_ context.Context, by panel.Actor) ([]panel.Server, error) {
+	f.saw(by)
 	return f.servers, f.listErr
 }
 
-func (f *fakePanel) Server(_ context.Context, id int64) (panel.Server, error) {
+func (f *fakePanel) Server(_ context.Context, by panel.Actor, id int64) (panel.Server, error) {
+	f.saw(by)
+	if f.gone.Load() {
+		return panel.Server{}, fmt.Errorf("server %d: %w", id, panel.ErrNotFound)
+	}
 	if f.listErr != nil {
 		return panel.Server{}, f.listErr
 	}
@@ -40,16 +70,16 @@ func (f *fakePanel) Server(_ context.Context, id int64) (panel.Server, error) {
 	return panel.Server{}, fmt.Errorf("server %d: %w", id, panel.ErrNotFound)
 }
 
-func (f *fakePanel) Start(ctx context.Context, id int64) error {
-	if _, err := f.Server(ctx, id); err != nil {
+func (f *fakePanel) Start(ctx context.Context, by panel.Actor, id int64) error {
+	if _, err := f.Server(ctx, by, id); err != nil {
 		return err
 	}
 	f.started = append(f.started, id)
 	return f.actErr
 }
 
-func (f *fakePanel) Stop(ctx context.Context, id int64) error {
-	if _, err := f.Server(ctx, id); err != nil {
+func (f *fakePanel) Stop(ctx context.Context, by panel.Actor, id int64) error {
+	if _, err := f.Server(ctx, by, id); err != nil {
 		return err
 	}
 	f.stopped = append(f.stopped, id)
@@ -63,14 +93,19 @@ func demoPanel() *fakePanel {
 	}}
 }
 
-// serve sends a request as the panel's own page would, logged in, and
-// returns the response and what was logged.
+// serve sends a request as the panel's own page would, logged in as alice,
+// an admin, and returns the response and what was logged.
 func serve(p Panel, method, path string, htmx bool) (*httptest.ResponseRecorder, string) {
+	return serveAs(goodToken, p, method, path, htmx)
+}
+
+// serveAs is serve for the session token.
+func serveAs(token string, p Panel, method, path string, htmx bool) (*httptest.ResponseRecorder, string) {
 	var logs bytes.Buffer
 	h := NewHandler("8080", p, &fakeAccounts{}, slog.New(slog.NewTextHandler(&logs, nil)))
 	req := httptest.NewRequest(method, path, nil)
 	req.Host = "localhost:8080"
-	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: goodToken})
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 	if htmx {
 		req.Header.Set("HX-Request", "true")
 	}
@@ -126,11 +161,71 @@ func TestServerPage(t *testing.T) {
 	)
 }
 
+// TestPagesAskAsTheSessionsUser checks that every page asks the panel as
+// the logged-in user, so the panel's checks apply to them.
+func TestPagesAskAsTheSessionsUser(t *testing.T) {
+	for _, tt := range []struct{ method, path string }{
+		{method: http.MethodGet, path: "/"},
+		{method: http.MethodGet, path: "/servers/1"},
+		{method: http.MethodGet, path: "/servers/1/state"},
+		{method: http.MethodPost, path: "/servers/1/start"},
+		{method: http.MethodPost, path: "/servers/1/stop"},
+	} {
+		p := demoPanel()
+		serveAs(bobToken, p, tt.method, tt.path, true)
+		if !p.askedBy(panel.Session{User: bob}.Actor()) {
+			t.Errorf("%s %s asked as %v, want bob", tt.method, tt.path, p.actors)
+		}
+	}
+}
+
+// TestServerPage_ByRole checks what each kind of user is offered. Hiding
+// is only a courtesy: the panel refuses what they may not do.
+func TestServerPage_ByRole(t *testing.T) {
+	tests := []struct {
+		name        string
+		giveToken   string
+		giveRole    panel.Role
+		wantButtons bool
+		wantDir     bool
+		wantInput   bool
+	}{
+		{name: "admin", giveToken: goodToken, giveRole: "", wantButtons: true, wantDir: true, wantInput: true},
+		{name: "owner", giveToken: bobToken, giveRole: panel.RoleOwner, wantButtons: true, wantDir: false, wantInput: true},
+		{name: "operator", giveToken: bobToken, giveRole: panel.RoleOperator, wantButtons: true, wantDir: false, wantInput: true},
+		{name: "viewer", giveToken: bobToken, giveRole: panel.RoleViewer, wantButtons: false, wantDir: false, wantInput: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := demoPanel()
+			p.servers[0].Role = tt.giveRole
+			for _, path := range []string{"/servers/1", "/servers/1/state"} {
+				rec, _ := serveAs(tt.giveToken, p, http.MethodGet, path, false)
+				body := rec.Body.String()
+				if got := strings.Contains(body, `data-testid="start"`) && strings.Contains(body, `data-testid="stop"`); got != tt.wantButtons {
+					t.Errorf("%s: start and stop shown = %v, want %v", path, got, tt.wantButtons)
+				}
+				if strings.Contains(body, `data-testid="start"`) != strings.Contains(body, `data-testid="stop"`) {
+					t.Errorf("%s: only one of start and stop shown", path)
+				}
+			}
+			rec, _ := serveAs(tt.giveToken, p, http.MethodGet, "/servers/1", false)
+			body := rec.Body.String()
+			if got := strings.Contains(body, "/data/servers/demo"); got != tt.wantDir {
+				t.Errorf("directory shown = %v, want %v", got, tt.wantDir)
+			}
+			if got := strings.Contains(body, "data-console-input"); got != tt.wantInput {
+				t.Errorf("command input shown = %v, want %v", got, tt.wantInput)
+			}
+		})
+	}
+}
+
 func TestServerNotFound(t *testing.T) {
 	for _, path := range []string{"/servers/9", "/servers/0", "/servers/-1", "/servers/abc", "/servers/9/state"} {
-		rec, _ := serve(demoPanel(), http.MethodGet, path, false)
-		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "server-state") {
-			t.Errorf("GET %s: status %d, body %q; want a bare 404", path, rec.Code, rec.Body)
+		rec, logs := serve(demoPanel(), http.MethodGet, path, false)
+		if rec.Code != http.StatusNotFound || rec.Body.String() != "404 page not found\n" || logs != "" {
+			t.Errorf("GET %s: status %d, body %q, logs %q; want a bare 404", path, rec.Code, rec.Body, logs)
 		}
 	}
 	for _, path := range []string{"/servers/9/start", "/servers/abc/stop"} {
@@ -200,6 +295,56 @@ func TestActions(t *testing.T) {
 	}
 }
 
+// TestActions_Refused checks the answers to an action the panel refused,
+// and that a user who is not an admin never sees the cause of a failure.
+func TestActions_Refused(t *testing.T) {
+	tests := []struct {
+		name      string
+		giveToken string
+		giveErr   error
+		wantCode  int
+		wantBody  string
+	}{
+		{name: "too weak a role", giveToken: bobToken, giveErr: fmt.Errorf("server 1: %w", panel.ErrForbidden), wantCode: http.StatusForbidden, wantBody: "forbidden"},
+		{name: "no role", giveToken: bobToken, giveErr: fmt.Errorf("server 1: %w", panel.ErrNotFound), wantCode: http.StatusNotFound, wantBody: "not found"},
+		{
+			name: "wrong state", giveToken: bobToken, giveErr: fmt.Errorf("start server 1: %w", nodeapi.ErrInvalidTransition),
+			wantCode: http.StatusOK, wantBody: `data-testid="action-error">Could not start: not possible in its current state.</p>`,
+		},
+		{
+			name: "other failure", giveToken: bobToken, giveErr: errors.New("exec /secret/java: no such file"),
+			wantCode: http.StatusOK, wantBody: `data-testid="action-error">Could not start: internal error.</p>`,
+		},
+		{
+			name: "other failure for an admin", giveToken: goodToken, giveErr: errors.New("exec /secret/java: no such file"),
+			wantCode: http.StatusOK, wantBody: `data-testid="action-error">Could not start: exec /secret/java: no such file</p>`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := demoPanel()
+			p.actErr = tt.giveErr
+			rec, logs := serveAs(tt.giveToken, p, http.MethodPost, "/servers/1/start", true)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d", rec.Code, tt.wantCode)
+			}
+			body := rec.Body.String()
+			if !strings.Contains(body, tt.wantBody) {
+				t.Errorf("body %q, want %q", body, tt.wantBody)
+			}
+			if tt.giveToken == bobToken && strings.Contains(body, "/secret") {
+				t.Errorf("body %q shows the cause", body)
+			}
+			if tt.wantCode != http.StatusOK && (body != tt.wantBody+"\n" && body != "404 page not found\n" || logs != "") {
+				t.Errorf("refusal: body %q, logs %q; want only the refusal", body, logs)
+			}
+			if tt.wantCode == http.StatusOK && !strings.Contains(logs, tt.giveErr.Error()) {
+				t.Errorf("logs %q, want the cause", logs)
+			}
+		})
+	}
+}
+
 func TestPanelFailureIsHidden(t *testing.T) {
 	p := demoPanel()
 	p.listErr = errors.New("disk on fire at /secret/path")
@@ -237,7 +382,7 @@ func TestStateView(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.state), func(t *testing.T) {
-			v := stateView(panel.Server{ID: 7, State: tt.state}, "oops")
+			v := stateView(panel.CLI, panel.Server{ID: 7, State: tt.state}, "oops")
 			if v.Label != string(tt.state) || v.Class != tt.wantClass || v.CanStart != tt.wantStart || v.CanStop != tt.wantStop {
 				t.Errorf("stateView = %+v; want class %q, start %t, stop %t", v, tt.wantClass, tt.wantStart, tt.wantStop)
 			}
@@ -274,9 +419,9 @@ func TestPathID(t *testing.T) {
 	}
 }
 
-func (f *fakePanel) SendCommand(context.Context, int64, string) error { return nil }
+func (f *fakePanel) SendCommand(context.Context, panel.Actor, int64, string) error { return nil }
 
-func (f *fakePanel) Console(context.Context, int64) ([]byte, <-chan []byte, error) {
+func (f *fakePanel) Console(context.Context, panel.Actor, int64) ([]byte, <-chan []byte, error) {
 	closed := make(chan []byte)
 	close(closed)
 	return nil, closed, nil
