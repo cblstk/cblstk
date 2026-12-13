@@ -69,7 +69,11 @@ func openStack(ctx context.Context, dataDir string, log *slog.Logger) (*stack, e
 		_ = database.Close()
 		return nil, err
 	}
-	nd := node.NewLocal(&runner.Process{Root: serversDir})
+	nd, err := node.Open(ctx, &runner.Process{Root: serversDir})
+	if err != nil {
+		_ = database.Close()
+		return nil, err
+	}
 	svc, err := panel.New(ctx, database, nd, log)
 	if err != nil {
 		_ = database.Close()

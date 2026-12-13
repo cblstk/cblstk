@@ -40,9 +40,28 @@ type server struct {
 	inst    runner.Instance // nil while no process exists
 }
 
-// NewLocal returns a node that starts servers with r.
-func NewLocal(r runner.Runner) *Local {
-	return &Local{runner: r, servers: make(map[int64]*server), watchers: make(map[*watcher]struct{})}
+// Open returns a node that starts servers with r. When r's servers outlive
+// the node (runner.Persistent), it takes back the ones still running: each
+// comes back starting, and its console's history, which holds the Done line
+// of a server that is up, moves it to running.
+func Open(ctx context.Context, r runner.Runner) (*Local, error) {
+	n := &Local{runner: r, servers: make(map[int64]*server), watchers: make(map[*watcher]struct{})}
+	p, ok := r.(runner.Persistent)
+	if !ok {
+		return n, nil
+	}
+	adopted, err := p.Running(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("open node: %w", err)
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, a := range adopted {
+		srv := &server{id: a.ID, state: nodeapi.StateStopped, console: console.NewBuffer(console.HistorySize)}
+		n.servers[a.ID] = srv
+		n.run(srv, a.Inst)
+	}
+	return n, nil
 }
 
 // ListServers returns every server this node has run, by id.
@@ -84,15 +103,22 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 		return fmt.Errorf("start server %d: %w", s.ID, err)
 	}
 	n.servers[s.ID] = srv
+	n.run(srv, inst)
+	return nil
+}
+
+// run makes inst srv's process, moves srv to starting and supervises it.
+// n.mu must be held.
+func (n *Local) run(srv *server, inst runner.Instance) {
 	srv.inst = inst
 	srv.console.Begin()
 	n.fire(srv, nodeapi.EventStart, 0)
 	n.supervisors.Go(func() { n.supervise(srv, inst) })
-	return nil
 }
 
 // supervise feeds the console and reports readiness until the process's
-// output ends, then records its exit.
+// output ends, then records its exit. A server the node let go of keeps its
+// state: it still runs, without the node.
 func (n *Local) supervise(srv *server, inst runner.Instance) {
 	var ready readyDetector
 	for chunk := range inst.Output() {
@@ -112,7 +138,9 @@ func (n *Local) supervise(srv *server, inst runner.Instance) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	srv.inst = nil
-	n.fire(srv, ev, code)
+	if !errors.Is(err, runner.ErrDetached) {
+		n.fire(srv, ev, code)
+	}
 }
 
 // fire applies ev to srv and tells every watcher. An event the state does
@@ -154,14 +182,18 @@ func stopInBackground(inst runner.Instance) {
 	go func() { _ = inst.Stop(context.Background()) }()
 }
 
-// Shutdown stops every server and waits until they have exited and their
-// last state changes are queued, or until ctx ends. Then it closes every
-// watch channel once what was queued has been delivered. The node starts
-// nothing afterwards.
+// Shutdown lets go of every server that outlives the node
+// (runner.Detacher) and stops the others. It waits until they have exited
+// and their last state changes are queued, or until ctx ends. Then it closes
+// every watch channel once what was queued has been delivered. The node
+// starts nothing afterwards.
 func (n *Local) Shutdown(ctx context.Context) error {
 	n.mu.Lock()
 	n.closed = true
 	for _, srv := range n.servers {
+		if d, ok := srv.inst.(runner.Detacher); ok && d.Detach() == nil {
+			continue
+		}
 		if n.fire(srv, nodeapi.EventStop, 0) {
 			stopInBackground(srv.inst)
 		}

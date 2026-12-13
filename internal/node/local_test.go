@@ -129,7 +129,10 @@ func (r *fakeRunner) last() *fakeInstance {
 func newTestNode(t *testing.T) (*Local, *fakeRunner, <-chan nodeapi.StateEvent) {
 	t.Helper()
 	r := &fakeRunner{}
-	n := NewLocal(r)
+	n, err := Open(context.Background(), r)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() {
 		cancel()
