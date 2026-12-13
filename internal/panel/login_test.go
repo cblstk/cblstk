@@ -563,3 +563,64 @@ func TestChangePassword_KeepsTheLockout(t *testing.T) {
 		t.Errorf("Login after four wrong codes and a password change: %v, want ErrTooManyAttempts", err)
 	}
 }
+
+// TestEnableTOTP_KeepsTheLockout checks that turning TOTP on while it is
+// already on fails before the code check and clears nothing: otherwise a
+// stolen session and password could post their own secret and its code to
+// reset the count of wrong codes, and guess without limit.
+func TestEnableTOTP_KeepsTheLockout(t *testing.T) {
+	a := newAccounts(t)
+	at(a, rfcTime)
+	alice, password := mustCreate(t, a, "alice", false)
+	withTOTP(t, a, alice.ID)
+	_, s := mustLogin(t, a, "alice", password, rfcEarlyCode)
+	for range 4 {
+		_, _, _ = a.Login(t.Context(), "alice", password, "000000", "10.0.0.1")
+	}
+	if err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); !errors.Is(err, ErrTOTPOn) {
+		t.Fatalf("EnableTOTP while on: %v, want ErrTOTPOn", err)
+	}
+	if _, _, err := a.Login(t.Context(), "alice", password, rfcCode, "10.0.0.1"); !errors.Is(err, ErrTooManyAttempts) {
+		t.Errorf("Login after four wrong codes and a refused TOTP set-up: %v, want ErrTooManyAttempts", err)
+	}
+}
+
+// TestEnableTOTP_RefusesWhileOn checks the early refusal on its own: with
+// TOTP on, any code, even a wrong one, gets ErrTOTPOn, not a code check.
+func TestEnableTOTP_RefusesWhileOn(t *testing.T) {
+	a := newAccounts(t)
+	at(a, rfcTime)
+	alice, password := mustCreate(t, a, "alice", false)
+	withTOTP(t, a, alice.ID)
+	_, s := mustLogin(t, a, "alice", password, rfcEarlyCode)
+	if err := a.EnableTOTP(t.Context(), s, password, rfcSecret, "000000"); !errors.Is(err, ErrTOTPOn) {
+		t.Errorf("EnableTOTP with a wrong code while on: %v, want ErrTOTPOn", err)
+	}
+}
+
+// TestEnableTOTP_LostRace checks the late guard: when TOTP is turned on
+// between the check and the update (here a trigger makes the update change
+// no row), the set-up fails, stores nothing and clears no failures.
+func TestEnableTOTP_LostRace(t *testing.T) {
+	a := newAccounts(t)
+	at(a, rfcTime)
+	_, password := mustCreate(t, a, "alice", false)
+	_, s := mustLogin(t, a, "alice", password, "")
+	if _, err := a.db.ExecContext(t.Context(), `CREATE TRIGGER lose_race BEFORE UPDATE OF totp_secret ON users
+		BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		_, _, _ = a.Login(t.Context(), "alice", "wrong password", "", "10.0.0.1")
+	}
+	if err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); !errors.Is(err, ErrTOTPOn) {
+		t.Fatalf("EnableTOTP losing the race: %v, want ErrTOTPOn", err)
+	}
+	if got := scalar(t, a.db, `SELECT count(*) FROM audit_log WHERE action = 'totp_on'`); got != "0" {
+		t.Errorf("totp_on audit rows = %s, want 0", got)
+	}
+	_, _, _ = a.Login(t.Context(), "alice", "wrong password", "", "10.0.0.1")
+	if _, _, err := a.Login(t.Context(), "alice", password, "", "10.0.0.1"); !errors.Is(err, ErrTooManyAttempts) {
+		t.Errorf("Login after four wrong passwords and a lost set-up: %v, want ErrTooManyAttempts", err)
+	}
+}

@@ -293,11 +293,15 @@ func (a *Accounts) EnableTOTP(ctx context.Context, s Session, password, secret, 
 	if err := a.checkPassword(ctx, s.User, password); err != nil {
 		return fmt.Errorf("turn on TOTP: %w", err)
 	}
+	// With TOTP on, the code below is made with a secret the caller chose,
+	// so it proves nothing: refuse before it can count as a success.
+	if err := a.checkTOTPOff(ctx, s.User.ID); err != nil {
+		return fmt.Errorf("turn on TOTP: %w", err)
+	}
 	step, ok := auth.VerifyTOTP(parsed, code, a.now(), 0)
 	if !ok {
 		return fmt.Errorf("turn on TOTP: %w", ErrWrongCode)
 	}
-	a.limiter.Succeeded(s.User.Username)
 	err = inTx(ctx, a.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ? AND totp_secret IS NULL`,
 			parsed.String(), step, s.User.ID)
@@ -312,6 +316,7 @@ func (a *Accounts) EnableTOTP(ctx context.Context, s Session, password, secret, 
 	if err != nil {
 		return fmt.Errorf("turn on TOTP: %w", err)
 	}
+	a.limiter.Succeeded(s.User.Username) // only now has every factor passed
 	return nil
 }
 
@@ -345,6 +350,15 @@ func (a *Accounts) storedTOTP(ctx context.Context, id int64) (secret string, las
 	err = a.db.QueryRowContext(ctx, `SELECT coalesce(totp_secret, ''), totp_last_step FROM users WHERE id = ?`,
 		id).Scan(&secret, &lastStep)
 	return secret, lastStep, err
+}
+
+// checkTOTPOff returns ErrTOTPOn if user id has two-factor login on.
+func (a *Accounts) checkTOTPOff(ctx context.Context, id int64) error {
+	stored, _, err := a.storedTOTP(ctx, id)
+	if err == nil && stored != "" {
+		return ErrTOTPOn
+	}
+	return err
 }
 
 // checkCode confirms an account change with a current code, if user id
