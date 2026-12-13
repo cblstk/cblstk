@@ -228,6 +228,8 @@ Type=exec
 User={{.NodeUser}}
 Group={{.NodeUser}}
 # Written by install.sh, owned by root: CBLSTK_PUBLIC_URL and CBLSTK_PROXY_GROUP.
+# install.sh also puts cblstk in that group (cblstk.service.d/proxy-group.conf),
+# so it can give the panel's socket to the proxy.
 EnvironmentFile=/etc/cblstk/cblstk.env
 ExecStart={{.Binary}} all -runner systemd -data {{.Data}} -addr unix:{{.Panel}}/panel.sock -public-url ${CBLSTK_PUBLIC_URL} -socket-group ${CBLSTK_PROXY_GROUP}
 StateDirectory={{.State}}
