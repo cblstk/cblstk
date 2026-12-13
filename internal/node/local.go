@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/console"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 )
@@ -45,7 +46,7 @@ var _ nodeapi.API = (*Local)(nil)
 type server struct {
 	id      int64
 	state   nodeapi.State
-	console *console
+	console *console.Buffer
 	inst    runner.Instance // nil while no process exists
 }
 
@@ -76,7 +77,7 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 	}
 	srv := n.servers[s.ID]
 	if srv == nil {
-		srv = &server{id: s.ID, state: nodeapi.StateStopped, console: newConsole(historySize)}
+		srv = &server{id: s.ID, state: nodeapi.StateStopped, console: console.NewBuffer(historySize)}
 	}
 	if _, err := nodeapi.Transition(srv.state, nodeapi.EventStart); err != nil {
 		return fmt.Errorf("start server %d: %w", s.ID, err)
@@ -94,7 +95,7 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 	}
 	n.servers[s.ID] = srv
 	srv.inst = inst
-	srv.console.begin()
+	srv.console.Begin()
 	n.fire(srv, nodeapi.EventStart, 0)
 	n.supervisors.Go(func() { n.supervise(srv, inst) })
 	return nil
@@ -105,7 +106,7 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 func (n *Local) supervise(srv *server, inst runner.Instance) {
 	var ready readyDetector
 	for chunk := range inst.Output() {
-		srv.console.write(chunk)
+		srv.console.Append(chunk)
 		if ready.feed(chunk) {
 			n.mu.Lock()
 			n.fire(srv, nodeapi.EventReady, 0)
@@ -113,7 +114,7 @@ func (n *Local) supervise(srv *server, inst runner.Instance) {
 		}
 	}
 	code, err := inst.Wait()
-	srv.console.end()
+	srv.console.End()
 	ev := nodeapi.EventExitClean
 	if err != nil || code != 0 {
 		ev = nodeapi.EventExitError
@@ -231,7 +232,7 @@ func (n *Local) StreamConsole(ctx context.Context, id int64) (history []byte, li
 	if !ok {
 		return nil, nil, fmt.Errorf("stream console of server %d: %w", id, nodeapi.ErrUnknownServer)
 	}
-	history, live, cancel := srv.console.subscribe()
+	history, live, cancel := srv.console.Subscribe()
 	context.AfterFunc(ctx, cancel)
 	return history, live, nil
 }

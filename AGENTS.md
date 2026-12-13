@@ -36,6 +36,8 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 - internal/panel: the control plane; the only place permissions are decided
 - internal/nodeapi: the panel-node contract (API, server states and their transitions)
 - internal/node, internal/runner: running servers on one machine
+- internal/console: a server's recent console output and its live readers, used by the node
+	and by the supervisor inside a systemd unit
 - internal/web: HTTP handlers, middleware, the console WebSocket
 - web/templates (*.templ, and the generated *_templ.go, which are committed), web/static
 - docs/design.md: the design; docs/plans/Mx.md: one plan per milestone; docs/brand: the brand

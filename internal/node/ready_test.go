@@ -1,0 +1,54 @@
+package node
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func TestReadyDetector(t *testing.T) {
+	const done = `[12:00:01] [Server thread/INFO]: Done (3.141s)! For help, type "help"`
+	tests := []struct {
+		name   string
+		chunks []string
+		want   []bool // per chunk: did this chunk complete the Done line
+	}{
+		{name: "whole line", chunks: []string{done + "\n"}, want: []bool{true}},
+		{name: "split across chunks", chunks: []string{done[:20], done[20:] + "\n"}, want: []bool{false, true}},
+		{name: "waits for the newline", chunks: []string{done, "\n"}, want: []bool{false, true}},
+		{name: "crlf", chunks: []string{done + "\r\n"}, want: []bool{true}},
+		{name: "other lines", chunks: []string{"Starting\nLoading\n"}, want: []bool{false}},
+		{name: "integer seconds", chunks: []string{"[x]: Done (12s)! For help, type \"help\"\n"}, want: []bool{true}},
+		{name: "not a Done line", chunks: []string{"[x]: Done loading! For help\n"}, want: []bool{false}},
+		{name: "no log prefix", chunks: []string{"Done (1.0s)! For help\n"}, want: []bool{false}},
+		{name: "chat cannot fake it", chunks: []string{"[12:00:01] [Server thread/INFO]: <steve> Done (1.0s)! For help\n"}, want: []bool{false}},
+		{name: "after other lines in one chunk", chunks: []string{"a\nb\n" + done + "\nc\n"}, want: []bool{true}},
+		{name: "overlong line is dropped, next line still seen", chunks: []string{strings.Repeat("x", maxLine+10), "\n" + done + "\n"}, want: []bool{false, true}},
+		{name: "line of exactly maxLine bytes", chunks: []string{strings.Repeat("x", maxLine-len(done)) + done + "\n"}, want: []bool{true}},
+		{
+			name:   "tail of an overlong line is not a Done line",
+			chunks: []string{strings.Repeat("x", maxLine), "y", "]: Done (1s)! For help\n"},
+			want:   []bool{false, false, false},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var d readyDetector
+			for i, chunk := range tt.chunks {
+				if got := d.feed([]byte(chunk)); got != tt.want[i] {
+					t.Errorf("feed(chunk %d) = %t, want %t", i, got, tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestReadyDetectorBoundsMemory(t *testing.T) {
+	var d readyDetector
+	for i := range 100 {
+		d.feed(bytes.Repeat([]byte("y"), 1000))
+		if len(d.partial) > maxLine {
+			t.Fatalf("after %d KB the partial line holds %d bytes, want at most %d", i+1, len(d.partial), maxLine)
+		}
+	}
+}

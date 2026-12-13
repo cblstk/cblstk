@@ -1,4 +1,4 @@
-package node
+package console
 
 import (
 	"bytes"
@@ -41,11 +41,11 @@ func TestConsoleHistory(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := newConsole(tt.size)
+			c := NewBuffer(tt.size)
 			for _, w := range tt.writes {
-				c.write([]byte(w))
+				c.Append([]byte(w))
 			}
-			history, _, cancel := c.subscribe()
+			history, _, cancel := c.Subscribe()
 			defer cancel()
 			if got := string(history); got != tt.want {
 				t.Errorf("history = %q, want %q", got, tt.want)
@@ -55,12 +55,12 @@ func TestConsoleHistory(t *testing.T) {
 }
 
 func TestConsoleLiveAfterHistory(t *testing.T) {
-	c := newConsole(64)
-	c.write([]byte("old\n"))
-	history, live, cancel := c.subscribe()
+	c := NewBuffer(64)
+	c.Append([]byte("old\n"))
+	history, live, cancel := c.Subscribe()
 	defer cancel()
-	c.write([]byte("new1\n"))
-	c.write([]byte("new2\n"))
+	c.Append([]byte("new1\n"))
+	c.Append([]byte("new2\n"))
 
 	got, open := drain(live)
 	if string(history) != "old\n" || got != "new1\nnew2\n" || !open {
@@ -69,13 +69,13 @@ func TestConsoleLiveAfterHistory(t *testing.T) {
 }
 
 func TestConsoleCopiesWrites(t *testing.T) {
-	c := newConsole(64)
-	_, live, cancel := c.subscribe()
+	c := NewBuffer(64)
+	_, live, cancel := c.Subscribe()
 	defer cancel()
 	buf := []byte("first\n")
-	c.write(buf)
+	c.Append(buf)
 	copy(buf, "XXXXX\n") // the runner reuses nothing, but the console must not rely on that
-	history, _, cancel2 := c.subscribe()
+	history, _, cancel2 := c.Subscribe()
 	defer cancel2()
 	if got, _ := drain(live); got != "first\n" {
 		t.Errorf("live = %q, want %q", got, "first\n")
@@ -86,15 +86,15 @@ func TestConsoleCopiesWrites(t *testing.T) {
 }
 
 func TestConsoleDropsSlowSubscriber(t *testing.T) {
-	c := newConsole(1 << 10)
-	_, slow, cancelSlow := c.subscribe()
+	c := NewBuffer(1 << 10)
+	_, slow, cancelSlow := c.Subscribe()
 	defer cancelSlow()
-	_, fast, cancelFast := c.subscribe()
+	_, fast, cancelFast := c.Subscribe()
 	defer cancelFast()
 
 	var fastGot strings.Builder
 	for i := range subscriberBuffer + 1 {
-		c.write([]byte{byte('a' + i%26)})
+		c.Append([]byte{byte('a' + i%26)})
 		chunk := <-fast // the fast reader keeps up
 		fastGot.Write(chunk)
 	}
@@ -108,92 +108,45 @@ func TestConsoleDropsSlowSubscriber(t *testing.T) {
 	if fastGot.Len() != subscriberBuffer+1 {
 		t.Errorf("fast subscriber got %d chunks, want %d", fastGot.Len(), subscriberBuffer+1)
 	}
-	c.write([]byte("z"))
+	c.Append([]byte("z"))
 	if got, open := drain(fast); got != "z" || !open {
 		t.Errorf("fast subscriber after a drop: %q (open %t), want %q open", got, open, "z")
 	}
 }
 
 func TestConsoleCancel(t *testing.T) {
-	c := newConsole(64)
-	_, live, cancel := c.subscribe()
+	c := NewBuffer(64)
+	_, live, cancel := c.Subscribe()
 	cancel()
 	cancel() // safe twice
-	c.write([]byte("after\n"))
+	c.Append([]byte("after\n"))
 	if got, open := drain(live); open || got != "" {
 		t.Errorf("after cancel: %q (open %t), want nothing and closed", got, open)
 	}
 }
 
 func TestConsoleEndAndBegin(t *testing.T) {
-	c := newConsole(64)
-	_, before, cancel := c.subscribe()
+	c := NewBuffer(64)
+	_, before, cancel := c.Subscribe()
 	defer cancel()
-	c.write([]byte("run 1\n"))
-	c.end()
-	c.end() // safe twice
+	c.Append([]byte("run 1\n"))
+	c.End()
+	c.End() // safe twice
 
 	if got, open := drain(before); open || got != "run 1\n" {
 		t.Errorf("subscriber at end: %q (open %t), want %q and closed", got, open, "run 1\n")
 	}
-	history, after, cancel2 := c.subscribe()
+	history, after, cancel2 := c.Subscribe()
 	defer cancel2()
 	if _, open := drain(after); open || string(history) != "run 1\n" {
 		t.Errorf("subscribe after end: history %q, open %t; want %q and closed", history, open, "run 1\n")
 	}
 
-	c.begin()
-	history, live, cancel3 := c.subscribe()
+	c.Begin()
+	history, live, cancel3 := c.Subscribe()
 	defer cancel3()
-	c.write([]byte("run 2\n"))
+	c.Append([]byte("run 2\n"))
 	if got, open := drain(live); !open || got != "run 2\n" || !bytes.Equal(history, []byte("run 1\n")) {
 		t.Errorf("after begin: history %q, live %q (open %t); want %q, %q, open", history, got, open, "run 1\n", "run 2\n")
-	}
-}
-
-func TestReadyDetector(t *testing.T) {
-	const done = `[12:00:01] [Server thread/INFO]: Done (3.141s)! For help, type "help"`
-	tests := []struct {
-		name   string
-		chunks []string
-		want   []bool // per chunk: did this chunk complete the Done line
-	}{
-		{name: "whole line", chunks: []string{done + "\n"}, want: []bool{true}},
-		{name: "split across chunks", chunks: []string{done[:20], done[20:] + "\n"}, want: []bool{false, true}},
-		{name: "waits for the newline", chunks: []string{done, "\n"}, want: []bool{false, true}},
-		{name: "crlf", chunks: []string{done + "\r\n"}, want: []bool{true}},
-		{name: "other lines", chunks: []string{"Starting\nLoading\n"}, want: []bool{false}},
-		{name: "integer seconds", chunks: []string{"[x]: Done (12s)! For help, type \"help\"\n"}, want: []bool{true}},
-		{name: "not a Done line", chunks: []string{"[x]: Done loading! For help\n"}, want: []bool{false}},
-		{name: "no log prefix", chunks: []string{"Done (1.0s)! For help\n"}, want: []bool{false}},
-		{name: "chat cannot fake it", chunks: []string{"[12:00:01] [Server thread/INFO]: <steve> Done (1.0s)! For help\n"}, want: []bool{false}},
-		{name: "after other lines in one chunk", chunks: []string{"a\nb\n" + done + "\nc\n"}, want: []bool{true}},
-		{name: "overlong line is dropped, next line still seen", chunks: []string{strings.Repeat("x", maxLine+10), "\n" + done + "\n"}, want: []bool{false, true}},
-		{name: "line of exactly maxLine bytes", chunks: []string{strings.Repeat("x", maxLine-len(done)) + done + "\n"}, want: []bool{true}},
-		{
-			name:   "tail of an overlong line is not a Done line",
-			chunks: []string{strings.Repeat("x", maxLine), "y", "]: Done (1s)! For help\n"},
-			want:   []bool{false, false, false},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var d readyDetector
-			for i, chunk := range tt.chunks {
-				if got := d.feed([]byte(chunk)); got != tt.want[i] {
-					t.Errorf("feed(chunk %d) = %t, want %t", i, got, tt.want[i])
-				}
-			}
-		})
-	}
-}
-
-func TestReadyDetectorBoundsMemory(t *testing.T) {
-	var d readyDetector
-	for i := range 100 {
-		d.feed(bytes.Repeat([]byte("y"), 1000))
-		if len(d.partial) > maxLine {
-			t.Fatalf("after %d KB the partial line holds %d bytes, want at most %d", i+1, len(d.partial), maxLine)
-		}
 	}
 }
