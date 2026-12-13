@@ -25,12 +25,18 @@ METRIC_FILES = $(shell { git diff --name-only --diff-filter=AM $(METRICS_BASE) -
 	git ls-files --others --exclude-standard -- cmd internal; } | \
 	grep '\.go$$' | grep -v -e '_test\.go$$' -e '_templ\.go$$' | sort -u)
 
-.PHONY: generate build build-all test lint check metrics clean dev-demo
+.PHONY: generate deploy build build-all test lint check metrics clean dev-demo
 
 ## generate: format .templ files and regenerate *_templ.go (commit the result)
 generate:
 	go tool templ fmt web/templates
 	go tool templ generate
+
+## deploy: regenerate the systemd units, polkit rule and sysusers file in
+## deploy/ with cblstk units (commit the result; a test checks it is current)
+deploy:
+	mkdir -p deploy
+	go run $(PKG) units -out deploy
 
 ## build: binary for this machine, in dist/
 build:

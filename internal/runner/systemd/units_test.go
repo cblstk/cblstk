@@ -1,6 +1,8 @@
 package systemd
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -179,6 +181,26 @@ func TestParseMode(t *testing.T) {
 		got, err := ParseMode(tt.give)
 		if (err != nil) != tt.wantErr || got != tt.want {
 			t.Errorf("ParseMode(%q) = %v, %v; want %v, error %t", tt.give, got, err, tt.want, tt.wantErr)
+		}
+	}
+}
+
+// TestDeployFilesAreCurrent keeps deploy/, which install.sh installs, the
+// same as what cblstk units makes with its defaults. Run make deploy after
+// changing a unit.
+func TestDeployFilesAreCurrent(t *testing.T) {
+	files, err := Units(ModeSystem, DefaultBinary, DefaultData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		got, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", f.Name))
+		if err != nil {
+			t.Errorf("%v: run make deploy", err)
+			continue
+		}
+		if string(got) != f.Content {
+			t.Errorf("deploy/%s differs from what cblstk units makes: run make deploy", f.Name)
 		}
 	}
 }
