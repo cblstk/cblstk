@@ -3,9 +3,12 @@ package panel
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -27,39 +30,86 @@ type Service struct {
 
 // New reconciles the stored state with a node that has just started, then
 // records the node's state changes until ctx ends; Done closes after that.
+//
+// It watches before it reconciles: a change the node makes in between, such
+// as a server it took back becoming running, waits in the watch and is
+// recorded after the reconcile.
 func New(ctx context.Context, db *sql.DB, node nodeapi.API, log *slog.Logger) (*Service, error) {
 	s := &Service{Store: NewStore(db), db: db, node: node, log: log, done: make(chan struct{})}
+	watchCtx, cancel := context.WithCancel(ctx)
+	events := node.Watch(watchCtx)
 	if err := s.reconcile(ctx); err != nil {
+		cancel()
 		return nil, err
 	}
-	go s.consume(ctx, node.Watch(ctx))
+	go func() {
+		defer cancel()
+		s.consume(ctx, events)
+	}()
 	return s, nil
 }
 
 // Done closes once the service has stopped recording state changes.
 func (s *Service) Done() <-chan struct{} { return s.done }
 
-// reconcile marks every server that was active as stopped and closes its
-// usage row. The process runner's servers die with cblstk, so a fresh node
-// runs nothing. The systemd runner (M3) will ask the node instead.
+// reconcile makes the stored state match what the node runs. A server the
+// node runs keeps its state as the node has it, and its open usage row; one
+// opens from now if it has none. Every other server that was active becomes
+// stopped and its usage row is closed: under the process runner, servers die
+// with cblstk and the node runs nothing.
 func (s *Service) reconcile(ctx context.Context) error {
+	list, err := s.node.ListServers(ctx)
+	if err != nil {
+		return fmt.Errorf("reconcile: %w", err)
+	}
+	live := activeServers(list)
+	liveIDs, err := json.Marshal(slices.AppendSeq([]int64{}, maps.Keys(live))) // [], never null: json_each(null) is one NULL row, and NOT IN a NULL matches nothing
+	if err != nil {
+		return fmt.Errorf("reconcile: %w", err)
+	}
+	now := time.Now().UTC().Format(timeFormat)
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("reconcile: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // a no-op after Commit
-	if _, err := tx.ExecContext(ctx, `UPDATE servers SET state = ? WHERE state NOT IN (?, ?)`,
-		nodeapi.StateStopped, nodeapi.StateStopped, nodeapi.StateCrashed); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE servers SET state = ?
+		WHERE state NOT IN (?, ?) AND id NOT IN (SELECT value FROM json_each(?))`,
+		nodeapi.StateStopped, nodeapi.StateStopped, nodeapi.StateCrashed, string(liveIDs)); err != nil {
 		return fmt.Errorf("reconcile servers: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE usage SET stopped_at = ? WHERE stopped_at IS NULL`,
-		time.Now().UTC().Format(timeFormat)); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE usage SET stopped_at = ?
+		WHERE stopped_at IS NULL AND server_id NOT IN (SELECT value FROM json_each(?))`, now, string(liveIDs)); err != nil {
 		return fmt.Errorf("reconcile usage: %w", err)
+	}
+	for id, state := range live {
+		if _, err := tx.ExecContext(ctx, `UPDATE servers SET state = ? WHERE id = ?`, state, id); err != nil {
+			return fmt.Errorf("reconcile server %d: %w", id, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO usage (server_id, started_at, mem_limit_mb)
+			SELECT id, ?, mem_limit_mb FROM servers
+			WHERE id = ? AND NOT EXISTS (SELECT 1 FROM usage WHERE server_id = ? AND stopped_at IS NULL)`,
+			now, id, id); err != nil {
+			return fmt.Errorf("reconcile usage of server %d: %w", id, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("reconcile: %w", err)
 	}
 	return nil
+}
+
+// activeServers returns the state of every server in list that has a
+// process, by ID.
+func activeServers(list []nodeapi.Status) map[int64]nodeapi.State {
+	live := map[int64]nodeapi.State{}
+	for _, st := range list {
+		if st.State.Active() {
+			live[st.ServerID] = st.State
+		}
+	}
+	return live
 }
 
 // consume records state changes one at a time, in order.

@@ -31,11 +31,13 @@ type fakeNode struct {
 	unknown  bool // StreamConsole reports the server as unknown
 	live     []nodeapi.Status
 	listErr  error
+	calls    []string // ListServers and Watch, in order
 }
 
 func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.calls = append(f.calls, "ListServers")
 	return f.live, f.listErr
 }
 
@@ -75,7 +77,12 @@ func (f *fakeNode) Stats(context.Context, int64) (nodeapi.Stats, error) {
 	return nodeapi.Stats{}, nil
 }
 
-func (f *fakeNode) Watch(context.Context) <-chan nodeapi.StateEvent { return f.events }
+func (f *fakeNode) Watch(context.Context) <-chan nodeapi.StateEvent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "Watch")
+	return f.events
+}
 
 // emit hands ev to the panel and returns once it is recorded: the consumer
 // takes the next event only after finishing the last one.
@@ -95,6 +102,12 @@ type fixture struct {
 // service on a fake node.
 func newFixture(t *testing.T, seed ...string) *fixture {
 	t.Helper()
+	return newFixtureOn(t, nil, seed...)
+}
+
+// newFixtureOn is newFixture on a node that already runs live.
+func newFixtureOn(t *testing.T, live []nodeapi.Status, seed ...string) *fixture {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "cblstk.db"))
 	if err != nil {
@@ -105,7 +118,7 @@ func newFixture(t *testing.T, seed ...string) *fixture {
 			t.Fatalf("seed %q: %v", q, err)
 		}
 	}
-	f := &fixture{db: database, node: &fakeNode{events: make(chan nodeapi.StateEvent)}, logs: &bytes.Buffer{}}
+	f := &fixture{db: database, node: &fakeNode{events: make(chan nodeapi.StateEvent), live: live}, logs: &bytes.Buffer{}}
 	log := slog.New(slog.NewTextHandler(f.logs, nil))
 	f.svc, err = New(ctx, database, f.node, log)
 	if err != nil {
@@ -235,6 +248,63 @@ func TestReconcileAtStart(t *testing.T) {
 	closed, err := time.Parse(timeFormat, f.query(t, "SELECT stopped_at FROM usage WHERE server_id = 1"))
 	if err != nil || time.Since(closed) > time.Minute || time.Since(closed) < 0 {
 		t.Errorf("open usage row closed at %v (%v), want now", closed, err)
+	}
+}
+
+func TestReconcileKeepsWhatTheNodeRuns(t *testing.T) {
+	// The node took back servers 1 and 5, which outlived cblstk; it also
+	// knows 6, stopped, and 99, which the panel does not.
+	live := []nodeapi.Status{
+		{ServerID: 1, State: nodeapi.StateRunning},
+		{ServerID: 5, State: nodeapi.StateStarting},
+		{ServerID: 6, State: nodeapi.StateStopped},
+		{ServerID: 99, State: nodeapi.StateRunning},
+	}
+	f := newFixtureOn(t, live,
+		seedDemo, seedOther,
+		`INSERT INTO servers (id, name, node_id, dir, jar, java_path, port, mem_limit_mb, state)
+			VALUES (4, 'd', 1, '/srv/d', 's.jar', 'java', 1, 512, 'starting'),
+			       (5, 'e', 1, '/srv/e', 's.jar', 'java', 1, 768, 'stopping'),
+			       (6, 'f', 1, '/srv/f', 's.jar', 'java', 1, 512, 'running')`,
+		`UPDATE servers SET state = 'running' WHERE id = 1`,
+		`INSERT INTO usage (server_id, started_at, stopped_at, mem_limit_mb) VALUES
+			(1, '2026-01-01T00:00:00.000Z', NULL, 2048),
+			(4, '2026-01-01T00:00:00.000Z', NULL, 512),
+			(6, '2026-01-01T00:00:00.000Z', NULL, 512)`,
+	)
+	if got := f.query(t, "SELECT group_concat(id || '=' || state, ',') FROM (SELECT * FROM servers ORDER BY id)"); got != "1=running,2=stopped,4=stopped,5=starting,6=stopped" {
+		t.Errorf("states after reconcile = %s", got)
+	}
+	// Server 1 keeps its usage row; 5 had none and gets one from now, at its
+	// memory limit; the rows of 4 and 6, which no longer run, are closed.
+	if got := f.query(t, "SELECT group_concat(server_id || ':' || mem_limit_mb, ',') FROM (SELECT * FROM usage WHERE stopped_at IS NULL ORDER BY server_id)"); got != "1:2048,5:768" {
+		t.Errorf("open usage rows = %s, want servers 1 and 5", got)
+	}
+	if got := f.query(t, "SELECT started_at FROM usage WHERE server_id = 1"); got != "2026-01-01T00:00:00.000Z" {
+		t.Errorf("server 1's usage row started_at = %s, want it untouched", got)
+	}
+	opened, err := time.Parse(timeFormat, f.query(t, "SELECT started_at FROM usage WHERE server_id = 5"))
+	if err != nil || time.Since(opened) > time.Minute || time.Since(opened) < 0 {
+		t.Errorf("server 5's usage row started at %v (%v), want now", opened, err)
+	}
+	if got := f.query(t, "SELECT count(*) FROM usage WHERE server_id IN (4, 6) AND stopped_at IS NULL"); got != "0" {
+		t.Errorf("open usage rows of servers no longer running = %s, want 0", got)
+	}
+	// The panel watches before it asks, so no change between the two is lost.
+	if got := f.node.calls; len(got) < 2 || got[0] != "Watch" || got[1] != "ListServers" {
+		t.Errorf("node calls = %q, want Watch, then ListServers", got)
+	}
+}
+
+func TestNewFailsWhenTheNodeCannotList(t *testing.T) {
+	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "cblstk.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	node := &fakeNode{events: make(chan nodeapi.StateEvent), listErr: errors.New("node unreachable")}
+	if _, err := New(context.Background(), database, node, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "unreachable") {
+		t.Errorf("New = %v, want the node's error", err)
 	}
 }
 
