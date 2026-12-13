@@ -7,8 +7,9 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> Status: early development (milestone M1). Starts and stops servers and shows a live console
-> in the browser. There is no login yet, so the panel only listens on loopback.
+> Status: early development (milestone M2). Starts and stops servers and shows a live console
+> in the browser, with local accounts, two-factor login and per-server roles. The panel listens
+> on loopback only, unless it runs behind a TLS reverse proxy.
 
 ## Targets
 
@@ -37,11 +38,12 @@ make lint         # gofmt, go vet, golangci-lint
 `Done (...)! For help` line, echoes commands and exits on `stop`. Everything stays in `./dev-data`.
 
 ```sh
-make dev-demo                 # builds dev-data/bin/fakemc and adds a server named "demo"
+make dev-demo                 # builds dev-data/bin/fakemc, adds a server named "demo" and an admin
 go run ./cmd/cblstk all       # serves the panel on http://127.0.0.1:8080
 ```
 
-Open the panel and choose demo. Start moves the state to starting, then running, and the
+`make dev-demo` prints the `admin` user's password the first time. Log in with it, then open
+demo. Start moves the state to starting, then running, and the
 console shows the server's output. Type `say hi` to see it echoed. Several tabs can watch the same
 console. Stop returns the server to stopped. Ctrl-C on `cblstk all` stops every running server
 before it exits.
@@ -63,6 +65,93 @@ go run ./cmd/cblstk server list
 `-java` picks the Java binary (default `java` on the PATH), `-java-args` adds JVM flags and
 `-port` records the port set in `server.properties`. The panel runs
 `java [args] -Xmx<mem>M -jar <jar> nogui` in the server directory.
+
+## Users and roles
+
+There is no default account and no set-up page. The first admin comes from the command line,
+which needs the data directory, as every `cblstk user` command does:
+
+```sh
+go run ./cmd/cblstk user add -name alice -admin     # prints a generated password, once
+```
+
+Passwords are generated (26 random characters) and shown once; change yours on the Account page, where
+you can also turn on two-factor login with an authenticator app. The same commands are the way
+back in when an admin is locked out:
+
+| Command | Does |
+|---|---|
+| `user add -name N [-admin]` | add a user, with a generated password |
+| `user list` | list users |
+| `user passwd -name N` | give a user a new generated password and end their sessions |
+| `user reset-totp -name N` | turn off a user's two-factor login |
+| `user disable -name N`, `user enable -name N` | disable a user (ending their sessions), or enable them |
+| `user grant -name N -server S -role R`, `user revoke -name N -server S` | give or take a role on a server |
+
+Each user sees only the servers they have a role on:
+
+- **viewer**: the server, its state and its console output
+- **operator**: also start, stop and console commands
+- **owner**: also grant and revoke viewer and operator, in the server page's Access section
+
+Admins see and do everything on every server, grant and revoke owner, and manage users on the
+Users page. Users are disabled, never deleted, so the audit log keeps who did what.
+
+## Behind a reverse proxy
+
+The panel serves plain HTTP, so on its own it listens on loopback only. To reach it from other
+machines, put a TLS reverse proxy on the same machine in front of it and tell cblstk its public
+URL:
+
+```sh
+cblstk all -addr 127.0.0.1:8080 -public-url https://panel.example
+```
+
+With `-public-url`, the panel accepts the public host in `Host`, marks the session cookie
+Secure, and counts login attempts against the client address the proxy adds as the last
+`X-Forwarded-For` entry (only for requests from loopback, where the proxy is). `-addr` may then
+be any address, but keep it on loopback so that the proxy is the only way in.
+
+The proxy must pass `Host` on unchanged, set `X-Forwarded-For`, and forward WebSocket upgrades
+(the console). [Caddy](https://caddyserver.com/) does all three by default and gets the
+certificate itself:
+
+```caddyfile
+panel.example {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+nginx needs each one spelled out:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+	default upgrade;
+	''      close;
+}
+
+server {
+	listen 443 ssl;
+	server_name panel.example;
+	ssl_certificate     /etc/letsencrypt/live/panel.example/fullchain.pem;
+	ssl_certificate_key /etc/letsencrypt/live/panel.example/privkey.pem;
+
+	location / {
+		proxy_pass http://127.0.0.1:8080;
+		proxy_set_header Host $host;
+		proxy_set_header X-Forwarded-For $remote_addr;   # replaces whatever the client sent
+		proxy_http_version 1.1;
+		proxy_set_header Upgrade $http_upgrade;
+		proxy_set_header Connection $connection_upgrade;
+		proxy_read_timeout 1h;   # a quiet console; it reconnects after a timeout anyway
+	}
+}
+```
+
+Without `proxy_set_header Host $host` the console's WebSocket is refused, and so is every form
+from a browser that does not send Fetch Metadata. Without the `X-Forwarded-For` line, nginx
+passes on whatever the client sent there, so a client could choose the address its login attempts
+count against.
 
 ## Releases
 
