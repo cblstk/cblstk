@@ -2,6 +2,7 @@ package systemd
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"reflect"
 	"strings"
@@ -129,5 +130,75 @@ func TestExecSystemctlReportsStderr(t *testing.T) {
 	_, err := execSystemctl(context.Background(), "no-such-verb-cblstk")
 	if err == nil || !strings.Contains(err.Error(), "systemctl no-such-verb-cblstk") || !strings.Contains(err.Error(), "Unknown command verb") {
 		t.Errorf("execSystemctl = %v, want an error naming the command, with systemctl's message", err)
+	}
+}
+
+func TestUnitSpecs(t *testing.T) {
+	tests := []struct {
+		name   string
+		out    string
+		want   string
+		wantOK bool
+	}{
+		{
+			name:   "as cblstk units writes it",
+			out:    "# /etc/systemd/system/cblstk-server@.service\n[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i -specs /var/lib/cblstk/specs\n",
+			want:   "/var/lib/cblstk/specs",
+			wantOK: true,
+		},
+		{
+			name: "a drop-in replaces ExecStart",
+			out: "[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i -specs /var/lib/cblstk/specs\n" +
+				"# /etc/systemd/system/cblstk-server@.service.d/x.conf\n[Service]\nExecStart=\nExecStart=/opt/cblstk run-server -id %i -specs /srv/specs\n",
+			want:   "/srv/specs",
+			wantOK: true,
+		},
+		{name: "no ExecStart", out: "[Service]\nType=notify\n"},
+		{name: "no -specs", out: "[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i\n"},
+		{name: "-specs without a value", out: "[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i -specs\n"},
+		{name: "not run-server", out: "[Service]\nExecStart=/bin/sh -c 'x -specs /var/lib/cblstk/specs'\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := unitSpecs(tt.out)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("unitSpecs = %q, %t; want %q, %t", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestRunnerCheckUnit(t *testing.T) {
+	const installed = "[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i -specs /var/lib/cblstk/specs\n"
+	tests := []struct {
+		name    string
+		specs   string
+		out     string
+		err     error
+		wantErr string
+	}{
+		{name: "the unit reads this node's specs", specs: "/var/lib/cblstk/specs", out: installed},
+		{name: "another data directory", specs: "/srv/cblstk/specs", out: installed, wantErr: "reads its specs from /var/lib/cblstk/specs, not /srv/cblstk/specs"},
+		{name: "not cblstk's unit", specs: "/var/lib/cblstk/specs", out: "[Service]\nExecStart=/bin/true\n", wantErr: "does not run cblstk run-server"},
+		{name: "not installed", specs: "/var/lib/cblstk/specs", err: errors.New("No files found for cblstk-server@.service."), wantErr: "No files found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var asked []string
+			r := &Runner{Mode: ModeSystem, Specs: tt.specs, Systemctl: func(_ context.Context, args ...string) (string, error) {
+				asked = args
+				return tt.out, tt.err
+			}}
+			err := r.CheckUnit(context.Background())
+			if !reflect.DeepEqual(asked, []string{"cat", "cblstk-server@.service"}) {
+				t.Errorf("systemctl %q, want cat cblstk-server@.service", asked)
+			}
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("CheckUnit: %v", err)
+			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "cblstk-server@.service")):
+				t.Errorf("CheckUnit = %v, want an error naming the unit and %q", err, tt.wantErr)
+			}
+		})
 	}
 }

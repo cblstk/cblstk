@@ -236,5 +236,6 @@ func TestRunAllServesUntilCanceled(t *testing.T) {
 		t.Errorf("exit code = %d, want %d (stderr %q)", code, exitOK, stderr.String())
 	}
 	checkOutput(t, "stdout", stdout.String(), "serving the panel on http://127.0.0.1:")
+	checkOutput(t, "stdout", stdout.String(), "cblstk: stopping servers")
 	checkOutput(t, "stderr", stderr.String(), "")
 }

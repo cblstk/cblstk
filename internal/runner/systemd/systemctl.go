@@ -108,3 +108,46 @@ func unitExit(props map[string]string) (code int, done bool) {
 		return -1, true
 	}
 }
+
+// templateUnit is the server units' template, as systemctl cat names it.
+const templateUnit = unitPrefix + unitSuffix
+
+// CheckUnit makes sure the installed server unit runs cblstk run-server on
+// this runner's specs. A unit left from another data directory would start
+// every server from specs this node never wrote.
+func (r *Runner) CheckUnit(ctx context.Context) error {
+	out, err := r.systemctl(ctx, "cat", templateUnit)
+	if err != nil {
+		return fmt.Errorf("%s is not installed (cblstk units writes it): %w", templateUnit, err)
+	}
+	specs, ok := unitSpecs(out)
+	switch {
+	case !ok:
+		return fmt.Errorf("%s does not run cblstk run-server -specs DIR: reinstall it (cblstk units)", templateUnit)
+	case specs != r.Specs:
+		return fmt.Errorf("%s reads its specs from %s, not %s: reinstall it for this data directory (cblstk units)", templateUnit, specs, r.Specs)
+	}
+	return nil
+}
+
+// unitSpecs reads the specs directory from systemctl cat's output: the
+// -specs of the last ExecStart, which is the one in effect, since a
+// drop-in's ExecStart= with no value clears the ones before it.
+func unitSpecs(out string) (string, bool) {
+	var exec string
+	for line := range strings.Lines(out) {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart="); ok {
+			exec = v
+		}
+	}
+	fields := strings.Fields(exec)
+	if len(fields) < 2 || fields[1] != "run-server" {
+		return "", false
+	}
+	for i, f := range fields[:len(fields)-1] {
+		if f == "-specs" {
+			return fields[i+1], true
+		}
+	}
+	return "", false
+}

@@ -52,16 +52,21 @@ type stack struct {
 }
 
 // openStack opens the data directory and starts a local node with the
-// process runner and the panel on top of it, logging to log.
+// runner kind and the panel on top of it, logging to log.
 //
 // It ignores ctx's cancellation: setup is short and runs to the end, so a
 // Ctrl-C during it never cuts a migration or reconcile short; the caller
 // then shuts down. The panel also records until close has the node close
 // its watch, so it outlives ctx and gets the last stops.
-func openStack(ctx context.Context, dataDir string, log *slog.Logger) (*stack, error) {
+func openStack(ctx context.Context, dataDir string, kind runnerKind, log *slog.Logger) (*stack, error) {
 	ctx = context.WithoutCancel(ctx)
 	database, serversDir, err := openData(ctx, dataDir)
 	if err != nil {
+		return nil, err
+	}
+	data := filepath.Dir(serversDir)
+	if err := prepareData(data, kind); err != nil {
+		_ = database.Close()
 		return nil, err
 	}
 	accounts, err := panel.NewAccounts(ctx, database)
@@ -69,7 +74,12 @@ func openStack(ctx context.Context, dataDir string, log *slog.Logger) (*stack, e
 		_ = database.Close()
 		return nil, err
 	}
-	nd, err := node.Open(ctx, &runner.Process{Root: serversDir})
+	r, err := newRunner(ctx, kind, data, log)
+	if err != nil {
+		_ = database.Close()
+		return nil, err
+	}
+	nd, err := node.Open(ctx, r)
 	if err != nil {
 		_ = database.Close()
 		return nil, err

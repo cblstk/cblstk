@@ -97,8 +97,14 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	addr := fs.String("addr", defaultAddr, "listen address: loopback only, unless -public-url is set")
 	data := fs.String("data", defaultData, "data directory: the database and servers/")
 	publicURL := fs.String("public-url", "", "the https:// URL a TLS reverse proxy serves the panel on, such as https://panel.example")
+	runnerName := fs.String("runner", "process", "how servers run: process (children of cblstk), systemd (a unit and a user per server), or systemd-user (units under systemctl --user, for development)")
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return code
+	}
+	kind, err := parseRunnerKind(*runnerName)
+	if err != nil {
+		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
+		return exitUsage
 	}
 	public, err := exposure(*addr, *publicURL)
 	if err != nil {
@@ -111,7 +117,7 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	st, err := openStack(ctx, *data, log)
+	st, err := openStack(ctx, *data, kind, log)
 	if err != nil {
 		_ = ln.Close()
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
@@ -128,7 +134,7 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		code = exitError
 	}
-	fmt.Fprintln(stdout, "cblstk: stopping servers")
+	fmt.Fprintln(stdout, kind.shutdownMessage())
 	if err := st.close(ctx); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		code = exitError

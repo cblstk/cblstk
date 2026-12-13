@@ -25,7 +25,7 @@ METRIC_FILES = $(shell { git diff --name-only --diff-filter=AM $(METRICS_BASE) -
 	git ls-files --others --exclude-standard -- cmd internal; } | \
 	grep '\.go$$' | grep -v -e '_test\.go$$' -e '_templ\.go$$' | sort -u)
 
-.PHONY: generate deploy build build-all test lint check metrics clean dev-demo
+.PHONY: generate deploy build build-all test lint check metrics clean dev-demo dev-systemd
 
 ## generate: format .templ files and regenerate *_templ.go (commit the result)
 generate:
@@ -106,6 +106,19 @@ dev-demo:
 	else \
 		go run $(PKG) user add -data dev-data -name admin -admin; \
 	fi
+
+## dev-systemd: build cblstk into ./dev-data/bin and install the server unit
+## under your user manager, in $XDG_RUNTIME_DIR (cleared at logout); then run:
+## go run ./cmd/cblstk all -runner systemd-user
+USER_UNITS = $(XDG_RUNTIME_DIR)/systemd/user
+dev-systemd:
+	@test -n "$(XDG_RUNTIME_DIR)" || { echo "no XDG_RUNTIME_DIR: is there a user manager?"; exit 1; }
+	mkdir -p -m 700 dev-data
+	mkdir -p dev-data/bin $(USER_UNITS)
+	go build -o dev-data/bin/cblstk $(PKG)
+	dev-data/bin/cblstk units -mode user -binary $(CURDIR)/dev-data/bin/cblstk \
+		-data $(CURDIR)/dev-data -out $(USER_UNITS)
+	systemctl --user daemon-reload
 
 ## clean: remove build output
 clean:
