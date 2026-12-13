@@ -14,9 +14,16 @@ BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"
 # make lint GOLANGCI_LINT=~/go/bin/golangci-lint
 GOLANGCI_LINT ?= golangci-lint
 
-# The real Go source dirs for the metric tools: never web/templates, whose
-# *_templ.go files are generated.
-METRIC_DIRS := -s cmd -s internal
+# make metrics checks the Go files the branch added or changed since this ref,
+# committed or not. Override for another base: make metrics METRICS_BASE=<ref>
+METRICS_BASE ?= origin/main
+
+# Those files, as paths: hand-written source under cmd/ and internal/ only, so
+# no tests and no generated *_templ.go. The tools' own --changed reads git
+# status, which sees nothing once the work is committed.
+METRIC_FILES = $(shell { git diff --name-only --diff-filter=AM $(METRICS_BASE) -- cmd internal; \
+	git ls-files --others --exclude-standard -- cmd internal; } | \
+	grep '\.go$$' | grep -v -e '_test\.go$$' -e '_templ\.go$$' | sort -u)
 
 .PHONY: generate build build-all test lint check metrics clean dev-demo
 
@@ -58,12 +65,16 @@ check: lint
 			echo "generated templ code was stale and is now regenerated: review and commit it"; exit 1; fi
 	go test -race ./...
 
-## metrics: crapper, dryer and mutator on the files changed since the last
-## commit (see AGENTS.md for the thresholds); a missing tool is skipped
+## metrics: crapper, dryer and mutator on the Go files the branch changed since
+## METRICS_BASE (origin/main), once before the branch is sent (see AGENTS.md
+## for the thresholds); a missing tool is skipped
 metrics:
-	@for tool in crapper dryer mutator; do \
+	@files="$(METRIC_FILES)"; \
+	if [ -z "$$files" ]; then echo "no Go source changed since $(METRICS_BASE): nothing to measure"; exit 0; fi; \
+	echo "files since $(METRICS_BASE):"; printf '  %s\n' $$files; \
+	for tool in crapper dryer mutator; do \
 		if command -v $$tool >/dev/null; then \
-			echo "== $$tool"; $$tool --changed $(METRIC_DIRS) || exit 1; \
+			echo "== $$tool"; $$tool $$files || exit 1; \
 		else \
 			echo "== $$tool not installed, skipped: https://github.com/unclebob/$$tool"; \
 		fi; \
