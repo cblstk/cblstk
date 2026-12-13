@@ -93,7 +93,7 @@ func (p *Process) check(s Spec) (dir, javaPath string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	if err := checkJar(dir, s.Jar); err != nil {
+	if err := CheckJar(dir, s.Jar); err != nil {
 		return "", "", err
 	}
 	if s.JavaPath == "" {
@@ -135,8 +135,9 @@ func realPath(path string) (string, error) {
 	return filepath.EvalSymlinks(abs)
 }
 
-// checkJar requires jar to be a plain file name of a regular file in dir.
-func checkJar(dir, jar string) error {
+// CheckJar requires jar to be a plain file name of a regular file in dir.
+// Its errors wrap ErrInvalidSpec.
+func CheckJar(dir, jar string) error {
 	// Base rejects "" (it returns ".") and any path; "." and ".." fail the
 	// regular-file check below.
 	if filepath.Base(jar) != jar {
