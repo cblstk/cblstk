@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/console"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 )
@@ -385,7 +386,7 @@ func TestLocalSendCommand(t *testing.T) {
 		{name: "delete", give: "say \x7f"},
 		{name: "C1 next line", give: "say a\u0085op steve"},
 		{name: "invalid utf-8", give: "say \xff"},
-		{name: "over 1 KiB", give: strings.Repeat("a", maxCommand+1)},
+		{name: "over 1 KiB", give: strings.Repeat("a", console.MaxCommand+1)},
 	}
 	for _, tt := range invalid {
 		t.Run(tt.name, func(t *testing.T) {
@@ -395,7 +396,7 @@ func TestLocalSendCommand(t *testing.T) {
 		})
 	}
 
-	valid := []string{"say hi", "say héllo wörld", strings.Repeat("a", maxCommand)}
+	valid := []string{"say hi", "say héllo wörld", strings.Repeat("a", console.MaxCommand)}
 	for _, cmd := range valid {
 		if err := n.SendCommand(ctx, 1, cmd); err != nil {
 			t.Errorf("SendCommand(%.20q): %v", cmd, err)

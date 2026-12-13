@@ -6,23 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/console"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 )
 
-const (
-	// historySize is how much console output a server keeps for replay.
-	historySize = 256 << 10
-	// maxCommand is the longest console command accepted, in bytes.
-	maxCommand = 1024
-)
+// historySize is how much console output a server keeps for replay.
+const historySize = 256 << 10
 
 // ErrClosed means the node has shut down and starts nothing.
 var ErrClosed = errors.New("node is shut down")
@@ -199,7 +192,7 @@ func (n *Local) Shutdown(ctx context.Context) error {
 }
 
 // SendCommand writes one console command to a server with a process. The
-// command must be a single line of printable text, at most maxCommand bytes,
+// command must be a single line of printable text, at most console.MaxCommand bytes,
 // so one call can never inject a second command.
 func (n *Local) SendCommand(_ context.Context, id int64, cmd string) error {
 	if err := checkCommand(cmd); err != nil {
@@ -216,8 +209,8 @@ func (n *Local) SendCommand(_ context.Context, id int64, cmd string) error {
 }
 
 func checkCommand(cmd string) error {
-	if cmd == "" || len(cmd) > maxCommand || !utf8.ValidString(cmd) || strings.ContainsFunc(cmd, unicode.IsControl) {
-		return fmt.Errorf("%w: want one line of 1 to %d bytes of printable text", nodeapi.ErrInvalidCommand, maxCommand)
+	if !console.ValidCommand(cmd) {
+		return fmt.Errorf("%w: want one line of 1 to %d bytes of printable text", nodeapi.ErrInvalidCommand, console.MaxCommand)
 	}
 	return nil
 }
