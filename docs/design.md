@@ -1,4 +1,4 @@
-# Design - M0 to M2
+# Design - M0 to M3
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -6,6 +6,8 @@
 	bound to 127.0.0.1)
 - M2: local accounts, sessions, per-server roles, admin pages, and running behind a
 	TLS reverse proxy
+- M3: the systemd runner (a memory limit and a dedicated user per server, servers that
+	outlive cblstk) and installing on a Raspberry Pi; details in docs/plans/M3.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
@@ -45,8 +47,10 @@
 	Known limit: any process on the machine also connects from loopback, so it can choose
 	the address it is counted against and get past the per-address limit (the per-username
 	lockout still holds). A flag naming the proxy's address would not help, since a local
-	proxy is 127.0.0.1 too. For M3: listen on a Unix socket only the proxy's user can open,
-	and/or have the systemd runner keep server users off the panel's port
+	proxy is 127.0.0.1 too. M3 fixes it with `-addr unix:<path>`: a socket (0660, group from
+	`-socket-group`) that only the proxy can open and server units can't reach
+	(`InaccessiblePaths=`); a request on it counts against `X-Forwarded-For`. Over TCP
+	the limit stays
 
 ## Runner interface (internal/runner)
 	type Runner interface {
@@ -61,10 +65,28 @@
 		Stats() (Stats, error)        // RSS from /proc or cgroup memory.current
 	}
 
-- ServerSpec: dir, java path, args, mem limit, user (systemd runner only)
+- ServerSpec: server ID, dir, java path, args, mem limit (the java heap)
 - Console output is kept in a ring buffer (e.g. last 1000 lines) so a new
 	viewer gets recent history, then live lines
 - Stop timeout default 90 s (matches current TimeoutStopSec)
+
+## systemd runner (M3, details in docs/plans/M3.md)
+- One template unit, `cblstk-server@<id>.service`, installed once by the admin. The `cblstk`
+	user may only start, stop, reset-failed and set-property units matching
+	`cblstk-server@<digits>.service` (a polkit rule). Not `systemd-run`: polkit can't limit a
+	transient unit by name, so that right would be root
+- Each server runs as `cblstk-s<id>` (`DynamicUser=`), in its own `StateDirectory`
+	(`/var/lib/cblstk-servers/<id>`), with systemd hardening. `MemoryMax` is the heap plus
+	max(512 MiB, heap / 4), and `MemorySwapMax=0`; an out-of-memory kill is a crash
+- Inside the unit, `cblstk run-server` supervises java with the process runner's code: it
+	keeps the console ring buffer and serves it on `/run/cblstk-servers/<id>/console.sock`,
+	to the `cblstk` user only (`SO_PEERCRED`). `systemctl stop` sends it SIGTERM, which runs
+	the usual stop: "stop", then SIGTERM, then SIGKILL
+- `servers.dir` is a template in this mode: copied into the empty world directory on the
+	first start, the jar again when it changes. The spec comes from `<data>/specs/<id>.json`,
+	read as the server's user: nothing root runs reads a path the `cblstk` user can write
+- Servers outlive cblstk: on start the node lists the running units, reconnects to their
+	consoles and gets the history back; the panel's reconcile keeps their state and usage rows
 
 ## Server lifecycle
 - States: stopped -> starting -> running -> stopping -> stopped; crashed on bad exit
@@ -84,5 +106,4 @@
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
-- M3 systemd runner on the Pi, M4 backups/stats/wake-on-join,
-	M5 server creation, Modrinth, OIDC, Docker image
+- M4 backups/stats/wake-on-join, M5 server creation, Modrinth, OIDC, Docker image
