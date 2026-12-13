@@ -232,11 +232,17 @@ func (i *instance) stream() bool {
 }
 
 // connect dials the console until it answers, the unit is no longer
-// running, or the instance detaches.
+// running, or the instance detaches. A console that is not the unit's own
+// is never used.
 func (i *instance) connect() (net.Conn, bool) {
 	for !i.detached() {
-		conn, err := net.Dial("unix", i.socket)
+		conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: i.socket, Net: "unix"})
 		if err == nil {
+			if err := i.checkPeer(conn); err != nil {
+				_ = conn.Close()
+				i.r.log().Warn("server console refused", "unit", i.unit, "err", err)
+				return nil, false
+			}
 			i.setConn(conn)
 			return conn, true
 		}
@@ -249,6 +255,24 @@ func (i *instance) connect() (net.Conn, bool) {
 		}
 	}
 	return nil, false
+}
+
+// checkPeer makes sure the unit's main process, its supervisor, serves
+// conn. The socket's directory belongs to the server's user, who could put
+// a link to another server's console there, or a socket of its own.
+func (i *instance) checkPeer(conn *net.UnixConn) error {
+	cred, err := peerCred(conn)
+	if err != nil {
+		return fmt.Errorf("console peer: %w", err)
+	}
+	props, err := i.show("MainPID")
+	if err != nil {
+		return err
+	}
+	if main := props["MainPID"]; main == "0" || main != strconv.Itoa(int(cred.Pid)) {
+		return fmt.Errorf("console served by process %d, not the unit's main process %s", cred.Pid, main)
+	}
+	return nil
 }
 
 func (i *instance) setConn(conn net.Conn) {

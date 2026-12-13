@@ -1,6 +1,7 @@
 package systemd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,7 @@ type fakeSystemd struct {
 	units map[string]*fakeUnit
 	fail  map[string]error // a verb that fails, with its error
 	mem   string           // MemoryCurrent for active units
+	pid   int              // MainPID of active units; 0 means this process, where the supervisors run
 }
 
 type fakeUnit struct {
@@ -181,11 +183,11 @@ func (f *fakeSystemd) show(unit string) string {
 	if u == nil {
 		return "ActiveState=inactive\nExecMainCode=0\nExecMainStatus=0\nMemoryCurrent=[not set]\n"
 	}
-	mem := "[not set]"
+	mem, pid := "[not set]", 0
 	if u.active == "active" {
-		mem = f.mem
+		mem, pid = f.mem, cmp.Or(f.pid, os.Getpid())
 	}
-	return fmt.Sprintf("ActiveState=%s\nExecMainCode=%s\nExecMainStatus=%d\nMemoryCurrent=%s\n", u.active, orZero(u.code), u.status, mem)
+	return fmt.Sprintf("ActiveState=%s\nExecMainCode=%s\nExecMainStatus=%d\nMemoryCurrent=%s\nMainPID=%d\n", u.active, orZero(u.code), u.status, mem, pid)
 }
 
 func orZero(s string) string {
@@ -550,5 +552,32 @@ func TestWriteSpecReplacesTheFile(t *testing.T) {
 	wantTree(t, specs, map[string]string{specName(3): readTree(t, specs)[specName(3)]})
 	if err := WriteSpec(filepath.Join(specs, "missing"), first); err == nil {
 		t.Error("WriteSpec into a missing directory: no error")
+	}
+}
+
+func TestRunnerRefusesAConsoleNotFromTheUnit(t *testing.T) {
+	// The socket's directory belongs to the server's user, who can put
+	// anything there, such as a link to another server's console. Only the
+	// unit's main process, the supervisor, may answer.
+	f := newFakeSystemd(t)
+	f.pid = 1
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 10))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	out := collect(inst)
+	out.waitClosed(t)
+	if got := out.String(); got != "" {
+		t.Errorf("output %q from a console the unit does not own", got)
+	}
+	if err := inst.SendCommand("say hi"); err == nil {
+		t.Error("SendCommand to a console the unit does not own: no error")
+	}
+	// The unit itself is still managed: it stops and ends.
+	if err := inst.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := waitExit(t, inst); code != 0 || err != nil {
+		t.Errorf("Wait = %d, %v; want 0", code, err)
 	}
 }

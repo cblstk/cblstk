@@ -163,22 +163,32 @@ func write(conn *net.UnixConn, p []byte) bool {
 	return err == nil
 }
 
-// peerUID is the UID of the process at the other end of conn, from the
-// kernel (SO_PEERCRED), so the peer cannot lie about it.
+// peerUID is the UID of the process at the other end of conn.
 func peerUID(conn *net.UnixConn) (int, error) {
-	raw, err := conn.SyscallConn()
+	cred, err := peerCred(conn)
 	if err != nil {
 		return -1, err
+	}
+	return int(cred.Uid), nil
+}
+
+// peerCred is who is at the other end of conn, from the kernel
+// (SO_PEERCRED), so the peer cannot lie about it: for a connection made with
+// Dial, the process that listens.
+func peerCred(conn *net.UnixConn) (*syscall.Ucred, error) {
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return nil, err
 	}
 	var cred *syscall.Ucred
 	var credErr error
 	if err := raw.Control(func(fd uintptr) {
 		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
 	}); err != nil {
-		return -1, err
+		return nil, err
 	}
 	if credErr != nil {
-		return -1, credErr
+		return nil, credErr
 	}
-	return int(cred.Uid), nil
+	return cred, nil
 }
