@@ -206,6 +206,12 @@ func TestCheckListen(t *testing.T) {
 		{giveAddr: ":8080", givePublic: public, wantErr: false},
 		{giveAddr: "127.0.0.1:8080", givePublic: public, wantErr: false},
 		{giveAddr: "0.0.0.0", givePublic: public, wantErr: true}, // no port
+		// A Unix socket is for the proxy, which passes the client's address.
+		{giveAddr: "unix:/run/cblstk/panel.sock", givePublic: public, wantErr: false},
+		{giveAddr: "unix:/run/cblstk/panel.sock", wantErr: true},
+		{giveAddr: "unix:panel.sock", givePublic: public, wantErr: true},
+		{giveAddr: "unix:/run/cblstk/../panel.sock", givePublic: public, wantErr: true},
+		{giveAddr: "unix:", givePublic: public, wantErr: true},
 	}
 	for _, tt := range tests {
 		err := checkListen(tt.giveAddr, tt.givePublic)

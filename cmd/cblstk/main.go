@@ -97,6 +97,7 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	addr := fs.String("addr", defaultAddr, "listen address: loopback only, unless -public-url is set")
 	data := fs.String("data", defaultData, "data directory: the database and servers/")
 	publicURL := fs.String("public-url", "", "the https:// URL a TLS reverse proxy serves the panel on, such as https://panel.example")
+	socketGroup := fs.String("socket-group", "", "with -addr unix:<path>, the group that may open the socket: the reverse proxy's (cblstk must be a member)")
 	runnerName := fs.String("runner", "process", "how servers run: process (children of cblstk), systemd (a unit and a user per server), or systemd-user (units under systemctl --user, for development)")
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return code
@@ -111,7 +112,11 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		return exitUsage
 	}
-	ln, err := net.Listen("tcp", *addr)
+	if _, unix := socketPath(*addr); *socketGroup != "" && !unix {
+		fmt.Fprintln(stderr, "cblstk all: -socket-group is for a Unix socket: -addr unix:<path>")
+		return exitUsage
+	}
+	ln, err := listen(*addr, *socketGroup)
 	if err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		return exitError
@@ -178,16 +183,24 @@ func exposure(addr, publicURL string) (web.PublicURL, error) {
 // servedAt says where the panel is: the listener's address, and the public
 // URL if there is a reverse proxy.
 func servedAt(addr net.Addr, public web.PublicURL) string {
-	if public.IsZero() {
-		return "http://" + addr.String()
+	at := "http://" + addr.String()
+	if addr.Network() == "unix" {
+		at = unixPrefix + addr.String()
 	}
-	return "http://" + addr.String() + " behind " + public.String()
+	if public.IsZero() {
+		return at
+	}
+	return at + " behind " + public.String()
 }
 
 // checkListen checks the listen address addr. Behind a reverse proxy at
-// public, it may be any address: the proxy terminates TLS. Without one, it
-// must be loopback (see checkLoopback).
+// public, it may be any address, or a Unix socket (see checkSocket): the
+// proxy terminates TLS. Without one, it must be loopback (see
+// checkLoopback).
 func checkListen(addr string, public web.PublicURL) error {
+	if path, ok := socketPath(addr); ok {
+		return checkSocket(path, public)
+	}
 	if public.IsZero() {
 		return checkLoopback(addr)
 	}

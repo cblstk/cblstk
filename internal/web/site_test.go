@@ -199,3 +199,66 @@ func TestLoginClientIP(t *testing.T) {
 		})
 	}
 }
+
+// onSocket is the Site of a panel on a Unix socket behind the proxy at
+// https://panel.example.
+func onSocket(t *testing.T) Site {
+	return Site{Socket: true, Public: mustPublicURL(t, "https://panel.example")}
+}
+
+func TestGuardHostOnSocket(t *testing.T) {
+	// Only the proxy reaches the socket, and it passes the browser's Host:
+	// the public one. No loopback Host names the panel there.
+	h := guard(okHandler, onSocket(t))
+	for host, want := range map[string]int{
+		"panel.example":  http.StatusOK,
+		"PANEL.example":  http.StatusOK,
+		"localhost":      http.StatusForbidden,
+		"localhost:80":   http.StatusForbidden,
+		"127.0.0.1":      http.StatusForbidden,
+		"[::1]:8080":     http.StatusForbidden,
+		"evil.example":   http.StatusForbidden,
+		"":               http.StatusForbidden,
+		"panel.example:": http.StatusForbidden,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("Host %q on the socket: status %d, want %d", host, rec.Code, want)
+		}
+	}
+}
+
+// TestLoginClientIPOnSocket checks the address the login limiter counts on
+// the Unix socket, which only the proxy can open: the proxy's
+// X-Forwarded-For entry, whatever the socket's peer address.
+func TestLoginClientIPOnSocket(t *testing.T) {
+	tests := []struct {
+		name       string
+		giveRemote string
+		giveXFF    []string
+		want       string
+	}{
+		{name: "proxied", giveRemote: "@", giveXFF: []string{"203.0.113.9"}, want: "203.0.113.9"},
+		{name: "no peer address", giveRemote: "", giveXFF: []string{"2001:db8::5"}, want: "2001:db8::5"},
+		{name: "client's own entry before the proxy's", giveRemote: "@", giveXFF: []string{"198.51.100.1, 203.0.113.9"}, want: "203.0.113.9"},
+		{name: "two header lines", giveRemote: "@", giveXFF: []string{"198.51.100.1", "203.0.113.9"}, want: "203.0.113.9"},
+		{name: "not an address", giveRemote: "@", giveXFF: []string{"203.0.113.9, nope"}, want: "unix"},
+		{name: "no header", giveRemote: "@", want: "unix"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &fakeAccounts{}
+			rec := httptest.NewRecorder()
+			NewHandler(onSocket(t), demoPanel(), a, slog.New(slog.DiscardHandler)).ServeHTTP(rec, proxiedLogin(tt.giveRemote, tt.giveXFF...))
+			if rec.Code != http.StatusSeeOther || len(a.logins) != 1 {
+				t.Fatalf("login: %d with %d attempts, want 303 and one", rec.Code, len(a.logins))
+			}
+			if want := "alice||" + tt.want; a.logins[0] != want {
+				t.Errorf("login attempt = %q, want %q", a.logins[0], want)
+			}
+		})
+	}
+}

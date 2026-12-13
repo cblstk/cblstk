@@ -12,14 +12,25 @@ import (
 
 // Site is where browsers reach the panel.
 type Site struct {
-	Port   string    // the listening port: loopback Hosts on it are always allowed
+	Port   string    // the listening TCP port: loopback Hosts on it are allowed
 	Public PublicURL // the reverse proxy's URL; zero when there is none
+	// Socket means the panel listens on a Unix socket that only the
+	// reverse proxy can open. It needs Public.
+	Socket bool
 }
 
+// socketClient is the login limiter's key on the socket for a request
+// without a usable X-Forwarded-For entry: the proxy's own requests.
+const socketClient = "unix"
+
 // allowsHost reports whether a request's Host header names the panel:
-// this machine on the listening port, or the public URL's host.
+// the public URL's host, or, on TCP, this machine on the listening port.
+// Only the proxy reaches the socket, and it passes on the browser's Host.
 func (s Site) allowsHost(host string) bool {
-	return loopbackHost(host, s.Port) || (!s.Public.IsZero() && strings.EqualFold(host, s.Public.host))
+	if !s.Public.IsZero() && strings.EqualFold(host, s.Public.host) {
+		return true
+	}
+	return !s.Socket && loopbackHost(host, s.Port)
 }
 
 // behindProxy reports whether a TLS reverse proxy serves the panel.
@@ -80,13 +91,16 @@ func (u PublicURL) String() string {
 }
 
 // clientIP is the address the request came from, for the login limiter.
-// Behind the reverse proxy, a request from loopback is from the proxy, and
-// the client is the right-most X-Forwarded-For entry: the one the proxy
-// added, which the client cannot choose. A missing or malformed entry
-// leaves the proxy's address.
-func clientIP(r *http.Request, behindProxy bool) string {
-	host, _, _ := net.SplitHostPort(r.RemoteAddr) // net/http always sets host:port
-	if ip := net.ParseIP(host); !behindProxy || ip == nil || !ip.IsLoopback() {
+// Behind the reverse proxy, a request from loopback, or any request on the
+// socket, is from the proxy, and the client is the right-most
+// X-Forwarded-For entry: the one the proxy added, which the client cannot
+// choose. A missing or malformed entry leaves the proxy's address.
+func clientIP(r *http.Request, site Site) string {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr) // net/http sets host:port on TCP
+	switch ip := net.ParseIP(host); {
+	case site.Socket:
+		host = socketClient
+	case !site.behindProxy() || ip == nil || !ip.IsLoopback():
 		return host
 	}
 	values := r.Header.Values("X-Forwarded-For")

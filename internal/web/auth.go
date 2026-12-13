@@ -129,7 +129,7 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := templates.LoginPage{Next: localPath(r.PostForm.Get("next")), Username: r.PostForm.Get("username")}
-	token, _, err := a.accounts.Login(r.Context(), page.Username, r.PostForm.Get("password"), r.PostForm.Get("code"), clientIP(r, a.site.behindProxy()))
+	token, _, err := a.accounts.Login(r.Context(), page.Username, r.PostForm.Get("password"), r.PostForm.Get("code"), clientIP(r, a.site))
 	switch {
 	case errors.Is(err, panel.ErrBadLogin):
 		page.Error = "Wrong username, password or code."

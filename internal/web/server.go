@@ -49,14 +49,15 @@ func newHandler(site Site, p Panel, a Accounts, log *slog.Logger, recheck time.D
 
 // Serve serves the panel on ln, behind a TLS reverse proxy at public if it
 // is not zero, until ctx is canceled, then shuts down gracefully, giving
-// open requests up to shutdownTimeout to finish.
+// open requests up to shutdownTimeout to finish. A Unix socket listener is
+// for the proxy alone, so it needs public.
 func Serve(ctx context.Context, ln net.Listener, public PublicURL, p Panel, a Accounts, log *slog.Logger) error {
-	_, port, err := net.SplitHostPort(ln.Addr().String())
+	site, err := siteOf(ln.Addr(), public)
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
 	srv := &http.Server{
-		Handler:           NewHandler(Site{Port: port, Public: public}, p, a, log),
+		Handler:           NewHandler(site, p, a, log),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	// Every path below receives from errc exactly once, so the server
@@ -80,6 +81,21 @@ func Serve(ctx context.Context, ln net.Listener, public PublicURL, p Panel, a Ac
 		return fmt.Errorf("serve: %w", serveErr)
 	}
 	return nil
+}
+
+// siteOf is the Site of a panel listening at addr, behind public.
+func siteOf(addr net.Addr, public PublicURL) (Site, error) {
+	if addr.Network() == "unix" {
+		if public.IsZero() {
+			return Site{}, fmt.Errorf("the Unix socket %s is for a reverse proxy, and there is no public URL", addr)
+		}
+		return Site{Socket: true, Public: public}, nil
+	}
+	_, port, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return Site{}, err
+	}
+	return Site{Port: port, Public: public}, nil
 }
 
 // filesOnly hides directories, so the file server returns 404 instead of a listing.

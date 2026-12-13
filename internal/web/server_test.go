@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // get sends GET path to h as a logged-in browser on the panel's own host
@@ -227,5 +228,53 @@ func TestServe(t *testing.T) {
 	}
 	if _, err := http.Get("http://" + ln.Addr().String() + "/"); err == nil {
 		t.Error("server still answers after shutdown")
+	}
+}
+
+func TestServeOnUnixSocket(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, ln, mustPublicURL(t, "https://panel.example"), &fakePanel{}, &fakeAccounts{}, slog.New(slog.DiscardHandler))
+	}()
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+		},
+	}}
+	for host, want := range map[string]int{"panel.example": http.StatusOK, "localhost": http.StatusForbidden} {
+		req, err := http.NewRequest(http.MethodGet, "http://socket/login", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("GET /login over the socket: %v", err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("GET /login over the socket with Host %q: %d, want %d", host, res.StatusCode, want)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("Serve after cancel = %v, want nil", err)
+	}
+}
+
+func TestServeRefusesASocketWithoutProxy(t *testing.T) {
+	ln, err := net.Listen("unix", filepath.Join(t.TempDir(), "panel.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	if err := Serve(t.Context(), ln, PublicURL{}, &fakePanel{}, &fakeAccounts{}, slog.New(slog.DiscardHandler)); err == nil {
+		t.Error("Serve on a Unix socket with no public URL: no error")
 	}
 }
