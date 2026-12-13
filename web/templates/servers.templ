@@ -48,7 +48,64 @@ templ Server(page ServerPage) {
 		</dl>
 		@State(page.State)
 		@console(page.ConsoleURL, page.CanCommand)
+		if page.Access != nil {
+			@access(*page.Access)
+		}
 	}
+}
+
+// access lists who has which role on the server, with a form to grant a
+// role and a button to revoke each one the user may revoke.
+templ access(a AccessView) {
+	<section class="settings" data-testid="access">
+		<h2>Access</h2>
+		if a.Notice != "" {
+			<p class="notice" role="status" data-testid="access-notice">{ a.Notice }</p>
+		}
+		if a.Error != "" {
+			<p class="error" role="alert" data-testid="access-error">{ a.Error }</p>
+		}
+		if len(a.Grants) == 0 {
+			<p data-testid="no-grants">Nobody has a role here yet. Admins see every server.</p>
+		} else {
+			<table class="users" data-testid="grant-list">
+				<thead>
+					<tr><th>User</th><th>Role</th><th>Actions</th></tr>
+				</thead>
+				<tbody>
+					for _, g := range a.Grants {
+						<tr data-testid="grant-row">
+							<td>{ g.Username }</td>
+							<td>{ g.Role }</td>
+							<td class="actions">
+								if g.CanRevoke {
+									<form method="post" action={ templ.URL(a.RevokeURL) }>
+										<input type="hidden" name="username" value={ g.Username }/>
+										<button type="submit">Revoke</button>
+									</form>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+		<form method="post" action={ templ.URL(a.GrantURL) }>
+			<label>
+				Username
+				<input name="username" autocomplete="off" maxlength="32" required/>
+			</label>
+			<label>
+				Role <span class="hint">(replaces any role they have)</span>
+				<select name="role">
+					for _, r := range a.Roles {
+						<option value={ r }>{ r }</option>
+					}
+				</select>
+			</label>
+			<button type="submit">Grant</button>
+		</form>
+	</section>
 }
 
 // consoleAssets loads xterm.js and the console's own script.

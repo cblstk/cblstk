@@ -39,6 +39,12 @@ type Accounts interface {
 	ResetTOTP(ctx context.Context, by panel.Actor, id int64) error
 	SetDisabled(ctx context.Context, by panel.Actor, id int64, disabled bool) error
 	SetAdmin(ctx context.Context, by panel.Actor, id int64, admin bool) error
+
+	// Server roles; the panel refuses these to anyone but the server's
+	// owners and admins.
+	Roles(ctx context.Context, by panel.Actor, serverID int64) ([]panel.Grant, error)
+	GrantRole(ctx context.Context, by panel.Actor, serverID int64, username string, role panel.Role) error
+	RevokeRole(ctx context.Context, by panel.Actor, serverID int64, username string) error
 }
 
 type sessionKey struct{}

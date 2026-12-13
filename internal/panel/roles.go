@@ -7,8 +7,13 @@ import (
 	"fmt"
 )
 
-// ErrInvalidRole means a role is not viewer, operator or owner.
-var ErrInvalidRole = errors.New("invalid role: use viewer, operator or owner")
+var (
+	// ErrInvalidRole means a role is not viewer, operator or owner.
+	ErrInvalidRole = errors.New("invalid role: use viewer, operator or owner")
+	// ErrOwnerRole means an owner tried to grant, change or revoke the owner
+	// role, which only admins may do. It is an ErrForbidden.
+	ErrOwnerRole = fmt.Errorf("only an admin may grant, change or revoke owner: %w", ErrForbidden)
+)
 
 // Role is what a user may do on one server; see the permissions table in
 // docs/design.md. Admins may do everything on every server without one.
@@ -41,6 +46,13 @@ func allow(by Actor, role, min Role) error {
 		return ErrNotFound
 	}
 	return ErrForbidden
+}
+
+// MayChangeRole reports whether by, an admin or an owner of a server, may
+// change a user's role there from from to to ("" for none: a grant or a
+// revoke). Only admins may grant, change or revoke owner.
+func MayChangeRole(by Actor, from, to Role) bool {
+	return by.Admin || (from != RoleOwner && to != RoleOwner)
 }
 
 // ParseRole returns the role named s.
@@ -92,15 +104,15 @@ func (a *Accounts) Roles(ctx context.Context, by Actor, serverID int64) ([]Grant
 // operator, and may not change an owner's role, their own included.
 func (a *Accounts) GrantRole(ctx context.Context, by Actor, serverID int64, username string, role Role) error {
 	err := inTx(ctx, a.db, func(tx *sql.Tx) error {
-		if _, err := ParseRole(string(role)); err != nil {
-			return err
-		}
 		t, err := roleTargetOf(ctx, tx, by, serverID, username)
 		if err != nil {
 			return err
 		}
-		if t.ownerOnly && (role == RoleOwner || t.current == RoleOwner) {
-			return ErrForbidden
+		if _, err := ParseRole(string(role)); err != nil {
+			return err
+		}
+		if !MayChangeRole(by, t.current, role) {
+			return ErrOwnerRole
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO server_roles (user_id, server_id, role) VALUES (?, ?, ?)
 			ON CONFLICT (user_id, server_id) DO UPDATE SET role = excluded.role`, t.userID, serverID, role); err != nil {
@@ -123,8 +135,8 @@ func (a *Accounts) RevokeRole(ctx context.Context, by Actor, serverID int64, use
 		if err != nil || t.current == "" {
 			return err
 		}
-		if t.ownerOnly && t.current == RoleOwner {
-			return ErrForbidden
+		if !MayChangeRole(by, t.current, "") {
+			return ErrOwnerRole
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM server_roles WHERE user_id = ? AND server_id = ?`, t.userID, serverID); err != nil {
 			return err
@@ -139,10 +151,9 @@ func (a *Accounts) RevokeRole(ctx context.Context, by Actor, serverID int64, use
 
 // roleTarget is a role change about to be made.
 type roleTarget struct {
-	ownerOnly bool // the actor is an owner, not an admin
-	userID    int64
-	username  string
-	current   Role // "" for none
+	userID   int64
+	username string
+	current  Role // "" for none
 }
 
 // roleTargetOf checks that by may manage roles on server id and finds the
@@ -151,7 +162,7 @@ func roleTargetOf(ctx context.Context, tx *sql.Tx, by Actor, serverID int64, use
 	if err := canManage(ctx, tx, by, serverID); err != nil {
 		return roleTarget{}, err
 	}
-	t := roleTarget{ownerOnly: !by.Admin} // canManage let a non-admin through: an owner
+	var t roleTarget
 	name, _ := canonicalUsername(username)
 	err := tx.QueryRowContext(ctx, `SELECT id, username, coalesce((SELECT role FROM server_roles WHERE user_id = users.id AND server_id = ?), '')
 		FROM users WHERE username = ?`, serverID, name).Scan(&t.userID, &t.username, &t.current)

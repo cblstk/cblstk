@@ -66,20 +66,22 @@ func TestGrantRole(t *testing.T) {
 		{name: "admin grants a role twice", by: "root", giveUser: "op", giveRole: RoleOperator, wantUser: "op", wantRole: "operator"},
 		{name: "owner grants operator", by: "owner", giveUser: "target", giveRole: RoleOperator, wantUser: "target", wantRole: "operator"},
 		{name: "owner demotes an operator", by: "owner", giveUser: "op", giveRole: RoleViewer, wantUser: "op", wantRole: "viewer"},
-		{name: "owner grants owner", by: "owner", giveUser: "target", giveRole: RoleOwner, wantErr: ErrForbidden, wantUser: "target"},
-		{name: "owner demotes another owner", by: "owner", giveUser: "owner2", giveRole: RoleViewer, wantErr: ErrForbidden, wantUser: "owner2", wantRole: "owner"},
-		{name: "owner demotes themselves", by: "owner", giveUser: "owner", giveRole: RoleOperator, wantErr: ErrForbidden, wantUser: "owner", wantRole: "owner"},
+		{name: "owner grants owner", by: "owner", giveUser: "target", giveRole: RoleOwner, wantErr: ErrOwnerRole, wantUser: "target"},
+		{name: "owner demotes another owner", by: "owner", giveUser: "owner2", giveRole: RoleViewer, wantErr: ErrOwnerRole, wantUser: "owner2", wantRole: "owner"},
+		{name: "owner demotes themselves", by: "owner", giveUser: "owner", giveRole: RoleOperator, wantErr: ErrOwnerRole, wantUser: "owner", wantRole: "owner"},
 		{name: "operator grants", by: "op", giveUser: "target", giveRole: RoleViewer, wantErr: ErrForbidden, wantUser: "target"},
 		{name: "viewer grants", by: "viewer", giveUser: "target", giveRole: RoleViewer, wantErr: ErrForbidden, wantUser: "target"},
 		{name: "user with no role grants", by: "stranger", giveUser: "target", giveRole: RoleViewer, wantErr: ErrNotFound, wantUser: "target"},
 		{name: "unknown user", by: "root", giveUser: "nobody", giveRole: RoleViewer, wantErr: ErrUserNotFound, wantUser: "target"},
 		{name: "invalid role", by: "root", giveUser: "target", giveRole: "admin", wantErr: ErrInvalidRole, wantUser: "target"},
+		{name: "invalid role from a viewer", by: "viewer", giveUser: "target", giveRole: "admin", wantErr: ErrForbidden, wantUser: "target"},
+		{name: "invalid role from a user with no role", by: "stranger", giveUser: "target", giveRole: "", wantErr: ErrNotFound, wantUser: "target"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newRoleFixture(t)
 			err := f.a.GrantRole(t.Context(), f.actor(tt.by), f.server, tt.giveUser, tt.giveRole)
-			if !errors.Is(err, tt.wantErr) {
+			if !errors.Is(err, tt.wantErr) || errors.Is(err, ErrOwnerRole) != (tt.wantErr == ErrOwnerRole) {
 				t.Errorf("GrantRole: %v, want %v", err, tt.wantErr)
 			}
 			if got := f.roleOf(t, tt.wantUser); got != tt.wantRole {
@@ -99,8 +101,8 @@ func TestRevokeRole(t *testing.T) {
 	}{
 		{name: "admin revokes an owner", by: "root", giveUser: "owner"},
 		{name: "owner revokes an operator", by: "owner", giveUser: "OP"},
-		{name: "owner revokes another owner", by: "owner", giveUser: "owner2", wantErr: ErrForbidden, wantRole: "owner"},
-		{name: "owner revokes themselves", by: "owner", giveUser: "owner", wantErr: ErrForbidden, wantRole: "owner"},
+		{name: "owner revokes another owner", by: "owner", giveUser: "owner2", wantErr: ErrOwnerRole, wantRole: "owner"},
+		{name: "owner revokes themselves", by: "owner", giveUser: "owner", wantErr: ErrOwnerRole, wantRole: "owner"},
 		{name: "operator revokes a viewer", by: "op", giveUser: "viewer", wantErr: ErrForbidden, wantRole: "viewer"},
 		{name: "user with no role revokes", by: "stranger", giveUser: "viewer", wantErr: ErrNotFound, wantRole: "viewer"},
 		{name: "user who has no role", by: "owner", giveUser: "target"},
@@ -110,7 +112,7 @@ func TestRevokeRole(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newRoleFixture(t)
 			err := f.a.RevokeRole(t.Context(), f.actor(tt.by), f.server, tt.giveUser)
-			if !errors.Is(err, tt.wantErr) {
+			if !errors.Is(err, tt.wantErr) || errors.Is(err, ErrOwnerRole) != (tt.wantErr == ErrOwnerRole) {
 				t.Errorf("RevokeRole: %v, want %v", err, tt.wantErr)
 			}
 			if tt.giveUser == "nobody" {
@@ -182,6 +184,35 @@ func TestRoles_Audit(t *testing.T) {
 	want := "2|1|role_grant|target operator,cli|1|role_revoke|target"
 	if got != want {
 		t.Errorf("role audit rows = %q, want %q (one row per change)", got, want)
+	}
+}
+
+func TestMayChangeRole(t *testing.T) {
+	admin, owner := Actor{UserID: 1, Admin: true}, Actor{UserID: 2}
+	tests := []struct {
+		by       Actor
+		from, to Role
+		want     bool
+	}{
+		{by: owner, from: "", to: RoleViewer, want: true},
+		{by: owner, from: RoleViewer, to: RoleOperator, want: true},
+		{by: owner, from: RoleOperator, to: "", want: true},
+		{by: owner, from: "", to: RoleOwner, want: false},
+		{by: owner, from: RoleOwner, to: RoleViewer, want: false},
+		{by: owner, from: RoleOwner, to: "", want: false},
+		{by: admin, from: "", to: RoleOwner, want: true},
+		{by: admin, from: RoleOwner, to: "", want: true},
+	}
+	for _, tt := range tests {
+		if got := MayChangeRole(tt.by, tt.from, tt.to); got != tt.want {
+			t.Errorf("MayChangeRole(admin %v, %q -> %q) = %v, want %v", tt.by.Admin, tt.from, tt.to, got, tt.want)
+		}
+	}
+}
+
+func TestErrOwnerRoleIsForbidden(t *testing.T) {
+	if !errors.Is(ErrOwnerRole, ErrForbidden) {
+		t.Error("ErrOwnerRole is not an ErrForbidden: callers that only know ErrForbidden would not refuse it")
 	}
 }
 

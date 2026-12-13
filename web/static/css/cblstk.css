@@ -287,7 +287,8 @@ button:disabled {
 }
 
 .login input,
-.settings input {
+.settings input,
+.settings select {
 	font: inherit;
 	color: var(--text);
 	background: var(--surface);
@@ -299,6 +300,7 @@ button:disabled {
 .login input:focus-visible,
 .login button:focus-visible,
 .settings input:focus-visible,
+.settings select:focus-visible,
 .settings button:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 1px;

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -40,9 +41,11 @@ var (
 // and bob's.
 type fakeAccounts struct {
 	noUsers    bool
-	loginErr   error       // returned by Login when set
-	accountErr error       // returned by every account change when set
-	adminErr   error       // returned by every user-management call when set
+	loginErr   error // returned by Login when set
+	accountErr error // returned by every account change when set
+	adminErr   error // returned by every user-management call when set
+	grants     []panel.Grant
+	roleErr    error       // returned by GrantRole and RevokeRole when set
 	ended      atomic.Bool // every session has ended, as after a logout
 
 	mu      sync.Mutex
@@ -383,11 +386,23 @@ func TestLoginWithRealAccounts(t *testing.T) {
 // user, name, and that user's password.
 func realAccounts(t *testing.T, name string) (*panel.Accounts, string) {
 	t.Helper()
+	return realAccountsOn(t, realDB(t), name)
+}
+
+// realDB is a fresh database, closed when the test ends.
+func realDB(t *testing.T) *sql.DB {
+	t.Helper()
 	database, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "cblstk.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
+	return database
+}
+
+// realAccountsOn is realAccounts on database.
+func realAccountsOn(t *testing.T, database *sql.DB, name string) (*panel.Accounts, string) {
+	t.Helper()
 	a, err := panel.NewAccounts(t.Context(), database)
 	if err != nil {
 		t.Fatal(err)

@@ -12,8 +12,9 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
-// maxAdminForm caps an admin form's body: a username and a checkbox.
-const maxAdminForm = 4 << 10
+// maxForm caps the body of an admin or access form: a username and a
+// checkbox or a role.
+const maxForm = 4 << 10
 
 // admin serves the user management pages. The panel decides who may use
 // them: every call goes to it as the session's user, and it refuses
@@ -70,7 +71,7 @@ func (a *admin) users(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *admin) create(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxAdminForm)
+	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return

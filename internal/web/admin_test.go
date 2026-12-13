@@ -233,7 +233,7 @@ func TestAdminPages_Refused(t *testing.T) {
 			}
 		})
 	}
-	big := url.Values{"username": {strings.Repeat("x", maxAdminForm)}}
+	big := url.Values{"username": {strings.Repeat("x", maxForm)}}
 	a := &fakeAccounts{}
 	if rec, _ := request(handlerWith(a), "POST", "/admin/users", goodToken, big, nil); rec.Code != http.StatusBadRequest || len(a.changes) != 0 {
 		t.Errorf("oversized form: %d, changes %v; want 400 and none", rec.Code, a.changes)

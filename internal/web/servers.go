@@ -29,13 +29,14 @@ type Panel interface {
 	Console(ctx context.Context, by panel.Actor, id int64) (history []byte, live <-chan []byte, err error)
 }
 
-// pages serves the server list, server pages, state fragments, actions
-// and consoles.
+// pages serves the server list, server pages, state fragments, actions,
+// consoles and changes to who has which role on a server.
 type pages struct {
-	panel   Panel
-	auth    *auth
-	log     *slog.Logger
-	recheck time.Duration // how often an open console checks its session and access
+	panel    Panel
+	accounts Accounts
+	auth     *auth
+	log      *slog.Logger
+	recheck  time.Duration // how often an open console checks its session and access
 }
 
 func (p *pages) register(mux *http.ServeMux) {
@@ -45,6 +46,8 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/start", p.action("start", p.panel.Start))
 	mux.HandleFunc("POST /servers/{id}/stop", p.action("stop", p.panel.Stop))
 	mux.HandleFunc("GET /servers/{id}/console", p.console)
+	mux.HandleFunc("POST /servers/{id}/access/grant", p.changeAccess(grantRole))
+	mux.HandleFunc("POST /servers/{id}/access/revoke", p.changeAccess(revokeRole))
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -64,10 +67,14 @@ func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {
-	srv, ok := p.server(w, r)
-	if !ok {
-		return
+	if srv, ok := p.server(w, r); ok {
+		p.renderServer(w, r, http.StatusOK, srv, templates.AccessView{})
 	}
+}
+
+// renderServer writes srv's page with status. Owners and admins also get
+// its access section, with access's notice or error.
+func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, access templates.AccessView) {
 	by := actor(r)
 	page := templates.ServerPage{
 		Name: srv.Name, MemMB: srv.MemLimitMB, Port: srv.Port,
@@ -77,7 +84,16 @@ func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {
 	if by.Admin {
 		page.Dir = srv.Dir // a path on the panel's machine
 	}
-	p.render(w, r, templates.Server(page))
+	if panel.Can(by, srv.Role, panel.RoleOwner) {
+		grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
+		if err != nil {
+			p.fail(w, r, err)
+			return
+		}
+		access = accessView(by, srv.ID, grants, access)
+		page.Access = &access
+	}
+	render(w, r, p.log, status, templates.Server(page))
 }
 
 func (p *pages) serverState(w http.ResponseWriter, r *http.Request) {

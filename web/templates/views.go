@@ -35,8 +35,26 @@ type ServerPage struct {
 	MemMB      int
 	Port       int
 	State      StateView
-	ConsoleURL string // the console WebSocket, relative to the page's origin
-	CanCommand bool   // the user may send console commands: show the input
+	ConsoleURL string      // the console WebSocket, relative to the page's origin
+	CanCommand bool        // the user may send console commands: show the input
+	Access     *AccessView // nil unless the user may manage the server's roles
+}
+
+// AccessView is who has which role on a server, for its owners and admins.
+type AccessView struct {
+	Grants    []GrantRow
+	Roles     []string // the roles the user may grant, weakest first
+	GrantURL  string   // POST username and role
+	RevokeURL string   // POST username
+	Notice    string   // what the last change did
+	Error     string   // why the last change failed
+}
+
+// GrantRow is one user's role on a server.
+type GrantRow struct {
+	Username  string
+	Role      string
+	CanRevoke bool // the user may revoke this role: show the button
 }
 
 // AccountPage is the logged-in user's account page.
