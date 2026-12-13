@@ -41,7 +41,12 @@
 - Exposure: loopback only by default. With `-public-url https://...` cblstk listens on any
 	address and a reverse proxy terminates TLS; the public host joins the Host allowlist.
 	The proxy must pass the Host header on. For the login limiter, a request from loopback
-	(the proxy) counts against the right-most `X-Forwarded-For` entry, which the proxy adds
+	(the proxy) counts against the right-most `X-Forwarded-For` entry, which the proxy adds.
+	Known limit: any process on the machine also connects from loopback, so it can choose
+	the address it is counted against and get past the per-address limit (the per-username
+	lockout still holds). A flag naming the proxy's address would not help, since a local
+	proxy is 127.0.0.1 too. For M3: listen on a Unix socket only the proxy's user can open,
+	and/or have the systemd runner keep server users off the panel's port
 
 ## Runner interface (internal/runner)
 	type Runner interface {
