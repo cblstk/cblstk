@@ -53,7 +53,7 @@ func (p *pages) register(mux *http.ServeMux) {
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
 	list, err := p.panel.Servers(r.Context(), actor(r))
 	if err != nil {
-		p.fail(w, r, err)
+		fail(w, r, p.log, err)
 		return
 	}
 	rows := make([]templates.ServerRow, 0, len(list))
@@ -87,7 +87,7 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	if panel.Can(by, srv.Role, panel.RoleOwner) {
 		grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
 		if err != nil {
-			p.fail(w, r, err)
+			fail(w, r, p.log, err)
 			return
 		}
 		access = accessView(by, srv.ID, grants, access)
@@ -128,7 +128,7 @@ func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64
 		}
 		srv, err := p.panel.Server(r.Context(), by, id)
 		if err != nil {
-			p.fail(w, r, err)
+			fail(w, r, p.log, err)
 			return
 		}
 		p.render(w, r, templates.State(stateView(by, srv, message)))
@@ -157,7 +157,7 @@ func (p *pages) server(w http.ResponseWriter, r *http.Request) (panel.Server, bo
 	}
 	srv, err := p.panel.Server(r.Context(), actor(r), id)
 	if err != nil {
-		p.fail(w, r, err)
+		fail(w, r, p.log, err)
 		return panel.Server{}, false
 	}
 	return srv, true
@@ -171,9 +171,9 @@ func actor(r *http.Request) panel.Actor {
 }
 
 // fail answers the panel's refusals (see refused) and 500 otherwise.
-func (p *pages) fail(w http.ResponseWriter, r *http.Request, err error) {
+func fail(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	if !refused(w, r, err) {
-		internalError(w, r, p.log, err)
+		internalError(w, r, log, err)
 	}
 }
 

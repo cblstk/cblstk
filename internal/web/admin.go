@@ -102,7 +102,7 @@ func (a *admin) render(w http.ResponseWriter, r *http.Request, status int, page 
 	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
 		if status, page.Error = adminError(err); status == 0 {
-			a.fail(w, r, err)
+			fail(w, r, a.log, err)
 			return
 		}
 		page.Notice, page.Password = "", ""
@@ -110,7 +110,7 @@ func (a *admin) render(w http.ResponseWriter, r *http.Request, status int, page 
 	by := actor(r)
 	list, err := a.accounts.Users(r.Context(), by)
 	if err != nil {
-		a.fail(w, r, err)
+		fail(w, r, a.log, err)
 		return
 	}
 	page.Users = make([]templates.UserRow, 0, len(list))
@@ -128,13 +128,6 @@ func (a *admin) render(w http.ResponseWriter, r *http.Request, status int, page 
 		page.Notice = fmt.Sprintf(page.Notice, who)
 	}
 	render(w, r, a.log, status, templates.Users(page))
-}
-
-// fail answers a refusal (see refused) and 500 otherwise.
-func (a *admin) fail(w http.ResponseWriter, r *http.Request, err error) {
-	if !refused(w, r, err) {
-		internalError(w, r, a.log, err)
-	}
 }
 
 // adminError is the status and message for a change that broke one of the

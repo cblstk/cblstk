@@ -45,7 +45,7 @@ func (p *pages) changeAccess(change accessChange) http.HandlerFunc {
 		status, view := http.StatusOK, templates.AccessView{Notice: notice}
 		if err != nil {
 			if status, view.Error = accessError(err); status == 0 {
-				p.fail(w, r, err)
+				fail(w, r, p.log, err)
 				return
 			}
 			view.Notice = ""
