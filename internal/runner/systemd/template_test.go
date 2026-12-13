@@ -1,10 +1,14 @@
 package systemd
 
 import (
+	"archive/tar"
+	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -360,4 +364,118 @@ func TestCopyTemplateReportsFailures(t *testing.T) {
 			}
 		})
 	}
+}
+
+// tarEntry is one entry of a hand-made template stream.
+type tarEntry struct {
+	name     string
+	typeflag byte
+	content  string
+	linkname string
+}
+
+// tarStream returns a tar stream holding entries, as a node that does not
+// follow the rules might send it.
+func tarStream(t *testing.T, entries ...tarEntry) *bytes.Buffer {
+	t.Helper()
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	for _, e := range entries {
+		hdr := &tar.Header{Name: e.name, Typeflag: e.typeflag, Linkname: e.linkname, Mode: 0o644, Size: int64(len(e.content)), Format: tar.FormatPAX}
+		if e.typeflag != tar.TypeReg {
+			hdr.Size = 0
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(e.content[:hdr.Size])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return &b
+}
+
+func openRoot(t *testing.T, dir string) *os.Root {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	return root
+}
+
+func TestUnpackTemplateRefusesWhatTheNodeNeverSends(t *testing.T) {
+	theJar := tarEntry{name: jar, typeflag: tar.TypeReg, content: "jar"}
+	tests := []struct {
+		name    string
+		need    need
+		entries []tarEntry
+	}{
+		{name: "a symlink", need: needAll, entries: []tarEntry{theJar, {name: "link", typeflag: tar.TypeSymlink, linkname: "/etc/passwd"}}},
+		{name: "a hard link", need: needAll, entries: []tarEntry{theJar, {name: "hard", typeflag: tar.TypeLink, linkname: jar}}},
+		{name: "a fifo", need: needAll, entries: []tarEntry{theJar, {name: "fifo", typeflag: tar.TypeFifo}}},
+		{name: "a path outside", need: needAll, entries: []tarEntry{theJar, {name: "../escape", typeflag: tar.TypeReg, content: "x"}}},
+		{name: "an absolute path", need: needAll, entries: []tarEntry{theJar, {name: "/escape", typeflag: tar.TypeReg, content: "x"}}},
+		{name: "the marker", need: needAll, entries: []tarEntry{theJar, {name: templateMarker, typeflag: tar.TypeReg}}},
+		{name: "a part file", need: needAll, entries: []tarEntry{theJar, {name: "mods/a.jar" + partSuffix, typeflag: tar.TypeReg}}},
+		{name: "no jar", need: needAll, entries: []tarEntry{{name: "eula.txt", typeflag: tar.TypeReg, content: "eula=true\n"}}},
+		{name: "the jar twice", need: needAll, entries: []tarEntry{theJar, theJar}},
+		{name: "more than the jar when only the jar is asked", need: needJar, entries: []tarEntry{theJar, {name: "eula.txt", typeflag: tar.TypeReg, content: "eula=true\n"}}},
+		{name: "not a tar stream", need: needAll},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parent := t.TempDir()
+			world := filepath.Join(parent, "world")
+			if err := os.Mkdir(world, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var stream io.Reader = strings.NewReader("not a tar stream, but long enough to be read as a header block of one")
+			if tt.entries != nil {
+				stream = tarStream(t, tt.entries...)
+			}
+			if err := unpackTemplate(stream, openRoot(t, world), jar, tt.need); err == nil {
+				t.Error("unpackTemplate: no error")
+			}
+			if got := readTree(t, parent); got[filepath.Join("world", templateMarker)] != "" || len(got) > 1 || got["escape"] != "" {
+				t.Errorf("after the refusal: %v, want at most the jar and no marker", got)
+			}
+		})
+	}
+}
+
+func TestPackTemplateSendsOnlyTheJarWhenOnlyTheJarIsAsked(t *testing.T) {
+	template, _ := newTemplate(t, map[string]string{jar: "jar", "eula.txt": "eula=true\n", "mods/a.jar": "mod a"})
+	var b bytes.Buffer
+	if err := packTemplate(&b, template, jar, needJar); err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(&b)
+	var names []string
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, hdr.Name)
+	}
+	if len(names) != 1 || names[0] != jar {
+		t.Errorf("entries = %v, want only %s", names, jar)
+	}
+}
+
+func TestPackTemplateSkipsReservedNames(t *testing.T) {
+	template, world := newTemplate(t, map[string]string{jar: "jar", templateMarker: "", "mods/a.jar" + partSuffix: "half", "mods/a.jar": "mod a"})
+
+	copyTemplate(t, template, world)
+	// The template's marker is not the world's: a second start copies
+	// nothing more, but the first one copied everything else.
+	wantTree(t, world, map[string]string{jar: "jar", "mods/a.jar": "mod a", templateMarker: ""})
 }
