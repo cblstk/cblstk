@@ -119,7 +119,7 @@ func request(h func(*slog.Logger) http.Handler, method, target, token string, fo
 }
 
 func handlerWith(a Accounts) func(*slog.Logger) http.Handler {
-	return func(log *slog.Logger) http.Handler { return NewHandler("8080", demoPanel(), a, log) }
+	return func(log *slog.Logger) http.Handler { return NewHandler(Site{Port: "8080"}, demoPanel(), a, log) }
 }
 
 func TestRequiresLogin(t *testing.T) {
@@ -143,7 +143,7 @@ func TestRequiresLogin(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := demoPanel()
-			rec, _ := request(func(log *slog.Logger) http.Handler { return NewHandler("8080", p, &fakeAccounts{}, log) },
+			rec, _ := request(func(log *slog.Logger) http.Handler { return NewHandler(Site{Port: "8080"}, p, &fakeAccounts{}, log) },
 				tt.giveMethod, tt.giveTarget, tt.giveToken, nil, tt.giveHeader)
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)

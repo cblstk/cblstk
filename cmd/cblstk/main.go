@@ -89,12 +89,14 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 
 func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("all", stderr)
-	addr := fs.String("addr", defaultAddr, "listen address, loopback only")
+	addr := fs.String("addr", defaultAddr, "listen address: loopback only, unless -public-url is set")
 	data := fs.String("data", defaultData, "data directory: the database and servers/")
+	publicURL := fs.String("public-url", "", "the https:// URL a TLS reverse proxy serves the panel on, such as https://panel.example")
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return code
 	}
-	if err := checkLoopback(*addr); err != nil {
+	public, err := exposure(*addr, *publicURL)
+	if err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		return exitUsage
 	}
@@ -110,14 +112,14 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		return exitError
 	}
-	fmt.Fprintf(stdout, "cblstk: serving the panel on http://%s\n", ln.Addr())
+	fmt.Fprintf(stdout, "cblstk: serving the panel on %s\n", servedAt(ln.Addr(), public))
 	// Part of setup, like openStack: it runs even if ctx is already done.
 	// On an error it says nothing; the login page says the same.
 	if has, err := st.accounts.HasUsers(context.WithoutCancel(ctx)); err == nil && !has {
 		fmt.Fprintln(stdout, "cblstk: no users yet: create the first admin with cblstk user add -name <name> -admin")
 	}
 	code := exitOK
-	if err := web.Serve(ctx, ln, st.panel, st.accounts, log); err != nil {
+	if err := web.Serve(ctx, ln, public, st.panel, st.accounts, log); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		code = exitError
 	}
@@ -152,6 +154,38 @@ func parseFlags(fs *flag.FlagSet, args []string, stderr io.Writer) (code int, ok
 	return exitOK, true
 }
 
+// exposure reads the public URL and checks the listen address addr
+// against it.
+func exposure(addr, publicURL string) (web.PublicURL, error) {
+	public, err := web.ParsePublicURL(publicURL)
+	if err != nil {
+		return web.PublicURL{}, err
+	}
+	return public, checkListen(addr, public)
+}
+
+// servedAt says where the panel is: the listener's address, and the public
+// URL if there is a reverse proxy.
+func servedAt(addr net.Addr, public web.PublicURL) string {
+	if public.IsZero() {
+		return "http://" + addr.String()
+	}
+	return "http://" + addr.String() + " behind " + public.String()
+}
+
+// checkListen checks the listen address addr. Behind a reverse proxy at
+// public, it may be any address: the proxy terminates TLS. Without one, it
+// must be loopback (see checkLoopback).
+func checkListen(addr string, public web.PublicURL) error {
+	if public.IsZero() {
+		return checkLoopback(addr)
+	}
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		return fmt.Errorf("listen address %q: %w", addr, err)
+	}
+	return nil
+}
+
 // checkLoopback refuses listen addresses other machines can reach. The panel
 // serves plain HTTP, so passwords and session cookies must not cross a
 // network: it only listens on loopback.
@@ -166,5 +200,5 @@ func checkLoopback(addr string) error {
 	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
 		return nil
 	}
-	return fmt.Errorf("listen address %q is not a loopback address; the panel serves plain HTTP and only listens on loopback", addr)
+	return fmt.Errorf("listen address %q is not a loopback address; the panel serves plain HTTP and only listens on loopback, unless -public-url puts it behind a TLS reverse proxy", addr)
 }

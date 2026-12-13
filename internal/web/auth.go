@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -59,7 +58,7 @@ func sessionFrom(ctx context.Context) (panel.Session, bool) {
 type auth struct {
 	accounts Accounts
 	log      *slog.Logger
-	secure   bool // the panel is served over HTTPS: mark the cookie Secure
+	site     Site
 }
 
 func (a *auth) register(public, private *http.ServeMux) {
@@ -130,7 +129,7 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := templates.LoginPage{Next: localPath(r.PostForm.Get("next")), Username: r.PostForm.Get("username")}
-	token, _, err := a.accounts.Login(r.Context(), page.Username, r.PostForm.Get("password"), r.PostForm.Get("code"), clientIP(r))
+	token, _, err := a.accounts.Login(r.Context(), page.Username, r.PostForm.Get("password"), r.PostForm.Get("code"), clientIP(r, a.site.behindProxy()))
 	switch {
 	case errors.Is(err, panel.ErrBadLogin):
 		page.Error = "Wrong username, password or code."
@@ -163,7 +162,7 @@ func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
 func (a *auth) setCookie(w http.ResponseWriter, token string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: a.secure,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: a.site.behindProxy(),
 	})
 }
 
@@ -189,10 +188,4 @@ func localPath(next string) string {
 		return "/"
 	}
 	return next
-}
-
-// clientIP is the address the request came from, for the login limiter.
-func clientIP(r *http.Request) string {
-	host, _, _ := net.SplitHostPort(r.RemoteAddr) // net/http always sets host:port
-	return host
 }

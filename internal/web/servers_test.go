@@ -102,7 +102,7 @@ func serve(p Panel, method, path string, htmx bool) (*httptest.ResponseRecorder,
 // serveAs is serve for the session token.
 func serveAs(token string, p Panel, method, path string, htmx bool) (*httptest.ResponseRecorder, string) {
 	var logs bytes.Buffer
-	h := NewHandler("8080", p, &fakeAccounts{}, slog.New(slog.NewTextHandler(&logs, nil)))
+	h := NewHandler(Site{Port: "8080"}, p, &fakeAccounts{}, slog.New(slog.NewTextHandler(&logs, nil)))
 	req := httptest.NewRequest(method, path, nil)
 	req.Host = "localhost:8080"
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})

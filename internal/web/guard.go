@@ -17,17 +17,18 @@ const contentSecurityPolicy = "default-src 'self'; script-src 'self'; " +
 
 // guard protects every route, before any session is looked at: security
 // headers on every response; 403 unless the Host is localhost or a
-// loopback address on the listening port, which stops DNS rebinding; and
+// loopback address on the listening port, or the public URL's host, which
+// stops DNS rebinding; and
 // 403 for a state-changing request or WebSocket upgrade that a browser
 // sent from another origin, which stops cross-site requests, the login
 // form's included.
-func guard(next http.Handler, port string) http.Handler {
+func guard(next http.Handler, site Site) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", contentSecurityPolicy)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		if !loopbackHost(r.Host, port) {
+		if !site.allowsHost(r.Host) {
 			http.Error(w, "forbidden: unknown host", http.StatusForbidden)
 			return
 		}

@@ -77,7 +77,7 @@ func startConsole(t *testing.T, p Panel, a Accounts, recheck time.Duration) stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Config.Handler = newHandler(port, p, a, slog.New(slog.DiscardHandler), recheck)
+	srv.Config.Handler = newHandler(Site{Port: port}, p, a, slog.New(slog.DiscardHandler), recheck)
 	srv.Start()
 	t.Cleanup(srv.Close)
 	return srv.Listener.Addr().String()

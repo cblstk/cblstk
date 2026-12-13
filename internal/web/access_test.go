@@ -41,7 +41,7 @@ func accessHandler(role panel.Role, a Accounts) func(*slog.Logger) http.Handler 
 	return func(log *slog.Logger) http.Handler {
 		p := demoPanel()
 		p.servers[0].Role = role
-		return NewHandler("8080", p, a, log)
+		return NewHandler(Site{Port: "8080"}, p, a, log)
 	}
 }
 

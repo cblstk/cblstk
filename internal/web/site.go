@@ -1,0 +1,101 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// Site is where browsers reach the panel.
+type Site struct {
+	Port   string    // the listening port: loopback Hosts on it are always allowed
+	Public PublicURL // the reverse proxy's URL; zero when there is none
+}
+
+// allowsHost reports whether a request's Host header names the panel:
+// this machine on the listening port, or the public URL's host.
+func (s Site) allowsHost(host string) bool {
+	return loopbackHost(host, s.Port) || (!s.Public.IsZero() && strings.EqualFold(host, s.Public.host))
+}
+
+// behindProxy reports whether a TLS reverse proxy serves the panel.
+func (s Site) behindProxy() bool {
+	return !s.Public.IsZero()
+}
+
+// PublicURL is the https URL a TLS reverse proxy serves the panel on. The
+// zero value means there is none: the panel is reached on loopback only.
+type PublicURL struct {
+	host string // lowercase, with the port only if it is not 443: as browsers send Host
+}
+
+// errPublicURL is why a public URL is refused.
+var errPublicURL = errors.New("must be https://host or https://host:port, with no path, query or user")
+
+// ParsePublicURL reads s, an https URL with a host and, at most, a port and
+// a trailing slash. An empty s is the zero PublicURL.
+func ParsePublicURL(s string) (PublicURL, error) {
+	if s == "" {
+		return PublicURL{}, nil
+	}
+	// s must be https:// and its own host, which leaves out a user, a
+	// path, a query and a fragment: whatever the parser makes of them.
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" || !strings.EqualFold(strings.TrimSuffix(s, "/"), "https://"+u.Host) {
+		return PublicURL{}, fmt.Errorf("public URL %q: %w", s, errPublicURL)
+	}
+	host, err := browserHost(u)
+	if err != nil {
+		return PublicURL{}, fmt.Errorf("public URL %q: %w", s, err)
+	}
+	return PublicURL{host: host}, nil
+}
+
+// browserHost is u's host as a browser sends it in Host: lowercase, and
+// without the port if it is https's own, 443.
+func browserHost(u *url.URL) (string, error) {
+	host := strings.ToLower(u.Host)
+	port := u.Port()
+	if port == "" || port == "443" {
+		return strings.TrimSuffix(host, ":443"), nil
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return "", fmt.Errorf("port %s is out of range", port)
+	}
+	return host, nil
+}
+
+// IsZero reports whether u is the zero PublicURL: no reverse proxy.
+func (u PublicURL) IsZero() bool { return u.host == "" }
+
+func (u PublicURL) String() string {
+	if u.IsZero() {
+		return ""
+	}
+	return "https://" + u.host
+}
+
+// clientIP is the address the request came from, for the login limiter.
+// Behind the reverse proxy, a request from loopback is from the proxy, and
+// the client is the right-most X-Forwarded-For entry: the one the proxy
+// added, which the client cannot choose. A missing or malformed entry
+// leaves the proxy's address.
+func clientIP(r *http.Request, behindProxy bool) string {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr) // net/http always sets host:port
+	if ip := net.ParseIP(host); !behindProxy || ip == nil || !ip.IsLoopback() {
+		return host
+	}
+	values := r.Header.Values("X-Forwarded-For")
+	if len(values) == 0 {
+		return host
+	}
+	last := values[len(values)-1]
+	if ip := net.ParseIP(strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])); ip != nil {
+		return ip.String()
+	}
+	return host
+}

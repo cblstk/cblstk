@@ -5,6 +5,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/web"
 )
 
 func TestRun(t *testing.T) {
@@ -77,6 +79,20 @@ func TestRun(t *testing.T) {
 			wantCode:   2,
 			wantStdout: "",
 			wantStderr: "loopback",
+		},
+		{
+			name:       "all refuses an http public URL",
+			giveArgs:   []string{"all", "-public-url", "http://panel.example"},
+			wantCode:   2,
+			wantStdout: "",
+			wantStderr: `cblstk all: public URL "http://panel.example": must be https://`,
+		},
+		{
+			name:       "all refuses a public URL with a path",
+			giveArgs:   []string{"all", "-addr", "0.0.0.0:8080", "-public-url", "https://panel.example/cblstk"},
+			wantCode:   2,
+			wantStdout: "",
+			wantStderr: "must be https://",
 		},
 		{
 			name:       "all -h lists its flags",
@@ -172,6 +188,43 @@ func TestCheckLoopback(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCheckListen(t *testing.T) {
+	public, err := web.ParsePublicURL("https://panel.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		giveAddr   string
+		givePublic web.PublicURL
+		wantErr    bool
+	}{
+		{giveAddr: "127.0.0.1:8080", wantErr: false},
+		{giveAddr: "0.0.0.0:8080", wantErr: true},
+		{giveAddr: "0.0.0.0:8080", givePublic: public, wantErr: false},
+		{giveAddr: ":8080", givePublic: public, wantErr: false},
+		{giveAddr: "127.0.0.1:8080", givePublic: public, wantErr: false},
+		{giveAddr: "0.0.0.0", givePublic: public, wantErr: true}, // no port
+	}
+	for _, tt := range tests {
+		err := checkListen(tt.giveAddr, tt.givePublic)
+		if gotErr := err != nil; gotErr != tt.wantErr {
+			t.Errorf("checkListen(%q, %q) = %v, want error: %t", tt.giveAddr, tt.givePublic, err, tt.wantErr)
+		}
+	}
+}
+
+func TestRunAllBehindProxy(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var stdout, stderr bytes.Buffer
+	code := run(ctx, []string{"all", "-addr", "127.0.0.1:0", "-public-url", "https://Panel.example/", "-data", t.TempDir()}, &stdout, &stderr)
+	if code != exitOK {
+		t.Errorf("exit code = %d, want %d (stderr %q)", code, exitOK, stderr.String())
+	}
+	checkOutput(t, "stdout", stdout.String(), "behind https://panel.example")
+	checkOutput(t, "stderr", stderr.String(), "")
 }
 
 func TestRunAllServesUntilCanceled(t *testing.T) {

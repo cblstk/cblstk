@@ -28,15 +28,15 @@ func init() {
 	_ = mime.AddExtensionType(".woff2", "font/woff2")
 }
 
-// NewHandler returns the panel's HTTP handler for a listener on port. Every
-// route is behind guard; every route but the login form and the static
-// files needs a session.
-func NewHandler(port string, p Panel, a Accounts, log *slog.Logger) http.Handler {
-	return newHandler(port, p, a, log, consoleRecheck)
+// NewHandler returns the panel's HTTP handler for site. Every route is
+// behind guard; every route but the login form and the static files needs
+// a session.
+func NewHandler(site Site, p Panel, a Accounts, log *slog.Logger) http.Handler {
+	return newHandler(site, p, a, log, consoleRecheck)
 }
 
-func newHandler(port string, p Panel, a Accounts, log *slog.Logger, recheck time.Duration) http.Handler {
-	au := &auth{accounts: a, log: log}
+func newHandler(site Site, p Panel, a Accounts, log *slog.Logger, recheck time.Duration) http.Handler {
+	au := &auth{accounts: a, log: log, site: site}
 	public, private := http.NewServeMux(), http.NewServeMux()
 	au.register(public, private)
 	(&pages{panel: p, accounts: a, auth: au, log: log, recheck: recheck}).register(private)
@@ -44,18 +44,19 @@ func newHandler(port string, p Panel, a Accounts, log *slog.Logger, recheck time
 	(&admin{accounts: a, log: log}).register(private)
 	public.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
 	public.Handle("/", au.require(private))
-	return guard(public, port)
+	return guard(public, site)
 }
 
-// Serve serves the panel on ln until ctx is canceled, then shuts down
-// gracefully, giving open requests up to shutdownTimeout to finish.
-func Serve(ctx context.Context, ln net.Listener, p Panel, a Accounts, log *slog.Logger) error {
+// Serve serves the panel on ln, behind a TLS reverse proxy at public if it
+// is not zero, until ctx is canceled, then shuts down gracefully, giving
+// open requests up to shutdownTimeout to finish.
+func Serve(ctx context.Context, ln net.Listener, public PublicURL, p Panel, a Accounts, log *slog.Logger) error {
 	_, port, err := net.SplitHostPort(ln.Addr().String())
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
 	srv := &http.Server{
-		Handler:           NewHandler(port, p, a, log),
+		Handler:           NewHandler(Site{Port: port, Public: public}, p, a, log),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	// Every path below receives from errc exactly once, so the server

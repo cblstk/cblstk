@@ -39,7 +39,9 @@
 | manage users | | | | yes |
 
 - Exposure: loopback only by default. With `-public-url https://...` cblstk listens on any
-	address and a reverse proxy terminates TLS; the public host joins the Host allowlist
+	address and a reverse proxy terminates TLS; the public host joins the Host allowlist.
+	The proxy must pass the Host header on. For the login limiter, a request from loopback
+	(the proxy) counts against the right-most `X-Forwarded-For` entry, which the proxy adds
 
 ## Runner interface (internal/runner)
 	type Runner interface {

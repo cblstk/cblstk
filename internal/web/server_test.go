@@ -118,7 +118,7 @@ func TestHandler(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 		},
 	}
-	handler := NewHandler("8080", &fakePanel{}, &fakeAccounts{}, slog.New(slog.DiscardHandler))
+	handler := NewHandler(Site{Port: "8080"}, &fakePanel{}, &fakeAccounts{}, slog.New(slog.DiscardHandler))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			res := get(handler, tt.givePath).Result()
@@ -151,7 +151,7 @@ func TestBrandAssetsMatchDocs(t *testing.T) {
 		{name: "favicon", givePath: "/static/favicon.svg", wantFile: "../../docs/brand/cblstk-favicon-16.svg"},
 		{name: "logo", givePath: "/static/logo.svg", wantFile: "../../docs/brand/cblstk-mark.svg"},
 	}
-	handler := NewHandler("8080", &fakePanel{}, &fakeAccounts{}, slog.New(slog.DiscardHandler))
+	handler := NewHandler(Site{Port: "8080"}, &fakePanel{}, &fakeAccounts{}, slog.New(slog.DiscardHandler))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			want, err := os.ReadFile(tt.wantFile)
@@ -193,7 +193,9 @@ func TestServe(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, ln, &fakePanel{}, &fakeAccounts{}, slog.New(slog.DiscardHandler)) }()
+	go func() {
+		done <- Serve(ctx, ln, PublicURL{}, &fakePanel{}, &fakeAccounts{}, slog.New(slog.DiscardHandler))
+	}()
 
 	res, err := http.Get("http://" + ln.Addr().String() + "/")
 	if err != nil {

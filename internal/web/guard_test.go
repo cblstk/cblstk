@@ -32,7 +32,7 @@ func TestGuardHost(t *testing.T) {
 		{host: "", want: http.StatusForbidden},
 		{host: "localhost:", want: http.StatusForbidden},
 	}
-	h := guard(okHandler, "8080")
+	h := guard(okHandler, Site{Port: "8080"})
 	for _, tt := range tests {
 		t.Run(tt.host, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -47,7 +47,7 @@ func TestGuardHost(t *testing.T) {
 }
 
 func TestGuardHostOnPort80(t *testing.T) {
-	h := guard(okHandler, "80")
+	h := guard(okHandler, Site{Port: "80"})
 	for host, want := range map[string]int{
 		"localhost":    http.StatusOK,
 		"[::1]":        http.StatusOK,
@@ -90,7 +90,7 @@ func TestGuardCrossOrigin(t *testing.T) {
 		{name: "cross-site WebSocket by fetch metadata", method: http.MethodGet, websocket: true, header: map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "http://" + host}, want: http.StatusForbidden},
 		{name: "WebSocket from another port", method: http.MethodGet, websocket: true, header: map[string]string{"Origin": "http://localhost:3000"}, want: http.StatusForbidden},
 	}
-	h := guard(okHandler, "8080")
+	h := guard(okHandler, Site{Port: "8080"})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, "/", nil)
@@ -112,7 +112,7 @@ func TestGuardCrossOrigin(t *testing.T) {
 }
 
 func TestGuardSecurityHeaders(t *testing.T) {
-	h := guard(okHandler, "8080")
+	h := guard(okHandler, Site{Port: "8080"})
 	for name, host := range map[string]string{"allowed": "localhost:8080", "refused": "evil.example:8080"} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
