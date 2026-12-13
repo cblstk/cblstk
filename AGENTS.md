@@ -64,10 +64,12 @@ Stop and ask before you:
 	standard library
 - change the data model (a new migration) or the node API (internal/nodeapi)
 - start a new milestone: write the plan to docs/plans/Mx.md and wait for its review
-- change anything in the "Security-sensitive changes" list below without the review it needs
+- send a change to anything in the "Security-sensitive changes" list below without the
+	review it needs
 
 ## How to work
-Every change goes through three steps: make it work, then make it right, then commit it.
+Every change is made to work, then committed. The slower checks (metrics and the security
+review) run once, for the whole branch, before it is sent: see "Sending a change" below.
 
 ### Make it work
 - Get the data shape right before the logic: types that make illegal states impossible,
@@ -81,15 +83,20 @@ Every change goes through three steps: make it work, then make it right, then co
 - Errors: wrap with `%w`; no panics outside main
 - Every permission check is server-side, in internal/panel; hiding a UI element is never a check
 
-### Make it right
-- Run `make metrics` (crapper, dryer and mutator on the changed files) and meet these:
+### Make it right (once, before sending)
+- Run `make metrics` when the branch's work is done, not after every commit. It runs
+	crapper, dryer and mutator on every Go file under cmd/ and internal/ that the branch added
+	or changed since `origin/main`, committed or not (`make metrics METRICS_BASE=<ref>` for
+	another base). Meet these:
 	- **crapper:** every hand-written function under CRAP 10. Split it, test it, or both
 	- **dryer:** no duplication at rank 0.8 or above
 	- **mutator:** every mutant in changed code killed, and every reachable site covered;
 		delete dead code instead of testing it
 	- the tools are https://github.com/unclebob/crapper, /dryer and /mutator. If they are
-		missing, `make metrics` skips them; say so in the commit message instead of guessing
-	- ignore their results for web/templates/*_templ.go, which is generated
+		missing, `make metrics` skips them; say so in the pull request or your report
+		instead of guessing
+	- `make metrics` leaves out tests and the generated web/templates/*_templ.go
+- Fix what it finds in new commits on top; don't rewrite the commits before them
 - When you refactor: pin the behavior with tests, change the structure, prove nothing changed
 
 ### Before every commit
@@ -100,6 +107,7 @@ Every change goes through three steps: make it work, then make it right, then co
 - After editing a .templ file: `make generate`, and commit the .templ and *_templ.go together
 - For a visible change, run the app (`make dev-demo`, then `go run ./cmd/cblstk all`) and
 	look at it, or check it with curl
+- Metrics and the security review are not per commit: they come once, before sending
 
 ### Code style
 - Indent with tabs; gofmt and go vet must pass
@@ -111,9 +119,10 @@ Every change goes through three steps: make it work, then make it right, then co
 
 ## Security-sensitive changes
 A change to authentication, sessions, permission checks, process spawning or config
-defaults needs a security review before it is committed. If your agent has a security review
-command, run it on the diff; otherwise go through this list and write the result in the commit
-message:
+defaults needs a security review before the branch is sent. One review covers the branch's
+whole diff (`git diff origin/main...HEAD`), not each commit. If your agent has a security
+review command, run it on that diff; otherwise go through this list and write the result in
+the pull request (or, for a milestone, in the report to your human):
 - Who can reach the code? Every route behind `guard`, and every one but login and static files
 	behind a session
 - Is every permission decided in internal/panel, with 404 for a server the user has no role on
@@ -132,13 +141,24 @@ the registry's integrity hash, as web/static/vendor does.
 ## Commits
 - Small commits, one feature or fix each, in an order where every commit builds and passes
 - Conventional commit messages: `feat(web): ...`, `fix(panel): ...`, `docs: ...`, `build: ...`
-- The body says why, what changed, and how you proved it (the tests, `make check`,
-	`make metrics`, what you ran by hand)
+- The body says why, what changed, and how you proved it (the tests, `make check`, what you
+	ran by hand). Metrics and the review belong to the branch: the pull request reports them
 - **AI assistance is disclosed** with a trailer naming the tool and model, for example
 	`Assisted-by: Aider (qwen3-coder 30B, local)` or `Co-Authored-By: Claude <noreply@anthropic.com>`.
 	The person who sends the change has read it, run it and answers for it
 
 ## Sending a change
+Before sending (a pull request, or the push that ends a milestone), work through this list
+in order, on the whole branch:
+1. `make check` passes on the last commit
+2. `make metrics`, and its findings fixed (see "Make it right")
+3. if the branch touches anything in "Security-sensitive changes": the security review of the
+	branch's diff, and its findings fixed
+4. `shellcheck` on every changed `*.sh`, if it is installed
+5. the pull request or report names each check and its result, and every tool that was skipped
+
+Fixes go in their own commits on top. Nothing is sent until every check passes.
+
 - Open a pull request on Forgejo, https://git.h0stb3rry.org/cblstk/cblstk (registration is
 	open). GitHub is a read-only mirror: a pull request there cannot be merged, because the
 	mirror overwrites it
@@ -148,7 +168,8 @@ the registry's integrity hash, as web/static/vendor does.
 
 ## Tips for local models
 - Work on one small unit at a time: one test, one function, one commit. Run `make check`
-	after each step instead of reasoning about whether it would pass
+	after each step instead of reasoning about whether it would pass; leave `make metrics` and
+	the security review for the end, before sending
 - Read only the package you change, its tests, docs/design.md and the current plan; the rest
 	of the tree is rarely needed
 - Never edit *_templ.go by hand, and never "fix" a test by weakening what it checks

@@ -206,14 +206,15 @@ Requirements for every change:
 	against test coverage), with no copy-pasted code and no untested branches. `make metrics`
 	checks this with [crapper](https://github.com/unclebob/crapper),
 	[dryer](https://github.com/unclebob/dryer) and [mutator](https://github.com/unclebob/mutator)
-	if they are installed
+	if they are installed. Run it once, on the whole branch, before you open the pull request
 4. **Project conventions.** Standard library first; errors wrapped with `%w`, no panics
 	outside `main`; every permission check in `internal/panel` (hiding a button is never a
 	check); the panel reaches servers only through the node API; UI colors and fonts from
 	[`docs/brand/brand.md`](docs/brand/brand.md) through its CSS variables; "-" instead of
 	en or em dashes
 5. **Security-sensitive changes** (login, sessions, permissions, starting processes, config
-	defaults) come with a short review in the commit message. AGENTS.md has the checklist
+	defaults) come with one short review of the whole branch in the pull request. AGENTS.md
+	has the checklist and the full list of checks to run before sending
 6. **Small commits** with conventional messages (`feat(web): ...`, `fix(panel): ...`). Each
 	says why, what changed and how you tested it. AI-assisted commits name the tool and model in
 	a trailer, such as `Assisted-by: Aider (qwen3-coder 30B, local)`. Whoever sends the change
