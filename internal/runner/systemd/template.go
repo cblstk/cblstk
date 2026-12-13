@@ -225,6 +225,12 @@ func (u *unpacker) entry(hdr *tar.Header, r io.Reader) error {
 	if u.need == needJar {
 		return errors.New("only the jar was asked for")
 	}
+	return u.copyMissing(name, hdr, r)
+}
+
+// copyMissing writes the template entry name, whose content r holds, if the
+// world lacks it and it is not inside a skipped directory.
+func (u *unpacker) copyMissing(name string, hdr *tar.Header, r io.Reader) error {
 	if u.underSkipped(name) {
 		return nil
 	}
