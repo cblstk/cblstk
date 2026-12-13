@@ -230,13 +230,13 @@ A server's directory under `/var/lib/cblstk/servers` is its template: the jar an
 starts with (`eula.txt`, `server.properties`, `mods/`). The first start copies it into the
 server's own world directory, `/var/lib/private/cblstk-servers/<id>`; later starts copy only a
 changed jar, so the world, and any edit made to it, belong to the server. Each server needs a
-port of its own in `server.properties`. The template must be readable by everyone, since the
-server's user reads it:
+port of its own in `server.properties`. Templates stay private to the `cblstk` user: cblstk
+hands each server its own template when it starts, so no server can read another's files,
+and a template may hold secrets such as an RCON password:
 
 ```sh
-sudo mkdir -p /var/lib/cblstk/servers/survival
-sudo cp server.jar eula.txt server.properties /var/lib/cblstk/servers/survival/
-sudo chmod -R a+rX /var/lib/cblstk/servers/survival
+sudo install -d -o cblstk -g cblstk -m 0700 /var/lib/cblstk/servers/survival
+sudo install -o cblstk -g cblstk -m 0600 server.jar eula.txt server.properties /var/lib/cblstk/servers/survival/
 sudo -u cblstk cblstk server add -data /var/lib/cblstk -name survival -jar server.jar -mem 4096
 ```
 
