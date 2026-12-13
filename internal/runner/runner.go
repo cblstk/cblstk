@@ -47,6 +47,7 @@ type Instance interface {
 
 // Spec describes one server process.
 type Spec struct {
+	ID          int64    // the server's ID; the systemd runner names its unit after it
 	Dir         string   // working directory; must be inside the runner's root
 	JavaPath    string   // java binary, looked up in PATH when it has no slash
 	JavaArgs    []string // extra JVM arguments, before -Xmx and -jar

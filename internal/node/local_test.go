@@ -213,7 +213,7 @@ func TestLocalLifecycle(t *testing.T) {
 	}
 	wantEvent(t, events, 7, nodeapi.StateStopped, nodeapi.StateStarting)
 	wantState(t, n, 7, nodeapi.StateStarting)
-	want := runner.Spec{Dir: "/srv/mc", JavaPath: "java", JavaArgs: []string{"-XX:+UseG1GC"}, Jar: "server.jar", MemLimitMB: 1024}
+	want := runner.Spec{ID: 7, Dir: "/srv/mc", JavaPath: "java", JavaArgs: []string{"-XX:+UseG1GC"}, Jar: "server.jar", MemLimitMB: 1024}
 	if !reflect.DeepEqual(r.specs[0], want) {
 		t.Errorf("runner spec = %+v, want %+v", r.specs[0], want)
 	}

@@ -82,6 +82,7 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 		return fmt.Errorf("start server %d: %w", s.ID, err)
 	}
 	inst, err := n.runner.Start(ctx, runner.Spec{
+		ID:         s.ID,
 		Dir:        s.Dir,
 		JavaPath:   s.JavaPath,
 		JavaArgs:   s.JavaArgs,
