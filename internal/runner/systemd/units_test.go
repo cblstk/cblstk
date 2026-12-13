@@ -1,0 +1,184 @@
+package systemd
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// unitFiles returns the files Units makes, by name.
+func unitFiles(t *testing.T, mode Mode, binary, data string) map[string]string {
+	t.Helper()
+	files, err := Units(mode, binary, data)
+	if err != nil {
+		t.Fatalf("Units: %v", err)
+	}
+	byName := map[string]string{}
+	for _, f := range files {
+		byName[f.Name] = f.Content
+	}
+	return byName
+}
+
+// wantLines checks that content holds every line in want, and none in
+// unwanted, each as a whole line.
+func wantLines(t *testing.T, name, content string, want, unwanted []string) {
+	t.Helper()
+	lines := strings.Split(content, "\n")
+	for _, w := range want {
+		if !slices.Contains(lines, w) {
+			t.Errorf("%s lacks the line %q", name, w)
+		}
+	}
+	for _, u := range unwanted {
+		if slices.Contains(lines, u) {
+			t.Errorf("%s has the line %q", name, u)
+		}
+	}
+}
+
+func TestUnitsSystem(t *testing.T) {
+	files := unitFiles(t, ModeSystem, "/usr/local/bin/cblstk", "/var/lib/cblstk")
+
+	names := make([]string, 0, len(files))
+	for name, content := range files {
+		names = append(names, name)
+		if !strings.Contains(strings.SplitN(content, "\n", 2)[0], GeneratedMarker) {
+			t.Errorf("%s: first line lacks %q", name, GeneratedMarker)
+		}
+	}
+	slices.Sort(names)
+	if want := []string{"50-cblstk.rules", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
+		t.Errorf("files = %q, want %q", names, want)
+	}
+
+	wantLines(t, "cblstk-server@.service", files["cblstk-server@.service"], []string{
+		"Type=notify",
+		"NotifyAccess=main",
+		"ExecStart=/usr/local/bin/cblstk run-server -id %i -specs /var/lib/cblstk/specs",
+		"Environment=CBLSTK_NODE_USER=cblstk",
+		"DynamicUser=yes",
+		"User=cblstk-s%i",
+		"StateDirectory=cblstk-servers/%i",
+		"RuntimeDirectory=cblstk-servers/%i",
+		"RuntimeDirectoryMode=0755",
+		"WorkingDirectory=%S/cblstk-servers/%i",
+		"KillMode=mixed",
+		"TimeoutStopSec=110",
+		"SuccessExitStatus=143",
+		"OOMPolicy=stop",
+		"MemorySwapMax=0",
+		"NoNewPrivileges=yes",
+		"ProtectSystem=strict",
+		"ProtectHome=yes",
+		"PrivateTmp=yes",
+		"PrivateDevices=yes",
+		"CapabilityBoundingSet=",
+		"InaccessiblePaths=-/run/cblstk",
+	}, []string{"MemoryDenyWriteExecute=yes", "WantedBy=multi-user.target"})
+
+	wantLines(t, "cblstk.service", files["cblstk.service"], []string{
+		"User=cblstk",
+		"Group=cblstk",
+		"EnvironmentFile=/etc/cblstk/cblstk.env",
+		"ExecStart=/usr/local/bin/cblstk all -runner systemd -data /var/lib/cblstk -addr unix:/run/cblstk/panel.sock -public-url ${CBLSTK_PUBLIC_URL} -socket-group ${CBLSTK_PROXY_GROUP}",
+		"StateDirectory=cblstk",
+		"StateDirectoryMode=0711",
+		"RuntimeDirectory=cblstk",
+		"RuntimeDirectoryMode=0755",
+		"WantedBy=multi-user.target",
+	}, nil)
+
+	wantLines(t, "cblstk.conf", files["cblstk.conf"], []string{`u cblstk - "cblstk panel and node" /var/lib/cblstk`}, nil)
+
+	rule := files["50-cblstk.rules"]
+	for _, want := range []string{
+		`action.id !== "org.freedesktop.systemd1.manage-units"`,
+		`subject.user !== "cblstk"`,
+		`/^cblstk-server@[0-9]+\.service$/`,
+		`["start", "stop", "reset-failed", "set-property"]`,
+	} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("polkit rule lacks %q:\n%s", want, rule)
+		}
+	}
+}
+
+func TestUnitsOtherDataDirectory(t *testing.T) {
+	files := unitFiles(t, ModeSystem, "/opt/cblstk/cblstk", "/var/lib/games/cblstk")
+	wantLines(t, "cblstk-server@.service", files["cblstk-server@.service"], []string{
+		"ExecStart=/opt/cblstk/cblstk run-server -id %i -specs /var/lib/games/cblstk/specs",
+	}, nil)
+	wantLines(t, "cblstk.service", files["cblstk.service"], []string{"StateDirectory=games/cblstk"}, nil)
+	wantLines(t, "cblstk.conf", files["cblstk.conf"], []string{`u cblstk - "cblstk panel and node" /var/lib/games/cblstk`}, nil)
+}
+
+func TestUnitsUser(t *testing.T) {
+	files := unitFiles(t, ModeUser, "/home/dev/cblstk/dist/cblstk", "/home/dev/cblstk/dev-data")
+
+	if len(files) != 1 {
+		t.Errorf("user mode makes %d files, want only the server unit", len(files))
+	}
+	wantLines(t, "cblstk-server@.service", files["cblstk-server@.service"], []string{
+		"Type=notify",
+		"ExecStart=/home/dev/cblstk/dist/cblstk run-server -id %i -specs /home/dev/cblstk/dev-data/specs",
+		"StateDirectory=cblstk-servers/%i",
+		"RuntimeDirectory=cblstk-servers/%i",
+		"WorkingDirectory=%S/cblstk-servers/%i",
+		"KillMode=mixed",
+		"TimeoutStopSec=110",
+		"MemorySwapMax=0",
+	}, []string{
+		// A user manager has no other users to switch to: the console
+		// accepts only the user running it.
+		"DynamicUser=yes",
+		"User=cblstk-s%i",
+		"Environment=CBLSTK_NODE_USER=cblstk",
+	})
+}
+
+func TestUnitsRefuses(t *testing.T) {
+	tests := []struct {
+		name         string
+		mode         Mode
+		binary, data string
+	}{
+		{name: "relative binary", mode: ModeSystem, binary: "cblstk", data: "/var/lib/cblstk"},
+		{name: "relative data", mode: ModeUser, binary: "/bin/cblstk", data: "dev-data"},
+		{name: "a space", mode: ModeUser, binary: "/home/a b/cblstk", data: "/srv"},
+		{name: "a systemd specifier", mode: ModeUser, binary: "/bin/cblstk", data: "/srv/%h"},
+		{name: "an environment variable", mode: ModeUser, binary: "/bin/$HOME", data: "/srv"},
+		{name: "a newline", mode: ModeUser, binary: "/bin/cblstk\nExecStartPre=/bin/sh", data: "/srv"},
+		{name: "a parent directory", mode: ModeUser, binary: "/bin/cblstk", data: "/srv/../etc"},
+		{name: "system data outside /var/lib", mode: ModeSystem, binary: "/bin/cblstk", data: "/srv/cblstk"},
+		{name: "system data that is /var/lib", mode: ModeSystem, binary: "/bin/cblstk", data: "/var/lib"},
+		{name: "an unknown mode", mode: Mode(9), binary: "/bin/cblstk", data: "/srv"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if files, err := Units(tt.mode, tt.binary, tt.data); err == nil {
+				t.Errorf("Units(%q, %q) = %d files, want an error", tt.binary, tt.data, len(files))
+			}
+		})
+	}
+}
+
+func TestParseMode(t *testing.T) {
+	tests := []struct {
+		give    string
+		want    Mode
+		wantErr bool
+	}{
+		{give: "system", want: ModeSystem},
+		{give: "user", want: ModeUser},
+		{give: "", wantErr: true},
+		{give: "System", wantErr: true},
+		{give: "root", wantErr: true},
+	}
+	for _, tt := range tests {
+		got, err := ParseMode(tt.give)
+		if (err != nil) != tt.wantErr || got != tt.want {
+			t.Errorf("ParseMode(%q) = %v, %v; want %v, error %t", tt.give, got, err, tt.want, tt.wantErr)
+		}
+	}
+}
