@@ -20,11 +20,34 @@ const (
 var (
 	ErrInvalidSpec = errors.New("invalid server spec")
 	ErrExited      = errors.New("server process has exited")
+	// ErrDetached is what Wait returns after Detach: the server may still
+	// be running, so there is no exit to report.
+	ErrDetached = errors.New("detached from the server, which keeps running")
 )
 
 // Runner starts server processes.
 type Runner interface {
 	Start(ctx context.Context, s Spec) (Instance, error)
+}
+
+// Persistent is a runner whose servers outlive the node, such as the
+// systemd runner: a new node finds the ones still running.
+type Persistent interface {
+	Runner
+	// Running returns an instance for every server still running.
+	Running(ctx context.Context) ([]Adopted, error)
+}
+
+// Adopted is a running server a Persistent runner found.
+type Adopted struct {
+	ID   int64
+	Inst Instance
+}
+
+// Detacher is an instance that can let go of its server and leave it
+// running. After Detach, Output closes and Wait returns ErrDetached.
+type Detacher interface {
+	Detach() error
 }
 
 // Instance is one running server process.

@@ -1,0 +1,133 @@
+package systemd
+
+import (
+	"context"
+	"os/exec"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestUnitName(t *testing.T) {
+	if got := UnitName(12); got != "cblstk-server@12.service" {
+		t.Errorf("UnitName(12) = %q", got)
+	}
+}
+
+func TestUnitID(t *testing.T) {
+	tests := []struct {
+		unit   string
+		want   int64
+		wantOK bool
+	}{
+		{unit: "cblstk-server@1.service", want: 1, wantOK: true},
+		{unit: "cblstk-server@4096.service", want: 4096, wantOK: true},
+		{unit: "cblstk-server@0.service"},
+		{unit: "cblstk-server@-1.service"},
+		{unit: "cblstk-server@+1.service"},
+		{unit: "cblstk-server@01.service"},
+		{unit: "cblstk-server@x.service"},
+		{unit: "cblstk-server@.service"},
+		{unit: "cblstk-server@1.socket"},
+		{unit: "cblstk.service"},
+		{unit: "other-server@1.service"},
+		{unit: "cblstk-server@99999999999999999999.service"},
+	}
+	for _, tt := range tests {
+		got, ok := unitID(tt.unit)
+		if got != tt.want || ok != tt.wantOK {
+			t.Errorf("unitID(%q) = %d, %t; want %d, %t", tt.unit, got, ok, tt.want, tt.wantOK)
+		}
+	}
+}
+
+func TestParseShow(t *testing.T) {
+	got := parseShow("ActiveState=failed\nResult=exit-code\nExecMainStatus=3\nDescription=a=b\n\nnoise\n")
+	want := map[string]string{"ActiveState": "failed", "Result": "exit-code", "ExecMainStatus": "3", "Description": "a=b"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("parseShow = %v, want %v", got, want)
+	}
+}
+
+func TestParseUnitList(t *testing.T) {
+	out := `[{"unit":"cblstk-server@1.service","load":"loaded","active":"active","sub":"running","description":"x"},` +
+		`{"unit":"cblstk-server@2.service","load":"loaded","active":"failed","sub":"failed","description":"y"}]`
+	got, err := parseUnitList(out)
+	if err != nil {
+		t.Fatalf("parseUnitList: %v", err)
+	}
+	want := []unitStatus{{Unit: "cblstk-server@1.service", Active: "active"}, {Unit: "cblstk-server@2.service", Active: "failed"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("parseUnitList = %+v, want %+v", got, want)
+	}
+	if got, err := parseUnitList("[]"); err != nil || len(got) != 0 {
+		t.Errorf("parseUnitList([]) = %v, %v", got, err)
+	}
+	if _, err := parseUnitList("cblstk-server@1.service loaded active running"); err == nil {
+		t.Error("parseUnitList of text: no error")
+	}
+}
+
+func TestUnitExit(t *testing.T) {
+	tests := []struct {
+		name     string
+		props    map[string]string
+		wantCode int
+		wantDone bool
+	}{
+		{name: "stopped cleanly", props: map[string]string{"ActiveState": "inactive", "ExecMainCode": "1", "ExecMainStatus": "0"}, wantCode: 0, wantDone: true},
+		{name: "never ran", props: map[string]string{"ActiveState": "inactive", "ExecMainCode": "0", "ExecMainStatus": "0"}, wantCode: 0, wantDone: true},
+		{name: "SIGTERM exit code", props: map[string]string{"ActiveState": "inactive", "ExecMainCode": "1", "ExecMainStatus": "143"}, wantCode: 143, wantDone: true},
+		{name: "crashed", props: map[string]string{"ActiveState": "failed", "ExecMainCode": "1", "ExecMainStatus": "3"}, wantCode: 3, wantDone: true},
+		{name: "killed", props: map[string]string{"ActiveState": "failed", "ExecMainCode": "2", "ExecMainStatus": "9"}, wantCode: -1, wantDone: true},
+		{name: "dumped core", props: map[string]string{"ActiveState": "failed", "ExecMainCode": "3", "ExecMainStatus": "11"}, wantCode: -1, wantDone: true},
+		{name: "unreadable status", props: map[string]string{"ActiveState": "failed", "ExecMainCode": "1", "ExecMainStatus": "x"}, wantCode: -1, wantDone: true},
+		{name: "running", props: map[string]string{"ActiveState": "active"}},
+		{name: "starting", props: map[string]string{"ActiveState": "activating"}},
+		{name: "stopping", props: map[string]string{"ActiveState": "deactivating"}},
+		{name: "no state", props: map[string]string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, done := unitExit(tt.props)
+			if code != tt.wantCode || done != tt.wantDone {
+				t.Errorf("unitExit = %d, %t; want %d, %t", code, done, tt.wantCode, tt.wantDone)
+			}
+		})
+	}
+}
+
+func TestSystemctlArguments(t *testing.T) {
+	tests := []struct {
+		mode Mode
+		want []string
+	}{
+		{mode: ModeSystem, want: []string{"start", "cblstk-server@1.service"}},
+		{mode: ModeUser, want: []string{"--user", "start", "cblstk-server@1.service"}},
+	}
+	for _, tt := range tests {
+		var got []string
+		r := &Runner{Mode: tt.mode, Systemctl: func(_ context.Context, args ...string) (string, error) {
+			got = args
+			return "", nil
+		}}
+		if _, err := r.systemctl(context.Background(), "start", "cblstk-server@1.service"); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("mode %d: systemctl %q, want %q", tt.mode, got, tt.want)
+		}
+	}
+}
+
+func TestExecSystemctlReportsStderr(t *testing.T) {
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		t.Skip("no systemctl")
+	}
+	// A verb systemctl refuses: its message must reach the error, since that
+	// is all the log gets.
+	_, err := execSystemctl(context.Background(), "no-such-verb-cblstk")
+	if err == nil || !strings.Contains(err.Error(), "systemctl no-such-verb-cblstk") || !strings.Contains(err.Error(), "Unknown command verb") {
+		t.Errorf("execSystemctl = %v, want an error naming the command, with systemctl's message", err)
+	}
+}

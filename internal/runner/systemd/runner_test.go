@@ -1,0 +1,554 @@
+package systemd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
+)
+
+// fakeSystemd stands in for systemctl: start runs a real Supervisor, with
+// fakemc, the way the unit would; stop cancels it; show and list-units
+// report its state.
+type fakeSystemd struct {
+	t       *testing.T
+	specs   string
+	runtime string
+
+	mu    sync.Mutex
+	calls [][]string
+	units map[string]*fakeUnit
+	fail  map[string]error // a verb that fails, with its error
+	mem   string           // MemoryCurrent for active units
+}
+
+type fakeUnit struct {
+	active string // ActiveState
+	code   string // ExecMainCode
+	status int    // ExecMainStatus
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func newFakeSystemd(t *testing.T) *fakeSystemd {
+	t.Helper()
+	return &fakeSystemd{
+		t:       t,
+		specs:   t.TempDir(),
+		runtime: socketDir(t),
+		units:   map[string]*fakeUnit{},
+		fail:    map[string]error{},
+		mem:     "123456789",
+	}
+}
+
+// runner returns a Runner that talks to f.
+func (f *fakeSystemd) runner() *Runner {
+	return &Runner{
+		Mode:         ModeSystem,
+		Specs:        f.specs,
+		Runtime:      f.runtime,
+		Log:          slog.New(slog.DiscardHandler),
+		Systemctl:    f.run,
+		PollInterval: 10 * time.Millisecond,
+	}
+}
+
+func (f *fakeSystemd) run(ctx context.Context, args ...string) (string, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, slices.Clone(args))
+	err := f.fail[args[0]]
+	f.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	switch args[0] {
+	case "set-property", "reset-failed":
+		return "", nil
+	case "start":
+		return "", f.start(ctx, args[1])
+	case "stop":
+		f.stop(args[len(args)-1])
+		return "", nil
+	case "show":
+		return f.show(args[1]), nil
+	case "list-units":
+		return f.list(), nil
+	}
+	return "", fmt.Errorf("fake systemctl: unknown verb %q", args[0])
+}
+
+// start runs the unit's supervisor and returns once it reported READY=1, as
+// systemctl start does for a Type=notify unit.
+func (f *fakeSystemd) start(ctx context.Context, unit string) error {
+	id, ok := unitID(unit)
+	if !ok {
+		return fmt.Errorf("fake systemctl: not a server unit: %s", unit)
+	}
+	spec, err := ReadSpec(f.specs, id)
+	if err != nil {
+		return err
+	}
+	sockDir := filepath.Join(f.runtime, serversState, strconv.FormatInt(id, 10))
+	if err := os.MkdirAll(sockDir, 0o755); err != nil {
+		return err
+	}
+	notifyAddr := filepath.Join(f.runtime, "notify-"+strconv.FormatInt(id, 10))
+	_ = os.Remove(notifyAddr)
+	notifySock, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: notifyAddr, Net: "unixgram"})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = notifySock.Close() }()
+
+	runCtx, cancel := context.WithCancel(context.Background())
+	u := &fakeUnit{active: "activating", cancel: cancel, done: make(chan struct{})}
+	f.mu.Lock()
+	f.units[unit] = u
+	f.mu.Unlock()
+	sup := &Supervisor{
+		Spec: spec, World: f.t.TempDir(), Socket: filepath.Join(sockDir, SocketName),
+		NodeUID: os.Getuid(), Notify: notifyAddr, Log: slog.New(slog.DiscardHandler),
+		KillGrace: 200 * time.Millisecond,
+	}
+	go func() {
+		defer close(u.done)
+		code, err := sup.Run(runCtx)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		u.active, u.code, u.status = "inactive", "1", code
+		if code != 0 || err != nil {
+			u.active = "failed"
+		}
+	}()
+	f.t.Cleanup(func() {
+		cancel()
+		<-u.done
+	})
+
+	ready := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 64)
+		_ = notifySock.SetReadDeadline(time.Now().Add(waitTimeout))
+		n, err := notifySock.Read(buf)
+		if err == nil && string(buf[:n]) != "READY=1" {
+			err = fmt.Errorf("notify %q", buf[:n])
+		}
+		ready <- err
+	}()
+	select {
+	case err := <-ready:
+		if err != nil {
+			return err
+		}
+		f.mu.Lock()
+		u.active = "active"
+		f.mu.Unlock()
+		return nil
+	case <-u.done:
+		return fmt.Errorf("fake systemctl: %s failed to start", unit)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (f *fakeSystemd) stop(unit string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if u := f.units[unit]; u != nil && u.active == "active" {
+		u.active = "deactivating"
+		u.cancel()
+	}
+}
+
+func (f *fakeSystemd) show(unit string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u := f.units[unit]
+	if u == nil {
+		return "ActiveState=inactive\nExecMainCode=0\nExecMainStatus=0\nMemoryCurrent=[not set]\n"
+	}
+	mem := "[not set]"
+	if u.active == "active" {
+		mem = f.mem
+	}
+	return fmt.Sprintf("ActiveState=%s\nExecMainCode=%s\nExecMainStatus=%d\nMemoryCurrent=%s\n", u.active, orZero(u.code), u.status, mem)
+}
+
+func orZero(s string) string {
+	if s == "" {
+		return "0"
+	}
+	return s
+}
+
+func (f *fakeSystemd) list() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	type entry struct {
+		Unit   string `json:"unit"`
+		Load   string `json:"load"`
+		Active string `json:"active"`
+		Sub    string `json:"sub"`
+	}
+	list := []entry{{Unit: "cblstk-server@x.service", Load: "loaded", Active: "active", Sub: "running"}}
+	for name, u := range f.units {
+		list = append(list, entry{Unit: name, Load: "loaded", Active: u.active, Sub: "running"})
+	}
+	data, _ := json.Marshal(list)
+	return string(data)
+}
+
+// callsOf returns the calls with verb, in order.
+func (f *fakeSystemd) callsOf(verb string) [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out [][]string
+	for _, c := range f.calls {
+		if c[0] == verb {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// newTemplateSpec returns a spec for server id whose template holds the jar
+// and runs fakemc.
+func newTemplateSpec(t *testing.T, id int64) runner.Spec {
+	t.Helper()
+	template := t.TempDir()
+	writeFiles(t, template, map[string]string{jar: ""})
+	return runner.Spec{ID: id, Dir: template, JavaPath: fakemcPath, Jar: jar, MemLimitMB: 512}
+}
+
+// output collects an instance's Output.
+type output struct {
+	mu     sync.Mutex
+	text   strings.Builder
+	closed chan struct{}
+}
+
+func collect(inst runner.Instance) *output {
+	o := &output{closed: make(chan struct{})}
+	go func() {
+		defer close(o.closed)
+		for chunk := range inst.Output() {
+			o.mu.Lock()
+			o.text.Write(chunk)
+			o.mu.Unlock()
+		}
+	}()
+	return o
+}
+
+func (o *output) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.text.String()
+}
+
+func (o *output) waitFor(t *testing.T, want string) {
+	t.Helper()
+	waitFor(t, func() bool { return strings.Contains(o.String(), want) }, fmt.Sprintf("%q in the output %q", want, o.String()))
+}
+
+func (o *output) waitClosed(t *testing.T) {
+	t.Helper()
+	select {
+	case <-o.closed:
+	case <-time.After(waitTimeout):
+		t.Fatal("Output did not close")
+	}
+}
+
+func waitExit(t *testing.T, inst runner.Instance) (int, error) {
+	t.Helper()
+	type exit struct {
+		code int
+		err  error
+	}
+	exits := make(chan exit, 1)
+	go func() {
+		code, err := inst.Wait()
+		exits <- exit{code, err}
+	}()
+	select {
+	case e := <-exits:
+		return e.code, e.err
+	case <-time.After(waitTimeout):
+		t.Fatal("Wait did not return")
+		return 0, nil
+	}
+}
+
+func TestRunnerLifecycle(t *testing.T) {
+	f := newFakeSystemd(t)
+	r := f.runner()
+	spec := newTemplateSpec(t, 1)
+
+	inst, err := r.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	out := collect(inst)
+	out.waitFor(t, doneLine)
+
+	// The spec the unit read, and what systemctl was asked.
+	if got, err := ReadSpec(f.specs, 1); err != nil || !reflect.DeepEqual(got, spec) {
+		t.Errorf("spec file = %+v, %v; want %+v", got, err, spec)
+	}
+	info, err := os.Stat(filepath.Join(f.specs, specName(1)))
+	if err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("spec file mode: %v, %v; want 0644, readable by the server's user", info, err)
+	}
+	wantCalls := [][]string{
+		{"set-property", "--runtime", "cblstk-server@1.service", "MemoryMax=1024M", "MemorySwapMax=0"},
+		{"reset-failed", "cblstk-server@1.service"},
+		{"start", "cblstk-server@1.service"},
+	}
+	for _, want := range wantCalls {
+		if got := f.callsOf(want[0]); !slices.ContainsFunc(got, func(c []string) bool { return slices.Equal(c, want) }) {
+			t.Errorf("systemctl %s calls = %q, want %q", want[0], got, want)
+		}
+	}
+
+	if err := inst.SendCommand("say hi"); err != nil {
+		t.Fatalf("SendCommand: %v", err)
+	}
+	out.waitFor(t, "command: say hi")
+	stats, err := inst.Stats()
+	if err != nil || stats.RSSBytes != 123456789 {
+		t.Errorf("Stats = %+v, %v; want the unit's MemoryCurrent", stats, err)
+	}
+
+	if err := inst.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	out.waitClosed(t)
+	if code, err := waitExit(t, inst); code != 0 || err != nil {
+		t.Errorf("Wait = %d, %v; want 0 and no error", code, err)
+	}
+	if got := f.callsOf("stop"); len(got) != 1 || !slices.Equal(got[0], []string{"stop", "--no-block", "cblstk-server@1.service"}) {
+		t.Errorf("stop calls = %q, want one stop --no-block", got)
+	}
+	if err := inst.Stop(context.Background()); err != nil {
+		t.Errorf("second Stop: %v", err)
+	}
+	if err := inst.SendCommand("say late"); !errors.Is(err, runner.ErrExited) {
+		t.Errorf("SendCommand after the exit = %v, want ErrExited", err)
+	}
+	if _, err := inst.Stats(); !errors.Is(err, runner.ErrExited) {
+		t.Errorf("Stats after the exit = %v, want ErrExited", err)
+	}
+}
+
+func TestRunnerCrash(t *testing.T) {
+	t.Setenv("FAKEMC_CRASH_AFTER", "300ms")
+	f := newFakeSystemd(t)
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 2))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	out := collect(inst)
+	out.waitFor(t, "crashing")
+	out.waitClosed(t)
+	if code, err := waitExit(t, inst); code != 3 || err != nil {
+		t.Errorf("Wait = %d, %v; want fakemc's 3", code, err)
+	}
+}
+
+func TestRunnerStartThatFails(t *testing.T) {
+	f := newFakeSystemd(t)
+	f.fail["start"] = errors.New("Job for cblstk-server@3.service failed")
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 3))
+	if err != nil {
+		t.Fatalf("Start: %v (a failed start shows as an exit, not an error)", err)
+	}
+	out := collect(inst)
+	out.waitClosed(t)
+	if code, err := waitExit(t, inst); err == nil || !strings.Contains(err.Error(), "failed") {
+		t.Errorf("Wait = %d, %v; want the start's error", code, err)
+	}
+}
+
+func TestRunnerStopWhileStarting(t *testing.T) {
+	t.Setenv("FAKEMC_READY_AFTER", "1s") // the unit is up, java is not done yet
+	f := newFakeSystemd(t)
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 8))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	out := collect(inst)
+	out.waitFor(t, "Starting minecraft server")
+	if err := inst.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	out.waitClosed(t)
+	// A stop while starting ends in an exit, whichever code it has.
+	if _, err := waitExit(t, inst); err != nil {
+		t.Errorf("Wait = %v, want no error", err)
+	}
+}
+
+func TestRunnerStartRefuses(t *testing.T) {
+	tests := []struct {
+		name    string
+		change  func(*runner.Spec)
+		failing string // a systemctl verb that fails
+		wantErr error
+	}{
+		{name: "no ID", change: func(s *runner.Spec) { s.ID = 0 }, wantErr: runner.ErrInvalidSpec},
+		{name: "no memory", change: func(s *runner.Spec) { s.MemLimitMB = 0 }, wantErr: runner.ErrInvalidSpec},
+		{name: "no java", change: func(s *runner.Spec) { s.JavaPath = "" }, wantErr: runner.ErrInvalidSpec},
+		{name: "no jar in the template", change: func(s *runner.Spec) { s.Jar = "other.jar" }, wantErr: runner.ErrInvalidSpec},
+		{name: "systemd refuses the memory limit", change: func(*runner.Spec) {}, failing: "set-property"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSystemd(t)
+			if tt.failing != "" {
+				f.fail[tt.failing] = errors.New("Access denied")
+			}
+			spec := newTemplateSpec(t, 4)
+			tt.change(&spec)
+			_, err := f.runner().Start(context.Background(), spec)
+			if err == nil || (tt.wantErr != nil && !errors.Is(err, tt.wantErr)) {
+				t.Errorf("Start = %v, want %v", err, tt.wantErr)
+			}
+			if got := f.callsOf("start"); len(got) != 0 {
+				t.Errorf("systemctl start was called: %q", got)
+			}
+		})
+	}
+}
+
+func TestRunnerStartHonoursContext(t *testing.T) {
+	f := newFakeSystemd(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := f.runner().Start(ctx, newTemplateSpec(t, 4)); !errors.Is(err, context.Canceled) {
+		t.Errorf("Start with a canceled context = %v", err)
+	}
+}
+
+func TestRunnerTakesBackRunningServers(t *testing.T) {
+	f := newFakeSystemd(t)
+	first, err := f.runner().Start(context.Background(), newTemplateSpec(t, 5))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	firstOut := collect(first)
+	firstOut.waitFor(t, doneLine)
+	if err := first.SendCommand("say before"); err != nil {
+		t.Fatal(err)
+	}
+	firstOut.waitFor(t, "command: say before")
+
+	// cblstk stops: it lets go of the server, which keeps running.
+	if err := first.(runner.Detacher).Detach(); err != nil {
+		t.Fatalf("Detach: %v", err)
+	}
+	firstOut.waitClosed(t)
+	if _, err := waitExit(t, first); !errors.Is(err, runner.ErrDetached) {
+		t.Errorf("Wait after Detach = %v, want ErrDetached", err)
+	}
+	if got := f.callsOf("stop"); len(got) != 0 {
+		t.Errorf("Detach stopped the unit: %q", got)
+	}
+
+	// A new cblstk finds it, history included.
+	adopted, err := f.runner().Running(context.Background())
+	if err != nil {
+		t.Fatalf("Running: %v", err)
+	}
+	if len(adopted) != 1 || adopted[0].ID != 5 {
+		t.Fatalf("Running = %+v, want server 5 only", adopted)
+	}
+	inst := adopted[0].Inst
+	out := collect(inst)
+	out.waitFor(t, "command: say before")
+	if !strings.Contains(out.String(), doneLine) {
+		t.Errorf("history %q lacks the Done line", out.String())
+	}
+	if err := inst.SendCommand("say after"); err != nil {
+		t.Fatal(err)
+	}
+	out.waitFor(t, "command: say after")
+	if err := inst.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := waitExit(t, inst); code != 0 || err != nil {
+		t.Errorf("Wait = %d, %v; want 0", code, err)
+	}
+}
+
+func TestRunnerRunningSkipsUnitsNotRunning(t *testing.T) {
+	f := newFakeSystemd(t)
+	f.units["cblstk-server@6.service"] = &fakeUnit{active: "failed", done: make(chan struct{})}
+	f.units["cblstk-server@7.service"] = &fakeUnit{active: "inactive", done: make(chan struct{})}
+	adopted, err := f.runner().Running(context.Background())
+	if err != nil || len(adopted) != 0 {
+		t.Errorf("Running = %+v, %v; want none (the list also holds cblstk-server@x)", adopted, err)
+	}
+}
+
+func TestRunnerRunningReportsSystemctl(t *testing.T) {
+	f := newFakeSystemd(t)
+	f.fail["list-units"] = errors.New("Failed to connect to bus")
+	if _, err := f.runner().Running(context.Background()); err == nil {
+		t.Error("Running: no error")
+	}
+}
+
+func TestRunnerReconnectsWhenDropped(t *testing.T) {
+	f := newFakeSystemd(t)
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 9))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	out := collect(inst)
+	out.waitFor(t, doneLine)
+
+	// Another connection takes the console; the supervisor drops ours, and
+	// the instance takes it back while the unit runs.
+	other, err := net.Dial("unix", filepath.Join(f.runtime, serversState, "9", SocketName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close() }()
+	waitFor(t, func() bool {
+		return inst.SendCommand("say back") == nil && strings.Contains(out.String(), "command: say back")
+	},
+		"the instance to reconnect and send a command")
+}
+
+func TestWriteSpecReplacesTheFile(t *testing.T) {
+	specs := t.TempDir()
+	first := runner.Spec{ID: 3, Dir: "/t", JavaPath: "java", Jar: "a.jar", MemLimitMB: 512}
+	second := runner.Spec{ID: 3, Dir: "/t", JavaPath: "/usr/bin/java", JavaArgs: []string{"-Xss1M"}, Jar: "b.jar", MemLimitMB: 1024}
+	for _, s := range []runner.Spec{first, second} {
+		if err := WriteSpec(specs, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := ReadSpec(specs, 3); err != nil || !reflect.DeepEqual(got, second) {
+		t.Errorf("ReadSpec = %+v, %v; want %+v", got, err, second)
+	}
+	wantTree(t, specs, map[string]string{specName(3): readTree(t, specs)[specName(3)]})
+	if err := WriteSpec(filepath.Join(specs, "missing"), first); err == nil {
+		t.Error("WriteSpec into a missing directory: no error")
+	}
+}
