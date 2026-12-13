@@ -7,7 +7,7 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> Status: early development. M2 is done but not released yet: the panel starts and stops servers
+> Status: early development, at M2 (v0.2.0): the panel starts and stops servers
 > and shows a live console in the browser, with local accounts, two-factor login and per-server
 > roles. It listens on loopback only, unless it runs behind a TLS reverse proxy. Sleeping and
 > waking on join come in M4; see the [roadmap](#roadmap).
@@ -176,7 +176,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 |---|---|---|
 | [M0](docs/plans/M0.md) | Repo, CI building amd64 and arm64, the skeleton | done |
 | [M1](docs/plans/M1.md) | Start and stop a server, live console in the browser | done, released as v0.1.0 and v0.1.1 |
-| [M2](docs/plans/M2.md) | Accounts, two-factor login, sessions, per-server roles, admin pages, running behind a reverse proxy | done, not released yet |
+| [M2](docs/plans/M2.md) | Accounts, two-factor login, sessions, per-server roles, admin pages, running behind a reverse proxy | done, released as v0.2.0 |
 | M3 | The systemd runner (memory limit and a dedicated user per server) and running on a Raspberry Pi | next |
 | M4 | Backups, server stats, servers that sleep when empty and wake on join | planned |
 | M5 | Creating servers in the panel, Modrinth, OIDC login (Forgejo), a Docker image | planned |
