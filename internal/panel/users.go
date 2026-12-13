@@ -178,6 +178,9 @@ func (a *Accounts) CreateUser(ctx context.Context, by Actor, name string, admin 
 // ResetPassword gives user id a new generated password, which it returns,
 // and ends all of the user's sessions. Admins only.
 func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (string, error) {
+	if !by.Admin { // before hashing, which takes 64 MiB and a slot logins share
+		return "", fmt.Errorf("reset password of user %d: %w", id, ErrForbidden)
+	}
 	password, hash, err := a.newPassword(ctx)
 	if err != nil {
 		return "", fmt.Errorf("reset password of user %d: %w", id, err)
