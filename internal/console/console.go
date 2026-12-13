@@ -8,9 +8,13 @@ import (
 	"sync"
 )
 
-// subscriberBuffer is how many chunks a live reader may fall behind before
-// it is dropped.
-const subscriberBuffer = 16
+const (
+	// HistorySize is how much output a server's console keeps for replay.
+	HistorySize = 256 << 10
+	// subscriberBuffer is how many chunks a live reader may fall behind
+	// before it is dropped.
+	subscriberBuffer = 16
+)
 
 // Buffer keeps a server's recent output and fans new output out to live
 // subscribers. A subscriber that falls behind is dropped: its channel is

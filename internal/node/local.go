@@ -14,9 +14,6 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 )
 
-// historySize is how much console output a server keeps for replay.
-const historySize = 256 << 10
-
 // ErrClosed means the node has shut down and starts nothing.
 var ErrClosed = errors.New("node is shut down")
 
@@ -70,7 +67,7 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 	}
 	srv := n.servers[s.ID]
 	if srv == nil {
-		srv = &server{id: s.ID, state: nodeapi.StateStopped, console: console.NewBuffer(historySize)}
+		srv = &server{id: s.ID, state: nodeapi.StateStopped, console: console.NewBuffer(console.HistorySize)}
 	}
 	if _, err := nodeapi.Transition(srv.state, nodeapi.EventStart); err != nil {
 		return fmt.Errorf("start server %d: %w", s.ID, err)

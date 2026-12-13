@@ -69,6 +69,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runServer(ctx, args[1:], stdout, stderr)
 	case "user":
 		return runUser(ctx, args[1:], stdout, stderr)
+	case "run-server": // run by a server's systemd unit, so not in the usage text
+		return runRunServer(ctx, args[1:], stderr)
 	case "panel", "node":
 		fmt.Fprintf(stderr, "cblstk %s: not implemented yet (M1)\n", cmd)
 		return exitUsage

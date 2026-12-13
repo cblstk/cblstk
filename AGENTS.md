@@ -30,7 +30,8 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 	MemoryMax and a dedicated user per server). Future: sandboxed/container runner
 
 ### Layout
-- cmd/cblstk: entrypoint and subcommands (`all`, `server`, `user`, `version`)
+- cmd/cblstk: entrypoint and subcommands (`all`, `server`, `user`, `version`, and
+	`run-server`, which only a server's systemd unit runs)
 - internal/auth: passwords, TOTP, session tokens, the login limiter (pure functions)
 - internal/db: SQLite and its migrations
 - internal/panel: the control plane; the only place permissions are decided
