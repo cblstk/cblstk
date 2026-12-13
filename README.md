@@ -7,10 +7,12 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> Status: early development, at M2 (v0.2.0): the panel starts and stops servers
+> Status: early development, at M3 (v0.3.0): the panel starts and stops servers
 > and shows a live console in the browser, with local accounts, two-factor login and per-server
-> roles. It listens on loopback only, unless it runs behind a TLS reverse proxy. Sleeping and
-> waking on join come in M4; see the [roadmap](#roadmap).
+> roles. On a systemd machine, such as a Raspberry Pi, each server runs as its own unit with a
+> memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
+> on loopback or on a Unix socket, behind a TLS reverse proxy. Sleeping and waking on join come
+> in M4; see the [roadmap](#roadmap).
 
 ## Targets
 
@@ -56,6 +58,18 @@ before it exits.
 Useful fakemc switches, set in the environment of `cblstk all`:
 `FAKEMC_CRASH_AFTER=5s` exits with code 3 (the server shows as crashed), `FAKEMC_IGNORE_STOP=1` ignores
 `stop` so Stop escalates to SIGTERM after the stop timeout.
+
+To try the systemd runner, run the servers as units of your own user manager
+(`systemctl --user`) instead of as children of cblstk:
+
+```sh
+make dev-demo dev-systemd     # dev-systemd installs the server unit in $XDG_RUNTIME_DIR, cleared at logout
+go run ./cmd/cblstk all -runner systemd-user
+```
+
+Start demo, then stop cblstk with Ctrl-C: demo keeps running (`systemctl --user status
+cblstk-server@1`). Run cblstk again and the console shows demo's history, still running. Stop
+it from the panel, or with `systemctl --user stop 'cblstk-server@*'`.
 
 ## Add a real server
 
@@ -115,7 +129,17 @@ cblstk all -addr 127.0.0.1:8080 -public-url https://panel.example
 With `-public-url`, the panel accepts the public host in `Host`, marks the session cookie
 Secure, and counts login attempts against the client address the proxy adds as the last
 `X-Forwarded-For` entry (only for requests from loopback, where the proxy is). `-addr` may then
-be any address, but keep it on loopback so that the proxy is the only way in.
+be any address, but keep it on loopback so that the proxy is the only way in. On loopback, though,
+any local process can reach the panel and set `X-Forwarded-For` as the proxy would. A Unix
+socket that only the proxy can open closes that gap, and is what the installed service uses
+(see [Run it as a service](#run-it-as-a-service-raspberry-pi-or-any-systemd-machine)):
+
+```sh
+cblstk all -addr unix:/run/cblstk/panel.sock -socket-group caddy -public-url https://panel.example
+```
+
+On the socket only the public host is accepted in `Host`, and every request's last
+`X-Forwarded-For` entry is the client.
 
 The proxy must pass `Host` on unchanged, set `X-Forwarded-For`, and forward WebSocket upgrades
 (the console). [Caddy](https://caddyserver.com/) does all three by default and gets the
@@ -158,6 +182,80 @@ from a browser that does not send Fetch Metadata. Without the `X-Forwarded-For` 
 passes on whatever the client sent there, so a client could choose the address its login attempts
 count against.
 
+## Run it as a service (Raspberry Pi, or any systemd machine)
+
+`deploy/install.sh` installs cblstk as `cblstk.service`, running as its own `cblstk` user, with
+the systemd runner: each server runs as `cblstk-server@<id>.service`, as a user systemd makes for
+it (`cblstk-s<id>`), with a memory limit, no swap, and no access to the other servers' files or
+the panel's database. A polkit rule lets the `cblstk` user start, stop and limit those units and
+no others. The panel listens on a Unix socket, `/run/cblstk/panel.sock`, that only the reverse
+proxy's group can open, so no other local process can reach it or choose the address its login
+attempts count against.
+
+It needs systemd, polkit 0.106 or later (Raspberry Pi OS and Debian 12 have it) and a TLS
+reverse proxy on the same machine. Servers need Java 21:
+
+```sh
+sudo apt install openjdk-21-jre-headless
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.0/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.0/deploy/update.sh
+sudo sh install.sh --public-url https://panel.example --proxy-group caddy
+sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
+```
+
+install.sh downloads the latest release for this machine (or `--version vX.Y.Z`), checks it
+against the release's `SHA256SUMS`, and installs `/usr/local/bin/cblstk`, the units, the polkit
+rule, the `cblstk` user and `/etc/cblstk/cblstk.env`, then starts `cblstk.service`. It writes
+only paths named `cblstk` and never replaces a file it did not write. `--proxy-group` is the
+group the proxy runs as (`caddy` for Caddy, `www-data` for nginx on Debian); cblstk joins it to
+give the socket to it. Run install.sh again to change the URL or the group.
+
+Point the proxy at the socket. Caddy:
+
+```caddyfile
+panel.example {
+	reverse_proxy unix//run/cblstk/panel.sock
+}
+```
+
+nginx, as in [Behind a reverse proxy](#behind-a-reverse-proxy), with the socket:
+
+```nginx
+		proxy_pass http://unix:/run/cblstk/panel.sock;
+```
+
+### Servers under systemd
+
+A server's directory under `/var/lib/cblstk/servers` is its template: the jar and the files it
+starts with (`eula.txt`, `server.properties`, `mods/`). The first start copies it into the
+server's own world directory, `/var/lib/private/cblstk-servers/<id>`; later starts copy only a
+changed jar, so the world, and any edit made to it, belong to the server. Each server needs a
+port of its own in `server.properties`. The template must be readable by everyone, since the
+server's user reads it:
+
+```sh
+sudo mkdir -p /var/lib/cblstk/servers/survival
+sudo cp server.jar eula.txt server.properties /var/lib/cblstk/servers/survival/
+sudo chmod -R a+rX /var/lib/cblstk/servers/survival
+sudo -u cblstk cblstk server add -data /var/lib/cblstk -name survival -jar server.jar -mem 4096
+```
+
+`-mem` is the Java heap; the unit's memory limit is the heap plus a quarter of it, at least
+512 MB, for the JVM's own memory. A server that goes over it is killed and shows as crashed.
+To change a running server's settings, edit them in its world directory as root, then restart
+it from the panel. Logs are in the journal: `journalctl -u cblstk` and `journalctl -u
+cblstk-server@<id>`.
+
+### Updating
+
+```sh
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.3.1
+```
+
+update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary and
+restarts `cblstk.service`. Servers keep running and players stay connected; cblstk takes them
+back, console history included, when it starts.
+
 ## Releases
 
 Pushing a `v*` tag builds both binaries in CI and publishes a GitHub Release with them and
@@ -177,8 +275,8 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M0](docs/plans/M0.md) | Repo, CI building amd64 and arm64, the skeleton | done |
 | [M1](docs/plans/M1.md) | Start and stop a server, live console in the browser | done, released as v0.1.0 and v0.1.1 |
 | [M2](docs/plans/M2.md) | Accounts, two-factor login, sessions, per-server roles, admin pages, running behind a reverse proxy | done, released as v0.2.0 |
-| M3 | The systemd runner (memory limit and a dedicated user per server) and running on a Raspberry Pi | next |
-| M4 | Backups, server stats, servers that sleep when empty and wake on join | planned |
+| [M3](docs/plans/M3.md) | The systemd runner (memory limit and a dedicated user per server), servers that outlive cblstk, the panel on a Unix socket, install.sh and update.sh | done, released as v0.3.0 |
+| M4 | Backups, server stats, servers that sleep when empty and wake on join | next |
 | M5 | Creating servers in the panel, Modrinth, OIDC login (Forgejo), a Docker image | planned |
 
 ## Contributing
