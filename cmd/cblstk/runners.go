@@ -15,11 +15,6 @@ import (
 // runnerKind is how cblstk all runs servers: its -runner flag.
 type runnerKind struct {
 	name string
-	// dirMode is the mode of the data directory, servers/ and specs/.
-	// Under the system manager each server runs as its own user, which
-	// must reach its template and its spec by name, without listing them;
-	// otherwise only cblstk's own user needs them.
-	dirMode fs.FileMode
 	// persists means servers are systemd units that outlive cblstk.
 	persists bool
 }
@@ -27,13 +22,13 @@ type runnerKind struct {
 var (
 	// runProcess runs servers as children of cblstk, as its own user; for
 	// dev and containers.
-	runProcess = runnerKind{name: "process", dirMode: 0o700}
+	runProcess = runnerKind{name: "process"}
 	// runSystemd runs a unit per server under the system manager, each
 	// with its own user.
-	runSystemd = runnerKind{name: "systemd", dirMode: 0o711, persists: true}
+	runSystemd = runnerKind{name: "systemd", persists: true}
 	// runSystemdUser runs a unit per server under the user's manager
 	// (systemctl --user); for dev.
-	runSystemdUser = runnerKind{name: "systemd-user", dirMode: 0o700, persists: true}
+	runSystemdUser = runnerKind{name: "systemd-user", persists: true}
 )
 
 func parseRunnerKind(s string) (runnerKind, error) {
@@ -54,21 +49,19 @@ func (k runnerKind) shutdownMessage() string {
 	return "cblstk: stopping servers"
 }
 
-// specsDir is where the systemd runners write the servers' specs.
-func specsDir(data string) string { return filepath.Join(data, "specs") }
+// dataMode is the mode of the data directory and servers/: only cblstk's
+// own user reads them, whatever runs the servers. A systemd unit gets its
+// spec and template from the node, on provision.sock.
+const dataMode fs.FileMode = 0o700
 
-// prepareData sets the modes of the data directory, absolute, and of the
-// directories in it for kind, making specs/ for the systemd runners.
-func prepareData(data string, kind runnerKind) error {
-	dirs := []string{data, filepath.Join(data, "servers")}
-	if kind.persists {
-		dirs = append(dirs, specsDir(data))
-	}
-	for _, dir := range dirs {
-		if err := os.MkdirAll(dir, kind.dirMode); err != nil {
+// prepareData makes the data directory, absolute, and servers/ in it, and
+// sets their mode.
+func prepareData(data string) error {
+	for _, dir := range []string{data, filepath.Join(data, "servers")} {
+		if err := os.MkdirAll(dir, dataMode); err != nil {
 			return fmt.Errorf("data directory: %w", err)
 		}
-		if err := os.Chmod(dir, kind.dirMode); err != nil {
+		if err := os.Chmod(dir, dataMode); err != nil {
 			return fmt.Errorf("data directory: %w", err)
 		}
 	}
@@ -79,7 +72,7 @@ func prepareData(data string, kind runnerKind) error {
 // A systemd runner first checks that the installed server unit belongs to
 // this data directory.
 func newRunner(ctx context.Context, kind runnerKind, data string, log *slog.Logger) (runner.Runner, error) {
-	r := &systemd.Runner{Mode: systemd.ModeSystem, Specs: specsDir(data), Runtime: "/run", Log: log}
+	r := &systemd.Runner{Mode: systemd.ModeSystem, Runtime: "/run", Log: log}
 	switch kind {
 	case runProcess:
 		return &runner.Process{Root: filepath.Join(data, "servers")}, nil

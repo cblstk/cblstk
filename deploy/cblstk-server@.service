@@ -5,11 +5,13 @@ Documentation=https://git.h0stb3rry.org/cblstk/cblstk
 
 [Service]
 # cblstk run-server supervises java and serves its console to cblstk. It
-# reports ready once java runs, and stops it on SIGTERM: "stop", then
-# SIGTERM, then SIGKILL.
+# gets the spec and the template from cblstk on provision.sock, reports
+# ready once java runs, and stops it on SIGTERM: "stop", then SIGTERM, then
+# SIGKILL. The start has time to copy a large template.
 Type=notify
 NotifyAccess=main
-ExecStart=/usr/local/bin/cblstk run-server -id %i -specs /var/lib/cblstk/specs
+ExecStart=/usr/local/bin/cblstk run-server -id %i
+TimeoutStartSec=5min
 Environment=CBLSTK_NODE_USER=cblstk
 DynamicUser=yes
 User=cblstk-s%i
@@ -49,3 +51,5 @@ AmbientCapabilities=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 # The panel's socket: a server can't log in as if it were the proxy.
 InaccessiblePaths=-/run/cblstk
+# cblstk's own data, private to it already: templates, the database.
+InaccessiblePaths=-/var/lib/cblstk

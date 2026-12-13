@@ -21,29 +21,41 @@ import (
 // dropped, and the server's output never waits for it.
 const writeTimeout = 10 * time.Second
 
-// listenConsole listens on the Unix socket path, replacing a socket left
+// listenSocket listens on the Unix socket path, replacing a socket left
 // by an earlier run but nothing else. Any user may connect; the server
-// checks who did.
-func listenConsole(path string) (*net.UnixListener, error) {
+// checks who did, with checkNode.
+func listenSocket(path string) (*net.UnixListener, error) {
 	if info, err := os.Lstat(path); err == nil {
 		if info.Mode().Type() != fs.ModeSocket {
-			return nil, fmt.Errorf("console socket %s: exists and is not a socket", path)
+			return nil, fmt.Errorf("socket %s: exists and is not a socket", path)
 		}
 		if err := os.Remove(path); err != nil {
-			return nil, fmt.Errorf("console socket: %w", err)
+			return nil, fmt.Errorf("socket: %w", err)
 		}
 	}
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
-		return nil, fmt.Errorf("console socket: %w", err)
+		return nil, fmt.Errorf("socket: %w", err)
 	}
 	// The node runs as another user. Connecting needs write permission on
 	// the socket; the peer check decides who stays.
 	if err := os.Chmod(path, 0o666); err != nil {
 		_ = ln.Close()
-		return nil, fmt.Errorf("console socket: %w", err)
+		return nil, fmt.Errorf("socket: %w", err)
 	}
 	return ln, nil
+}
+
+// checkNode makes sure the node's user is at the other end of conn.
+func checkNode(conn *net.UnixConn, nodeUID int) error {
+	uid, err := peerUID(conn)
+	if err != nil {
+		return err
+	}
+	if uid != nodeUID {
+		return fmt.Errorf("peer uid %d is not the node's", uid)
+	}
+	return nil
 }
 
 // consoleServer serves a server's console to the node, one connection at a
@@ -85,8 +97,8 @@ func (c *consoleServer) accept() {
 			time.Sleep(time.Second)
 			continue
 		}
-		if uid, err := peerUID(conn); err != nil || uid != c.nodeUID {
-			c.log.Warn("console: refused a connection", "uid", uid, "err", err)
+		if err := checkNode(conn, c.nodeUID); err != nil {
+			c.log.Warn("console: refused a connection", "err", err)
 			_ = conn.Close()
 			continue
 		}

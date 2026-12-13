@@ -33,7 +33,7 @@ func TestUnitsWritesTheFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The defaults are where install.sh puts things.
-	if !strings.Contains(string(unit), "\nExecStart=/usr/local/bin/cblstk run-server -id %i -specs /var/lib/cblstk/specs\n") {
+	if !strings.Contains(string(unit), "\nExecStart=/usr/local/bin/cblstk run-server -id %i\n") {
 		t.Errorf("server unit with the defaults:\n%s", unit)
 	}
 }
@@ -48,7 +48,7 @@ func TestUnitsUserMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(unit), "\nExecStart=/home/dev/cblstk run-server -id %i -specs /home/dev/data/specs\n") {
+	if !strings.Contains(string(unit), "\nExecStart=/home/dev/cblstk run-server -id %i\n") {
 		t.Errorf("user server unit:\n%s", unit)
 	}
 }

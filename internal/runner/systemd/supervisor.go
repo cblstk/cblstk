@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -15,15 +16,16 @@ import (
 const SocketName = "console.sock"
 
 // Supervisor runs one Minecraft server inside its systemd unit, as the
-// server's user: cblstk run-server. It copies the template into the world,
-// runs java there with the process runner, keeps the console history and
-// serves the console to the node over a Unix socket.
+// server's user: cblstk run-server. It gets the spec and the template from
+// the node on provision.sock, writes the template into the world, runs java
+// there with the process runner, keeps the console history and serves the
+// console to the node on console.sock.
 type Supervisor struct {
-	Spec    runner.Spec // as the node wrote it: Dir is the server's template
-	World   string      // the server's world directory, its StateDirectory
-	Socket  string      // where the console is served
-	NodeUID int         // the only user the console accepts
-	Notify  string      // systemd's notify socket; empty when systemd did not start it
+	ID      int64
+	World   string // the server's world directory, its StateDirectory
+	Runtime string // its runtime directory, which holds the two sockets
+	NodeUID int    // the only user either socket accepts
+	Notify  string // systemd's notify socket; empty when systemd did not start it
 	Log     *slog.Logger
 
 	// KillGrace overrides the process runner's default, for tests.
@@ -35,14 +37,14 @@ type Supervisor struct {
 // It returns the exit status for the supervisor to exit with: java's own,
 // or 1 when a signal killed it.
 func (s *Supervisor) Run(ctx context.Context) (int, error) {
-	if err := CopyTemplate(s.Spec.Dir, s.World, s.Spec.Jar); err != nil {
-		return 1, err
-	}
-	ln, err := listenConsole(s.Socket)
+	spec, err := s.provision(ctx)
 	if err != nil {
 		return 1, err
 	}
-	spec := s.Spec
+	ln, err := listenSocket(s.consolePath())
+	if err != nil {
+		return 1, err
+	}
 	spec.Dir = s.World
 	proc := &runner.Process{Root: filepath.Dir(s.World), KillGrace: s.KillGrace}
 	inst, err := proc.Start(ctx, spec)
@@ -88,6 +90,20 @@ func (s *Supervisor) wait(ctx context.Context, inst runner.Instance) (int, error
 	}
 	return code, nil
 }
+
+// provision gets the spec and the template from the node and writes the
+// template into the world.
+func (s *Supervisor) provision(ctx context.Context) (runner.Spec, error) {
+	world, err := os.OpenRoot(s.World)
+	if err != nil {
+		return runner.Spec{}, fmt.Errorf("world: %w", err)
+	}
+	defer func() { _ = world.Close() }()
+	return receive(ctx, s.provisionPath(), world, s.ID, s.NodeUID, s.log())
+}
+
+func (s *Supervisor) consolePath() string   { return filepath.Join(s.Runtime, SocketName) }
+func (s *Supervisor) provisionPath() string { return filepath.Join(s.Runtime, ProvisionName) }
 
 func (s *Supervisor) log() *slog.Logger { return orDefault(s.Log) }
 

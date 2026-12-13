@@ -1,8 +1,6 @@
 package systemd
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,54 +8,45 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 )
 
-func writeSpecFile(t *testing.T, dir string, id int, content string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, specName(int64(id))), []byte(content), 0o644); err != nil {
+func TestSpecLine(t *testing.T) {
+	spec := runner.Spec{ID: 7, Dir: "/var/lib/cblstk/servers/smp", JavaPath: "/usr/bin/java",
+		JavaArgs: []string{"-XX:+UseG1GC", "-Dline=a\nb"}, Jar: "server.jar", MemLimitMB: 2048}
+	line, err := encodeSpec(spec)
+	if err != nil {
 		t.Fatal(err)
 	}
-}
+	if strings.Count(string(line), "\n") != 1 || !strings.HasSuffix(string(line), "\n") {
+		t.Errorf("spec line %q: want one line, ending in its newline", line)
+	}
+	if strings.Contains(string(line), spec.Dir) {
+		t.Errorf("spec line %q names the template, which stays the node's", line)
+	}
 
-func TestReadSpec(t *testing.T) {
-	specs := t.TempDir()
-	writeSpecFile(t, specs, 7, `{"template": "/var/lib/cblstk/servers/smp", "java_path": "/usr/bin/java",
-		"java_args": ["-XX:+UseG1GC"], "jar": "server.jar", "mem_limit_mb": 2048}`)
-
-	got, err := ReadSpec(specs, 7)
+	got, err := decodeSpec(string(line), 7)
 	if err != nil {
-		t.Fatalf("ReadSpec: %v", err)
+		t.Fatalf("decodeSpec: %v", err)
 	}
-	want := runner.Spec{ID: 7, Dir: "/var/lib/cblstk/servers/smp", JavaPath: "/usr/bin/java",
-		JavaArgs: []string{"-XX:+UseG1GC"}, Jar: "server.jar", MemLimitMB: 2048}
+	want := spec
+	want.Dir = "" // the supervisor runs the server in its world
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ReadSpec = %+v, want %+v", got, want)
+		t.Errorf("decodeSpec = %+v, want %+v", got, want)
 	}
 }
 
-func TestReadSpecRefusesBadFiles(t *testing.T) {
+func TestDecodeSpecRefuses(t *testing.T) {
 	tests := []struct {
-		name    string
-		content string
-		want    string // in the error
+		name, line, want string
 	}{
-		{name: "not JSON", content: "template=/srv", want: "invalid character"},
-		{name: "unknown field", content: `{"template": "/srv", "user": "root"}`, want: "unknown field"},
-		{name: "trailing data", content: `{"template": "/srv"} {"jar": "x.jar"}`, want: "after the spec"},
-		{name: "too large", content: `{"java_args": ["` + strings.Repeat("a", maxSpecSize) + `"]}`, want: "larger than"},
-		{name: "empty", content: "", want: "EOF"},
+		{name: "not JSON", line: "java\n", want: "invalid"},
+		{name: "an unknown field", line: `{"jar": "server.jar", "template": "/etc"}` + "\n", want: "unknown field"},
+		{name: "two specs", line: `{"jar": "a.jar"}{"jar": "b.jar"}` + "\n", want: "data after"},
+		{name: "a wrong type", line: `{"mem_limit_mb": "1G"}` + "\n", want: "cannot unmarshal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			specs := t.TempDir()
-			writeSpecFile(t, specs, 1, tt.content)
-			if _, err := ReadSpec(specs, 1); err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("ReadSpec = %v, want an error with %q", err, tt.want)
+			if _, err := decodeSpec(tt.line, 1); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("decodeSpec = %v, want an error with %q", err, tt.want)
 			}
 		})
-	}
-}
-
-func TestReadSpecMissing(t *testing.T) {
-	if _, err := ReadSpec(t.TempDir(), 1); err == nil {
-		t.Error("ReadSpec of a missing file: no error")
 	}
 }

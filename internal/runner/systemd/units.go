@@ -94,7 +94,6 @@ func Units(mode Mode, binary, data string) ([]File, error) {
 		Marker:      GeneratedMarker,
 		Binary:      binary,
 		Data:        data,
-		Specs:       data + "/specs",
 		NodeUser:    NodeUser,
 		Servers:     serversState,
 		Panel:       panelRuntime,
@@ -129,7 +128,6 @@ type unitValues struct {
 	Marker      string
 	Binary      string
 	Data        string
-	Specs       string
 	State       string // Data relative to /var/lib, for StateDirectory=
 	NodeUser    string
 	Servers     string
@@ -166,11 +164,13 @@ Documentation=https://git.h0stb3rry.org/cblstk/cblstk
 
 [Service]
 # cblstk run-server supervises java and serves its console to cblstk. It
-# reports ready once java runs, and stops it on SIGTERM: "stop", then
-# SIGTERM, then SIGKILL.
+# gets the spec and the template from cblstk on provision.sock, reports
+# ready once java runs, and stops it on SIGTERM: "stop", then SIGTERM, then
+# SIGKILL. The start has time to copy a large template.
 Type=notify
 NotifyAccess=main
-ExecStart={{.Binary}} run-server -id %i -specs {{.Specs}}
+ExecStart={{.Binary}} run-server -id %i
+TimeoutStartSec=5min
 {{- if .System}}
 Environment=CBLSTK_NODE_USER={{.NodeUser}}
 DynamicUser=yes
@@ -213,6 +213,8 @@ AmbientCapabilities=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 # The panel's socket: a server can't log in as if it were the proxy.
 InaccessiblePaths=-{{.Panel}}
+# cblstk's own data, private to it already: templates, the database.
+InaccessiblePaths=-{{.Data}}
 {{- end}}
 `)
 
@@ -233,7 +235,7 @@ Group={{.NodeUser}}
 EnvironmentFile=/etc/cblstk/cblstk.env
 ExecStart={{.Binary}} all -runner systemd -data {{.Data}} -addr unix:{{.Panel}}/panel.sock -public-url ${CBLSTK_PUBLIC_URL} -socket-group ${CBLSTK_PROXY_GROUP}
 StateDirectory={{.State}}
-StateDirectoryMode=0711
+StateDirectoryMode=0700
 RuntimeDirectory={{.PanelName}}
 RuntimeDirectoryMode=0755
 Restart=on-failure

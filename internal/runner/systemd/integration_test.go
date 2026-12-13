@@ -38,10 +38,6 @@ func TestSystemdUserManager(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", binary, "../../../cmd/cblstk").CombinedOutput(); err != nil {
 		t.Fatalf("build cblstk: %v\n%s", err, out)
 	}
-	specs := filepath.Join(data, "specs")
-	if err := os.Mkdir(specs, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	files, err := Units(ModeUser, binary, data)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +48,7 @@ func TestSystemdUserManager(t *testing.T) {
 	if err := os.WriteFile(unitPath, []byte(files[0].Content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := &Runner{Mode: ModeUser, Specs: specs, Runtime: runtime, Log: slog.New(slog.DiscardHandler)}
+	r := &Runner{Mode: ModeUser, Runtime: runtime, Log: slog.New(slog.DiscardHandler)}
 	ctx := context.Background()
 	id := int64(900000 + os.Getpid()%100000) // far from any dev server's ID
 	unit := UnitName(id)

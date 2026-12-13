@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +25,6 @@ import (
 // report its state.
 type fakeSystemd struct {
 	t       *testing.T
-	specs   string
 	runtime string
 
 	mu    sync.Mutex
@@ -34,10 +32,11 @@ type fakeSystemd struct {
 	units map[string]*fakeUnit
 	fail  map[string]error // a verb that fails, with its error
 	mem   string           // MemoryCurrent for active units
-	pid   int              // MainPID of active units; 0 means this process, where the supervisors run
+	pid   int              // MainPID of units that run; 0 means this process, where the supervisors run
 }
 
 type fakeUnit struct {
+	world  string // its StateDirectory
 	active string // ActiveState
 	code   string // ExecMainCode
 	status int    // ExecMainStatus
@@ -49,7 +48,6 @@ func newFakeSystemd(t *testing.T) *fakeSystemd {
 	t.Helper()
 	return &fakeSystemd{
 		t:       t,
-		specs:   t.TempDir(),
 		runtime: socketDir(t),
 		units:   map[string]*fakeUnit{},
 		fail:    map[string]error{},
@@ -61,7 +59,6 @@ func newFakeSystemd(t *testing.T) *fakeSystemd {
 func (f *fakeSystemd) runner() *Runner {
 	return &Runner{
 		Mode:         ModeSystem,
-		Specs:        f.specs,
 		Runtime:      f.runtime,
 		Log:          slog.New(slog.DiscardHandler),
 		Systemctl:    f.run,
@@ -94,15 +91,12 @@ func (f *fakeSystemd) run(ctx context.Context, args ...string) (string, error) {
 }
 
 // start runs the unit's supervisor and returns once it reported READY=1, as
-// systemctl start does for a Type=notify unit.
+// systemctl start does for a Type=notify unit. The supervisor waits on
+// provision.sock for the instance to hand it the spec and the template.
 func (f *fakeSystemd) start(ctx context.Context, unit string) error {
 	id, ok := unitID(unit)
 	if !ok {
 		return fmt.Errorf("fake systemctl: not a server unit: %s", unit)
-	}
-	spec, err := ReadSpec(f.specs, id)
-	if err != nil {
-		return err
 	}
 	sockDir := filepath.Join(f.runtime, serversState, strconv.FormatInt(id, 10))
 	if err := os.MkdirAll(sockDir, 0o755); err != nil {
@@ -117,12 +111,12 @@ func (f *fakeSystemd) start(ctx context.Context, unit string) error {
 	defer func() { _ = notifySock.Close() }()
 
 	runCtx, cancel := context.WithCancel(context.Background())
-	u := &fakeUnit{active: "activating", cancel: cancel, done: make(chan struct{})}
+	u := &fakeUnit{world: f.t.TempDir(), active: "activating", cancel: cancel, done: make(chan struct{})}
 	f.mu.Lock()
 	f.units[unit] = u
 	f.mu.Unlock()
 	sup := &Supervisor{
-		Spec: spec, World: f.t.TempDir(), Socket: filepath.Join(sockDir, SocketName),
+		ID: id, World: u.world, Runtime: sockDir,
 		NodeUID: os.Getuid(), Notify: notifyAddr, Log: slog.New(slog.DiscardHandler),
 		KillGrace: 200 * time.Millisecond,
 	}
@@ -184,8 +178,11 @@ func (f *fakeSystemd) show(unit string) string {
 		return "ActiveState=inactive\nExecMainCode=0\nExecMainStatus=0\nMemoryCurrent=[not set]\n"
 	}
 	mem, pid := "[not set]", 0
-	if u.active == "active" {
+	switch u.active {
+	case "active":
 		mem, pid = f.mem, cmp.Or(f.pid, os.Getpid())
+	case "activating":
+		pid = cmp.Or(f.pid, os.Getpid())
 	}
 	return fmt.Sprintf("ActiveState=%s\nExecMainCode=%s\nExecMainStatus=%d\nMemoryCurrent=%s\nMainPID=%d\n", u.active, orZero(u.code), u.status, mem, pid)
 }
@@ -212,6 +209,12 @@ func (f *fakeSystemd) list() string {
 	}
 	data, _ := json.Marshal(list)
 	return string(data)
+}
+
+func (f *fakeSystemd) unit(name string) *fakeUnit {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.units[name]
 }
 
 // callsOf returns the calls with verb, in order.
@@ -308,14 +311,8 @@ func TestRunnerLifecycle(t *testing.T) {
 	out := collect(inst)
 	out.waitFor(t, doneLine)
 
-	// The spec the unit read, and what systemctl was asked.
-	if got, err := ReadSpec(f.specs, 1); err != nil || !reflect.DeepEqual(got, spec) {
-		t.Errorf("spec file = %+v, %v; want %+v", got, err, spec)
-	}
-	info, err := os.Stat(filepath.Join(f.specs, specName(1)))
-	if err != nil || info.Mode().Perm() != 0o644 {
-		t.Errorf("spec file mode: %v, %v; want 0644, readable by the server's user", info, err)
-	}
+	// The template the unit got, and what systemctl was asked.
+	wantTree(t, f.unit("cblstk-server@1.service").world, map[string]string{jar: "", templateMarker: ""})
 	wantCalls := [][]string{
 		{"set-property", "--runtime", "cblstk-server@1.service", "MemoryMax=1024M", "MemorySwapMax=0"},
 		{"reset-failed", "cblstk-server@1.service"},
@@ -537,22 +534,21 @@ func TestRunnerReconnectsWhenDropped(t *testing.T) {
 		"the instance to reconnect and send a command")
 }
 
-func TestWriteSpecReplacesTheFile(t *testing.T) {
-	specs := t.TempDir()
-	first := runner.Spec{ID: 3, Dir: "/t", JavaPath: "java", Jar: "a.jar", MemLimitMB: 512}
-	second := runner.Spec{ID: 3, Dir: "/t", JavaPath: "/usr/bin/java", JavaArgs: []string{"-Xss1M"}, Jar: "b.jar", MemLimitMB: 1024}
-	for _, s := range []runner.Spec{first, second} {
-		if err := WriteSpec(specs, s); err != nil {
-			t.Fatal(err)
-		}
+func TestRunnerRefusesAProvisionSocketNotFromTheUnit(t *testing.T) {
+	// The socket's directory belongs to the server's user. Only the unit's
+	// main process, the supervisor, may get the template.
+	f := newFakeSystemd(t)
+	f.pid = 1
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 11))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
 	}
-	if got, err := ReadSpec(specs, 3); err != nil || !reflect.DeepEqual(got, second) {
-		t.Errorf("ReadSpec = %+v, %v; want %+v", got, err, second)
+	out := collect(inst)
+	out.waitClosed(t)
+	if _, err := waitExit(t, inst); err == nil || !strings.Contains(err.Error(), "not the unit's main process") {
+		t.Errorf("Wait = %v, want the refusal", err)
 	}
-	wantTree(t, specs, map[string]string{specName(3): readTree(t, specs)[specName(3)]})
-	if err := WriteSpec(filepath.Join(specs, "missing"), first); err == nil {
-		t.Error("WriteSpec into a missing directory: no error")
-	}
+	wantTree(t, f.unit("cblstk-server@11.service").world, map[string]string{})
 }
 
 func TestRunnerRefusesAConsoleNotFromTheUnit(t *testing.T) {
@@ -560,11 +556,22 @@ func TestRunnerRefusesAConsoleNotFromTheUnit(t *testing.T) {
 	// anything there, such as a link to another server's console. Only the
 	// unit's main process, the supervisor, may answer.
 	f := newFakeSystemd(t)
-	f.pid = 1
-	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 10))
+	first, err := f.runner().Start(context.Background(), newTemplateSpec(t, 10))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	collect(first).waitFor(t, doneLine)
+	if err := first.(runner.Detacher).Detach(); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.pid = 1
+	f.mu.Unlock()
+	adopted, err := f.runner().Running(context.Background())
+	if err != nil || len(adopted) != 1 {
+		t.Fatalf("Running = %+v, %v; want server 10", adopted, err)
+	}
+	inst := adopted[0].Inst
 	out := collect(inst)
 	out.waitClosed(t)
 	if got := out.String(); got != "" {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -11,11 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner/systemd"
 )
 
 func TestRunServerErrors(t *testing.T) {
-	specs := t.TempDir()
 	t.Setenv("STATE_DIRECTORY", "")
 	tests := []struct {
 		name       string
@@ -23,12 +22,12 @@ func TestRunServerErrors(t *testing.T) {
 		wantCode   int
 		wantStderr string
 	}{
-		{name: "no id", args: []string{"-specs", specs}, wantCode: exitUsage, wantStderr: "-id must be"},
-		{name: "id 0", args: []string{"-id", "0", "-specs", specs}, wantCode: exitUsage, wantStderr: "-id must be"},
-		{name: "negative id", args: []string{"-id", "-3", "-specs", specs}, wantCode: exitUsage, wantStderr: "-id must be"},
-		{name: "no specs", args: []string{"-id", "1"}, wantCode: exitUsage, wantStderr: "-specs must be"},
-		{name: "relative specs", args: []string{"-id", "1", "-specs", "specs"}, wantCode: exitUsage, wantStderr: "-specs must be"},
-		{name: "outside its unit", args: []string{"-id", "1", "-specs", specs}, wantCode: exitError, wantStderr: "STATE_DIRECTORY"},
+		{name: "no id", args: nil, wantCode: exitUsage, wantStderr: "-id must be"},
+		{name: "id 0", args: []string{"-id", "0"}, wantCode: exitUsage, wantStderr: "-id must be"},
+		{name: "negative id", args: []string{"-id", "-3"}, wantCode: exitUsage, wantStderr: "-id must be"},
+		// A unit from before provision.sock.
+		{name: "specs", args: []string{"-id", "1", "-specs", "/var/lib/cblstk/specs"}, wantCode: exitUsage, wantStderr: "-specs"},
+		{name: "outside its unit", args: []string{"-id", "1"}, wantCode: exitError, wantStderr: "STATE_DIRECTORY"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -45,14 +44,11 @@ func TestRunServerRunsUntilCanceled(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", fakemc, "../../internal/runner/testdata/fakemc").CombinedOutput(); err != nil {
 		t.Fatalf("build fakemc: %v\n%s", err, out)
 	}
-	template, specs, world := t.TempDir(), t.TempDir(), t.TempDir()
+	template, world := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(template, "server.jar"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	spec := fmt.Sprintf(`{"template": %q, "java_path": %q, "jar": "server.jar", "mem_limit_mb": 512}`, template, fakemc)
-	if err := os.WriteFile(filepath.Join(specs, "4.json"), []byte(spec), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	spec := runner.Spec{ID: 4, Dir: template, JavaPath: fakemc, Jar: "server.jar", MemLimitMB: 512}
 	runtime, err := os.MkdirTemp("", "cblstk-run-") // short: a socket path has at most 108 bytes
 	if err != nil {
 		t.Fatal(err)
@@ -68,9 +64,15 @@ func TestRunServerRunsUntilCanceled(t *testing.T) {
 	codes := make(chan int, 1)
 	var stderr strings.Builder
 	go func() {
-		codes <- run(ctx, []string{"run-server", "-id", "4", "-specs", specs}, &strings.Builder{}, &stderr)
+		codes <- run(ctx, []string{"run-server", "-id", "4"}, &strings.Builder{}, &stderr)
 	}()
 
+	// As the node does: the spec and the template first, then the console.
+	prov := dialWhenReady(t, filepath.Join(runtime, systemd.ProvisionName))
+	if err := systemd.Provision(prov, spec); err != nil {
+		t.Fatalf("Provision: %v; stderr %q", err, stderr.String())
+	}
+	_ = prov.Close()
 	conn := dialWhenReady(t, filepath.Join(runtime, systemd.SocketName))
 	defer conn.Close()
 	readConsoleUntil(t, conn, "Done (")

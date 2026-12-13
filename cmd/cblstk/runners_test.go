@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,48 +30,31 @@ func TestParseRunnerKind(t *testing.T) {
 }
 
 func TestPrepareData(t *testing.T) {
-	tests := []struct {
-		kind      runnerKind
-		wantMode  fs.FileMode
-		wantSpecs bool
-	}{
-		// Under the system manager every server has its own user, which
-		// must reach its template and its spec, by name only.
-		{kind: runSystemd, wantMode: 0o711, wantSpecs: true},
-		// The other runners run servers as cblstk's own user.
-		{kind: runSystemdUser, wantMode: 0o700, wantSpecs: true},
-		{kind: runProcess, wantMode: 0o700},
+	// Only cblstk's own user reads the data directory, whatever runs the
+	// servers: a systemd unit gets its template from the node.
+	data := t.TempDir()
+	servers := filepath.Join(data, "servers")
+	if err := os.Mkdir(servers, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		data := t.TempDir()
-		servers := filepath.Join(data, "servers")
-		if err := os.Mkdir(servers, 0o755); err != nil {
-			t.Fatal(err)
+	if err := os.Chmod(data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // running it again changes nothing
+		if err := prepareData(data); err != nil {
+			t.Fatalf("prepareData: %v", err)
 		}
-		if err := os.Chmod(data, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := prepareData(data, tt.kind); err != nil {
-			t.Fatalf("prepareData(%v): %v", tt.kind, err)
-		}
-		dirs := []string{data, servers}
-		if tt.wantSpecs {
-			dirs = append(dirs, filepath.Join(data, "specs"))
-		}
-		for _, dir := range dirs {
+		for _, dir := range []string{data, servers} {
 			info, err := os.Stat(dir)
 			if err != nil {
-				t.Errorf("runner %v: %v", tt.kind, err)
-			} else if info.Mode().Perm() != tt.wantMode {
-				t.Errorf("runner %v: %s is %v, want %v", tt.kind, dir, info.Mode().Perm(), tt.wantMode)
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != 0o700 {
+				t.Errorf("%s is %v, want 0700", dir, info.Mode().Perm())
 			}
 		}
-		if _, err := os.Stat(filepath.Join(data, "specs")); !tt.wantSpecs && err == nil {
-			t.Errorf("runner %v made a specs directory", tt.kind)
-		}
-		// Running it again changes nothing.
-		if err := prepareData(data, tt.kind); err != nil {
-			t.Errorf("prepareData again: %v", err)
+		if _, err := os.Stat(filepath.Join(data, "specs")); err == nil {
+			t.Error("prepareData made a specs directory")
 		}
 	}
 }
@@ -88,9 +70,9 @@ func TestRunAllRunner(t *testing.T) {
 		{name: "an unknown runner", runner: "docker", runtimeDir: os.Getenv("XDG_RUNTIME_DIR"), wantCode: exitUsage, wantStderr: `unknown runner "docker"`},
 		{name: "no user manager", runner: "systemd-user", runtimeDir: "", wantCode: exitError, wantStderr: "XDG_RUNTIME_DIR"},
 		{name: "a relative runtime directory", runner: "systemd-user", runtimeDir: "run/user", wantCode: exitError, wantStderr: "XDG_RUNTIME_DIR"},
-		// systemctl cat only reads; whatever the machine has, a unit that
-		// reads this temporary directory's specs is not installed.
-		{name: "no unit for this data directory", runner: "systemd-user", runtimeDir: t.TempDir(), wantCode: exitError, wantStderr: "cblstk-server@.service"},
+		// systemctl cat only reads; a temporary runtime directory has no
+		// user manager, so no unit.
+		{name: "no user manager in the runtime directory", runner: "systemd-user", runtimeDir: t.TempDir(), wantCode: exitError, wantStderr: "cblstk-server@.service"},
 		{name: "the system manager's unit", runner: "systemd", runtimeDir: "", wantCode: exitError, wantStderr: "cblstk-server@.service"},
 	}
 	for _, tt := range tests {

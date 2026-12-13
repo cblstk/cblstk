@@ -2,12 +2,10 @@ package systemd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
-	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -30,7 +28,6 @@ const (
 // again.
 type Runner struct {
 	Mode    Mode
-	Specs   string // where the units read their specs: <data>/specs
 	Runtime string // the manager's runtime directory: /run, or $XDG_RUNTIME_DIR for ModeUser
 	Log     *slog.Logger
 
@@ -43,19 +40,16 @@ type Runner struct {
 
 var _ runner.Persistent = (*Runner)(nil)
 
-// Start writes the spec, sets the unit's memory limit and returns. The
-// instance then starts the unit and connects to its console in the
-// background, so a slow start never holds up the node: a start systemd
-// refuses shows as an exit, with its cause in Wait's error.
+// Start sets the unit's memory limit and returns. The instance then starts
+// the unit, hands its supervisor the spec and the template, and connects to
+// its console in the background, so a slow start never holds up the node: a
+// start that fails shows as an exit, with its cause in Wait's error.
 func (r *Runner) Start(ctx context.Context, s runner.Spec) (runner.Instance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if err := checkSpec(s); err != nil {
 		return nil, err
-	}
-	if err := WriteSpec(r.Specs, s); err != nil {
-		return nil, fmt.Errorf("start server %d: %w", s.ID, err)
 	}
 	unit := UnitName(s.ID)
 	limit := fmt.Sprintf("MemoryMax=%dM", runner.CgroupLimitMB(s.MemLimitMB))
@@ -67,7 +61,7 @@ func (r *Runner) Start(ctx context.Context, s runner.Spec) (runner.Instance, err
 	if _, err := r.systemctl(ctx, "reset-failed", unit); err != nil {
 		r.log().Debug("reset-failed", "unit", unit, "err", err)
 	}
-	return r.newInstance(s.ID, true), nil
+	return r.newInstance(s.ID, &s), nil
 }
 
 // Running returns an instance for every server unit that is running.
@@ -86,7 +80,7 @@ func (r *Runner) Running(ctx context.Context) ([]runner.Adopted, error) {
 		if !ok || u.Active != "active" {
 			continue
 		}
-		adopted = append(adopted, runner.Adopted{ID: id, Inst: r.newInstance(id, false)})
+		adopted = append(adopted, runner.Adopted{ID: id, Inst: r.newInstance(id, nil)})
 	}
 	return adopted, nil
 }
@@ -101,36 +95,6 @@ func checkSpec(s runner.Spec) error {
 		return fmt.Errorf("%w: no java path", runner.ErrInvalidSpec)
 	}
 	return runner.CheckJar(s.Dir, s.Jar)
-}
-
-// WriteSpec writes s for its unit to read, readable by every user, since
-// the server's user is not the node's. It replaces the file whole, so the
-// unit never reads half of one.
-func WriteSpec(specs string, s runner.Spec) error {
-	data, err := json.Marshal(specFile{Template: s.Dir, JavaPath: s.JavaPath, JavaArgs: s.JavaArgs, Jar: s.Jar, MemLimitMB: s.MemLimitMB})
-	if err != nil {
-		return fmt.Errorf("spec: %w", err)
-	}
-	tmp, err := os.CreateTemp(specs, ".spec-*")
-	if err != nil {
-		return fmt.Errorf("spec: %w", err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // fails once renamed
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("spec: %w", err)
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("spec: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("spec: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(specs, specName(s.ID))); err != nil {
-		return fmt.Errorf("spec: %w", err)
-	}
-	return nil
 }
 
 func (r *Runner) log() *slog.Logger { return orDefault(r.Log) }
@@ -153,10 +117,11 @@ func (r *Runner) poll() time.Duration {
 // instance is one server's unit, seen from the node through its console
 // socket.
 type instance struct {
-	r      *Runner
-	id     int64
-	unit   string
-	socket string
+	r         *Runner
+	id        int64
+	unit      string
+	socket    string // console.sock
+	provision string // provision.sock
 
 	out         chan []byte
 	runner.Exit // once the unit has ended, or the instance detached
@@ -171,28 +136,30 @@ type instance struct {
 
 var _ runner.Detacher = (*instance)(nil)
 
-func (r *Runner) newInstance(id int64, start bool) *instance {
+// newInstance returns server id's instance, and starts its unit with spec,
+// unless spec is nil: a unit that already runs.
+func (r *Runner) newInstance(id int64, spec *runner.Spec) *instance {
+	dir := filepath.Join(r.Runtime, serversState, strconv.FormatInt(id, 10))
 	i := &instance{
-		r:      r,
-		id:     id,
-		unit:   UnitName(id),
-		socket: filepath.Join(r.Runtime, serversState, strconv.FormatInt(id, 10), SocketName),
-		out:    make(chan []byte),
-		Exit:   runner.NewExit(),
-		detach: make(chan struct{}),
+		r:         r,
+		id:        id,
+		unit:      UnitName(id),
+		socket:    filepath.Join(dir, SocketName),
+		provision: filepath.Join(dir, ProvisionName),
+		out:       make(chan []byte),
+		Exit:      runner.NewExit(),
+		detach:    make(chan struct{}),
 	}
-	go i.run(start)
+	go i.run(spec)
 	return i
 }
 
-// run starts the unit if asked, streams its console until it ends, and
-// records how it ended.
-func (i *instance) run(start bool) {
+// run starts the unit with spec, unless it is nil, streams its console
+// until it ends, and records how it ended.
+func (i *instance) run(spec *runner.Spec) {
 	var startErr error
-	if start {
-		// systemctl start returns once the supervisor reports ready, or
-		// the start failed. A Stop meanwhile cancels the start job.
-		_, startErr = i.r.systemctl(context.Background(), "start", i.unit)
+	if spec != nil {
+		startErr = i.start(*spec)
 	}
 	for startErr == nil && i.stream() {
 	}
@@ -205,6 +172,43 @@ func (i *instance) run(start bool) {
 	default:
 		i.End(i.waitForEnd())
 	}
+}
+
+// start starts the unit and, while systemctl start waits for it to be
+// ready, hands its supervisor the spec and the template. systemctl start
+// returns once the supervisor reports ready, or the start failed; a Stop
+// meanwhile cancels the start job.
+func (i *instance) start(s runner.Spec) error {
+	started := make(chan struct{})
+	var startErr error
+	go func() {
+		defer close(started)
+		_, startErr = i.r.systemctl(context.Background(), "start", i.unit)
+	}()
+	if err := i.handOver(s, started); err != nil {
+		// The supervisor would wait for the node until TimeoutStartSec.
+		i.stopUnit()
+		<-started
+		return err
+	}
+	<-started
+	return startErr
+}
+
+// handOver dials provision.sock until the supervisor answers or the start
+// has ended, and provisions it if the unit's own supervisor serves it.
+// Ending without a connection is no error: the start's result says why.
+func (i *instance) handOver(s runner.Spec, started <-chan struct{}) error {
+	conn, ok := i.dial(i.provision, func() bool { return !runner.Closed(started) }, started)
+	if !ok {
+		return nil
+	}
+	defer func() { _ = conn.Close() }()
+	if err := i.checkPeer(conn); err != nil {
+		i.r.log().Warn("server unit refused the template", "unit", i.unit, "err", err)
+		return fmt.Errorf("server %d: %w", i.id, err)
+	}
+	return Provision(conn, s)
 }
 
 // stream connects to the console and copies it to Output until the
@@ -235,23 +239,34 @@ func (i *instance) stream() bool {
 // running, or the instance detaches. A console that is not the unit's own
 // is never used.
 func (i *instance) connect() (net.Conn, bool) {
+	conn, ok := i.dial(i.socket, i.active, i.detach)
+	if !ok {
+		return nil, false
+	}
+	if err := i.checkPeer(conn); err != nil {
+		_ = conn.Close()
+		i.r.log().Warn("server console refused", "unit", i.unit, "err", err)
+		return nil, false
+	}
+	i.setConn(conn)
+	return conn, true
+}
+
+// dial dials the socket at path until it answers, keepTrying says to stop,
+// or the instance detaches. It waits a poll interval between tries, or until
+// wake closes.
+func (i *instance) dial(path string, keepTrying func() bool, wake <-chan struct{}) (*net.UnixConn, bool) {
 	for !i.detached() {
-		conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: i.socket, Net: "unix"})
+		conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
 		if err == nil {
-			if err := i.checkPeer(conn); err != nil {
-				_ = conn.Close()
-				i.r.log().Warn("server console refused", "unit", i.unit, "err", err)
-				return nil, false
-			}
-			i.setConn(conn)
 			return conn, true
 		}
-		if !i.active() {
+		if !keepTrying() {
 			return nil, false
 		}
 		select {
 		case <-time.After(i.r.poll()):
-		case <-i.detach:
+		case <-wake:
 		}
 	}
 	return nil, false
@@ -259,7 +274,7 @@ func (i *instance) connect() (net.Conn, bool) {
 
 // checkPeer makes sure the unit's main process, its supervisor, serves
 // conn. The socket's directory belongs to the server's user, who could put
-// a link to another server's console there, or a socket of its own.
+// a link to another server's socket there, or a socket of its own.
 func (i *instance) checkPeer(conn *net.UnixConn) error {
 	cred, err := peerCred(conn)
 	if err != nil {
@@ -351,17 +366,22 @@ func (i *instance) Output() <-chan []byte { return i.out }
 // Stop asks systemd to stop the unit, which has the supervisor stop java,
 // and waits for the end or ctx. Safe to call more than once.
 func (i *instance) Stop(ctx context.Context) error {
-	i.stopOnce.Do(func() {
-		if _, err := i.r.systemctl(context.Background(), "stop", "--no-block", i.unit); err != nil {
-			i.r.log().Warn("stop server unit", "unit", i.unit, "err", err)
-		}
-	})
+	i.stopUnit()
 	select {
 	case <-i.Done():
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// stopUnit asks systemd to stop the unit, once.
+func (i *instance) stopUnit() {
+	i.stopOnce.Do(func() {
+		if _, err := i.r.systemctl(context.Background(), "stop", "--no-block", i.unit); err != nil {
+			i.r.log().Warn("stop server unit", "unit", i.unit, "err", err)
+		}
+	})
 }
 
 // Stats reports the unit's memory use (its cgroup's memory.current).

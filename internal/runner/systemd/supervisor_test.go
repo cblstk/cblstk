@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/console"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 )
 
@@ -56,18 +57,27 @@ func socketDir(t *testing.T) string {
 	return dir
 }
 
-// newSupervisor returns a supervisor for fakemc with a template holding the
-// jar and eula.txt, accepting this test's user on its console.
-func newSupervisor(t *testing.T) *Supervisor {
+// testSup is a supervisor and the spec its node hands it.
+type testSup struct {
+	*Supervisor
+	spec runner.Spec
+}
+
+// newSupervisor returns a supervisor for fakemc accepting this test's user,
+// whose node hands it a template holding the jar and eula.txt.
+func newSupervisor(t *testing.T) *testSup {
 	t.Helper()
 	template := t.TempDir()
 	writeFiles(t, template, map[string]string{jar: "", "eula.txt": "eula=true\n"})
-	return &Supervisor{
-		Spec:    runner.Spec{ID: 1, Dir: template, JavaPath: fakemcPath, Jar: jar, MemLimitMB: 512},
-		World:   t.TempDir(),
-		Socket:  filepath.Join(socketDir(t), SocketName),
-		NodeUID: os.Getuid(),
-		Log:     slog.New(slog.DiscardHandler),
+	return &testSup{
+		Supervisor: &Supervisor{
+			ID:      1,
+			World:   t.TempDir(),
+			Runtime: socketDir(t),
+			NodeUID: os.Getuid(),
+			Log:     slog.New(slog.DiscardHandler),
+		},
+		spec: runner.Spec{ID: 1, Dir: template, JavaPath: fakemcPath, Jar: jar, MemLimitMB: 512},
 	}
 }
 
@@ -109,9 +119,8 @@ func (r *running) stop(t *testing.T) result {
 	return r.wait(t)
 }
 
-// start runs sup until the test ends, and waits until its console accepts
-// connections.
-func start(t *testing.T, sup *Supervisor) *running {
+// launch runs sup until the test ends.
+func launch(t *testing.T, sup *testSup) *running {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{cancel: cancel, results: make(chan result, 1)}
@@ -120,14 +129,51 @@ func start(t *testing.T, sup *Supervisor) *running {
 		r.results <- result{code, err}
 	}()
 	t.Cleanup(func() { r.stop(t) })
-	waitFor(t, func() bool {
-		conn, err := net.Dial("unix", sup.Socket)
-		if err == nil {
-			_ = conn.Close()
-		}
-		return err == nil
-	}, "the console socket")
 	return r
+}
+
+// provisionSup hands sup its spec and template as the node does, once its
+// provision.sock answers.
+func provisionSup(t *testing.T, sup *testSup) error {
+	t.Helper()
+	conn := dialWhenUp(t, sup.provisionPath())
+	defer func() { _ = conn.Close() }()
+	return Provision(conn, sup.spec)
+}
+
+// start runs sup until the test ends, provisions it, and waits until its
+// console accepts connections.
+func start(t *testing.T, sup *testSup) *running {
+	t.Helper()
+	r := launch(t, sup)
+	if err := provisionSup(t, sup); err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	_ = dialWhenUp(t, sup.consolePath()).Close()
+	return r
+}
+
+// waitForSocket waits until the socket file at path exists, without
+// connecting: a connection from the node's user would be taken as the node.
+func waitForSocket(t *testing.T, path string) {
+	t.Helper()
+	waitFor(t, func() bool {
+		info, err := os.Lstat(path)
+		return err == nil && info.Mode().Type() == os.ModeSocket
+	}, path)
+}
+
+// dialWhenUp dials the socket at path once it answers.
+func dialWhenUp(t *testing.T, path string) net.Conn {
+	t.Helper()
+	var conn net.Conn
+	waitFor(t, func() bool {
+		var err error
+		conn, err = net.Dial("unix", path)
+		return err == nil
+	}, path)
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
 }
 
 func waitFor(t *testing.T, cond func() bool, what string) {
@@ -141,9 +187,9 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 	}
 }
 
-func dial(t *testing.T, sup *Supervisor) net.Conn {
+func dial(t *testing.T, sup *testSup) net.Conn {
 	t.Helper()
-	conn, err := net.Dial("unix", sup.Socket)
+	conn, err := net.Dial("unix", sup.consolePath())
 	if err != nil {
 		t.Fatalf("dial console: %v", err)
 	}
@@ -224,12 +270,37 @@ func TestSupervisorReplacesTheConnection(t *testing.T) {
 func TestSupervisorRefusesOtherUsers(t *testing.T) {
 	sup := newSupervisor(t)
 	sup.NodeUID = os.Getuid() + 1
-	start(t, sup)
+	launch(t, sup)
 
-	conn := dial(t, sup)
+	// A peer that is not the node gets nothing, not even the request, and
+	// the supervisor goes on waiting for the node.
+	for range 2 {
+		if got := readToEOF(t, dialWhenUp(t, sup.provisionPath())); got != "" {
+			t.Errorf("a peer with another UID read %q, want nothing", got)
+		}
+	}
+	wantTree(t, sup.World, map[string]string{})
+}
+
+func TestConsoleRefusesOtherUsers(t *testing.T) {
+	path := filepath.Join(socketDir(t), SocketName)
+	ln, err := listenSocket(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := console.NewBuffer(1024)
+	buf.Append([]byte("history\n"))
+	srv := newConsoleServer(ln, buf, nil, os.Getuid()+1, slog.New(slog.DiscardHandler))
+	defer srv.close()
+
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := readToEOF(t, conn); got != "" {
 		t.Errorf("a peer with another UID read %q, want nothing", got)
 	}
+	buf.End()
 }
 
 func TestSupervisorRefusesBadCommands(t *testing.T) {
@@ -279,7 +350,7 @@ func TestSupervisorStopsWhenCanceled(t *testing.T) {
 	if rest := readToEOF(t, conn); !strings.Contains(rest, "Stopping the server") {
 		t.Errorf("last output %q lacks the stop", rest)
 	}
-	if _, err := os.Lstat(sup.Socket); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(sup.consolePath()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("socket still there after Run: %v", err)
 	}
 }
@@ -335,7 +406,7 @@ func TestSupervisorTellsSystemdItIsReady(t *testing.T) {
 
 func TestSupervisorReplacesAStaleSocket(t *testing.T) {
 	sup := newSupervisor(t)
-	stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: sup.Socket, Net: "unix"})
+	stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: sup.consolePath(), Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,30 +420,81 @@ func TestSupervisorReplacesAStaleSocket(t *testing.T) {
 func TestSupervisorRefuses(t *testing.T) {
 	tests := []struct {
 		name  string
-		setup func(t *testing.T, sup *Supervisor)
+		setup func(t *testing.T, sup *testSup)
 	}{
-		{name: "a file where the socket goes", setup: func(t *testing.T, sup *Supervisor) {
-			writeFiles(t, filepath.Dir(sup.Socket), map[string]string{SocketName: "not a socket"})
+		{name: "a file where the console socket goes", setup: func(t *testing.T, sup *testSup) {
+			writeFiles(t, sup.Runtime, map[string]string{SocketName: "not a socket"})
 		}},
-		{name: "a java that does not exist", setup: func(_ *testing.T, sup *Supervisor) {
-			sup.Spec.JavaPath = "/nonexistent/java"
+		{name: "a java that does not exist", setup: func(_ *testing.T, sup *testSup) {
+			sup.spec.JavaPath = "/nonexistent/java"
 		}},
-		{name: "a template without the jar", setup: func(_ *testing.T, sup *Supervisor) {
-			sup.Spec.Jar = "other.jar"
+		{name: "a template without the jar", setup: func(_ *testing.T, sup *testSup) {
+			sup.spec.Jar = "other.jar"
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sup := newSupervisor(t)
 			tt.setup(t, sup)
-			before := readTree(t, filepath.Dir(sup.Socket))
+			before := readTree(t, sup.Runtime)
 
-			code, err := sup.Run(context.Background())
+			r := launch(t, sup)
+			_ = provisionSup(t, sup) // fails, or the start after it does
+			res := r.wait(t)
 
-			if err == nil || code == 0 {
-				t.Errorf("Run = %d, %v; want a failure", code, err)
+			if res.err == nil || res.code == 0 {
+				t.Errorf("Run = %d, %v; want a failure", res.code, res.err)
 			}
-			wantTree(t, filepath.Dir(sup.Socket), before)
+			wantTree(t, sup.Runtime, before)
 		})
 	}
+}
+
+func TestSupervisorWaitsForItsTemplate(t *testing.T) {
+	addr := filepath.Join(socketDir(t), "notify")
+	notify, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: addr, Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = notify.Close() }()
+	sup := newSupervisor(t)
+	sup.Notify = addr
+	launch(t, sup)
+	waitForSocket(t, sup.provisionPath())
+
+	// Before the node hands over the template: not ready, no java, no world.
+	_ = notify.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	buf := make([]byte, 256)
+	if n, err := notify.Read(buf); err == nil {
+		t.Errorf("notify socket got %q before the template", buf[:n])
+	}
+	if _, err := os.Lstat(sup.consolePath()); err == nil {
+		t.Error("console socket before the template")
+	}
+	wantTree(t, sup.World, map[string]string{})
+
+	if err := provisionSup(t, sup); err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	_ = notify.SetReadDeadline(time.Now().Add(waitTimeout))
+	if n, err := notify.Read(buf); err != nil || string(buf[:n]) != "READY=1" {
+		t.Errorf("notify socket got %q, %v; want READY=1", buf[:n], err)
+	}
+	if _, err := os.Lstat(sup.provisionPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("provision socket still there once the server runs: %v", err)
+	}
+}
+
+func TestSupervisorStopsWhileWaitingForItsTemplate(t *testing.T) {
+	sup := newSupervisor(t)
+	r := launch(t, sup)
+	waitForSocket(t, sup.provisionPath())
+
+	res := r.stop(t)
+
+	if !errors.Is(res.err, context.Canceled) || res.code != 1 {
+		t.Errorf("Run = %d, %v; want 1 and the cancel", res.code, res.err)
+	}
+	wantTree(t, sup.Runtime, map[string]string{})
+	wantTree(t, sup.World, map[string]string{})
 }

@@ -19,11 +19,11 @@ const (
 	EnvNotify   = "NOTIFY_SOCKET"
 )
 
-// SupervisorFromEnv builds the supervisor for server id from its spec in the
-// specs directory and from the unit's environment, read with getenv. The
-// console accepts only the user named by CBLSTK_NODE_USER; without it, only
-// the supervisor's own user, which is the node's under systemctl --user.
-func SupervisorFromEnv(id int64, specs string, getenv func(string) string) (*Supervisor, error) {
+// SupervisorFromEnv builds the supervisor for server id from the unit's
+// environment, read with getenv. Its sockets accept only the user named by
+// CBLSTK_NODE_USER; without it, only the supervisor's own user, which is the
+// node's under systemctl --user.
+func SupervisorFromEnv(id int64, getenv func(string) string) (*Supervisor, error) {
 	world, err := dirFromEnv(getenv, envWorld)
 	if err != nil {
 		return nil, err
@@ -36,14 +36,10 @@ func SupervisorFromEnv(id int64, specs string, getenv func(string) string) (*Sup
 	if err != nil {
 		return nil, err
 	}
-	spec, err := ReadSpec(specs, id)
-	if err != nil {
-		return nil, err
-	}
 	return &Supervisor{
-		Spec:    spec,
+		ID:      id,
 		World:   world,
-		Socket:  filepath.Join(runtime, SocketName),
+		Runtime: runtime,
 		NodeUID: uid,
 		Notify:  getenv(EnvNotify),
 	}, nil

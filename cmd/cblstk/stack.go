@@ -65,7 +65,7 @@ func openStack(ctx context.Context, dataDir string, kind runnerKind, log *slog.L
 		return nil, err
 	}
 	data := filepath.Dir(serversDir)
-	if err := prepareData(data, kind); err != nil {
+	if err := prepareData(data); err != nil {
 		_ = database.Close()
 		return nil, err
 	}

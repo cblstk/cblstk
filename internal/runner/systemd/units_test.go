@@ -57,7 +57,8 @@ func TestUnitsSystem(t *testing.T) {
 	wantLines(t, "cblstk-server@.service", files["cblstk-server@.service"], []string{
 		"Type=notify",
 		"NotifyAccess=main",
-		"ExecStart=/usr/local/bin/cblstk run-server -id %i -specs /var/lib/cblstk/specs",
+		"ExecStart=/usr/local/bin/cblstk run-server -id %i",
+		"TimeoutStartSec=5min",
 		"Environment=CBLSTK_NODE_USER=cblstk",
 		"DynamicUser=yes",
 		"User=cblstk-s%i",
@@ -77,6 +78,7 @@ func TestUnitsSystem(t *testing.T) {
 		"PrivateDevices=yes",
 		"CapabilityBoundingSet=",
 		"InaccessiblePaths=-/run/cblstk",
+		"InaccessiblePaths=-/var/lib/cblstk",
 	}, []string{"MemoryDenyWriteExecute=yes", "WantedBy=multi-user.target"})
 
 	wantLines(t, "cblstk.service", files["cblstk.service"], []string{
@@ -85,7 +87,7 @@ func TestUnitsSystem(t *testing.T) {
 		"EnvironmentFile=/etc/cblstk/cblstk.env",
 		"ExecStart=/usr/local/bin/cblstk all -runner systemd -data /var/lib/cblstk -addr unix:/run/cblstk/panel.sock -public-url ${CBLSTK_PUBLIC_URL} -socket-group ${CBLSTK_PROXY_GROUP}",
 		"StateDirectory=cblstk",
-		"StateDirectoryMode=0711",
+		"StateDirectoryMode=0700",
 		"RuntimeDirectory=cblstk",
 		"RuntimeDirectoryMode=0755",
 		"WantedBy=multi-user.target",
@@ -109,7 +111,8 @@ func TestUnitsSystem(t *testing.T) {
 func TestUnitsOtherDataDirectory(t *testing.T) {
 	files := unitFiles(t, ModeSystem, "/opt/cblstk/cblstk", "/var/lib/games/cblstk")
 	wantLines(t, "cblstk-server@.service", files["cblstk-server@.service"], []string{
-		"ExecStart=/opt/cblstk/cblstk run-server -id %i -specs /var/lib/games/cblstk/specs",
+		"ExecStart=/opt/cblstk/cblstk run-server -id %i",
+		"InaccessiblePaths=-/var/lib/games/cblstk",
 	}, nil)
 	wantLines(t, "cblstk.service", files["cblstk.service"], []string{"StateDirectory=games/cblstk"}, nil)
 	wantLines(t, "cblstk.conf", files["cblstk.conf"], []string{`u cblstk - "cblstk panel and node" /var/lib/games/cblstk`}, nil)
@@ -123,7 +126,8 @@ func TestUnitsUser(t *testing.T) {
 	}
 	wantLines(t, "cblstk-server@.service", files["cblstk-server@.service"], []string{
 		"Type=notify",
-		"ExecStart=/home/dev/cblstk/dist/cblstk run-server -id %i -specs /home/dev/cblstk/dev-data/specs",
+		"ExecStart=/home/dev/cblstk/dist/cblstk run-server -id %i",
+		"TimeoutStartSec=5min",
 		"StateDirectory=cblstk-servers/%i",
 		"RuntimeDirectory=cblstk-servers/%i",
 		"WorkingDirectory=%S/cblstk-servers/%i",
@@ -136,6 +140,7 @@ func TestUnitsUser(t *testing.T) {
 		"DynamicUser=yes",
 		"User=cblstk-s%i",
 		"Environment=CBLSTK_NODE_USER=cblstk",
+		"InaccessiblePaths=-/home/dev/cblstk/dev-data",
 	})
 }
 
