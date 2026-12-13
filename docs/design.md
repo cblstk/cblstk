@@ -83,8 +83,12 @@
 	to the `cblstk` user only (`SO_PEERCRED`). `systemctl stop` sends it SIGTERM, which runs
 	the usual stop: "stop", then SIGTERM, then SIGKILL
 - `servers.dir` is a template in this mode: copied into the empty world directory on the
-	first start, the jar again when it changes. The spec comes from `<data>/specs/<id>.json`,
-	read as the server's user: nothing root runs reads a path the `cblstk` user can write
+	first start, the jar again when it changes. The template and the spec stay private to
+	`cblstk` (the data directory is 0700): the node hands them to the starting unit over
+	`/run/cblstk-servers/<id>/provision.sock`, served by the unit's supervisor before java
+	runs. Each side checks the other with `SO_PEERCRED` (the node's UID; the unit's MainPID),
+	so a server can read its own world and nothing of another server's. Nothing root runs
+	reads a path the `cblstk` user can write
 - Servers outlive cblstk: on start the node lists the running units, reconnects to their
 	consoles and gets the history back; the panel's reconcile keeps their state and usage rows
 
