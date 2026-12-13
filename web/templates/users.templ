@@ -1,0 +1,84 @@
+package templates
+
+// Users is the admins' user list: add a user, and disable, enable, reset or
+// promote the others. Generated passwords are shown once, after a notice.
+templ Users(page UsersPage) {
+	@Layout("Users - Cobblestack", nil) {
+		<h1>Users</h1>
+		if page.Notice != "" {
+			<p class="notice" role="status" data-testid="admin-notice">
+				{ page.Notice }
+				if page.Password != "" {
+					<code data-testid="new-password">{ page.Password }</code>
+				}
+			</p>
+		}
+		if page.Error != "" {
+			<p class="error" role="alert" data-testid="admin-error">{ page.Error }</p>
+		}
+		<table class="users" data-testid="user-list">
+			<thead>
+				<tr><th>User</th><th>Admin</th><th>Two-factor</th><th>Status</th><th>Actions</th></tr>
+			</thead>
+			<tbody>
+				for _, u := range page.Users {
+					@userRow(u)
+				}
+			</tbody>
+		</table>
+		<section class="settings">
+			<h2>Add a user</h2>
+			<p>The panel makes a password and shows it once: pass it on safely.</p>
+			<form method="post" action="/admin/users">
+				<label>
+					Username <span class="hint">(a-z, 0-9, _, . and -)</span>
+					<input name="username" autocomplete="off" maxlength="32" required/>
+				</label>
+				<label class="checkbox">
+					<input type="checkbox" name="admin"/>
+					Admin
+				</label>
+				<button type="submit">Add user</button>
+			</form>
+		</section>
+	}
+}
+
+// userRow is one user and the actions on them.
+templ userRow(u UserRow) {
+	<tr data-testid="user-row">
+		<td>{ u.Username }</td>
+		<td>{ yesNo(u.Admin) }</td>
+		<td>{ onOff(u.TOTP) }</td>
+		<td>
+			if u.Disabled {
+				disabled
+			} else {
+				enabled
+			}
+		</td>
+		<td class="actions">
+			if u.Disabled {
+				@userButton(u.ActionURL, "enable", "Enable")
+			} else if !u.Self {
+				@userButton(u.ActionURL, "disable", "Disable")
+			}
+			@userButton(u.ActionURL, "reset-password", "Reset password")
+			if u.TOTP {
+				@userButton(u.ActionURL, "reset-totp", "Reset two-factor")
+			}
+			if !u.Admin {
+				@userButton(u.ActionURL, "make-admin", "Make admin")
+			} else if !u.Self {
+				@userButton(u.ActionURL, "remove-admin", "Remove admin")
+			}
+		</td>
+	</tr>
+}
+
+// userButton posts one action on a user.
+templ userButton(base, action, label string) {
+	<form method="post" action={ templ.URL(base + "/" + action) }>
+		<button type="submit">{ label }</button>
+	</form>
+}

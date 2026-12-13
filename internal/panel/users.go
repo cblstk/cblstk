@@ -198,10 +198,14 @@ func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (strin
 }
 
 // ResetTOTP turns two-factor login off for user id, for a user who lost
-// their authenticator. Admins only.
+// their authenticator, and ends all of the user's sessions: whoever holds
+// one may be who has the authenticator now. Admins only.
 func (a *Accounts) ResetTOTP(ctx context.Context, by Actor, id int64) error {
 	return a.change(ctx, by, id, "reset TOTP", func(tx *sql.Tx, u User) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret = NULL, totp_last_step = 0 WHERE id = ?`, id); err != nil {
+			return err
+		}
+		if err := endSessions(ctx, tx, id); err != nil {
 			return err
 		}
 		return audit(ctx, tx, by, "totp_reset", u.Username)
@@ -229,13 +233,18 @@ func (a *Accounts) SetDisabled(ctx context.Context, by Actor, id int64, disabled
 	})
 }
 
-// SetAdmin makes user id an admin or takes the role away. An admin cannot
-// drop their own role or the last enabled admin's. Admins only.
+// SetAdmin makes user id an admin or takes the role away. Taking it away
+// ends all of the user's sessions, since an open console keeps the rights
+// it connected with. An admin cannot drop their own role or the last
+// enabled admin's. Admins only.
 func (a *Accounts) SetAdmin(ctx context.Context, by Actor, id int64, admin bool) error {
 	action := map[bool]string{true: "admin_grant", false: "admin_revoke"}[admin]
 	return a.change(ctx, by, id, strings.ReplaceAll(action, "_", " "), func(tx *sql.Tx, u User) error {
 		if !admin {
 			if err := keepAnAdmin(ctx, tx, by, u); err != nil {
+				return err
+			}
+			if err := endSessions(ctx, tx, id); err != nil {
 				return err
 			}
 		}

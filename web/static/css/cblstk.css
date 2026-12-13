@@ -352,3 +352,37 @@ button:disabled {
 .totp-key {
 	overflow-wrap: anywhere;
 }
+
+table.users {
+	border-collapse: collapse;
+	margin: 1rem 0 2rem;
+}
+
+table.users th,
+table.users td {
+	text-align: left;
+	padding: 0.375rem 0.75rem 0.375rem 0;
+	border-bottom: 1px solid var(--overlay);
+	vertical-align: middle;
+}
+
+table.users th {
+	color: var(--subtle);
+	font-weight: normal;
+}
+
+table.users .actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+table.users .actions form {
+	margin: 0;
+}
+
+.settings label.checkbox {
+	flex-direction: row;
+	align-items: center;
+	gap: 0.5rem;
+}

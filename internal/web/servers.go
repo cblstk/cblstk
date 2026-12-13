@@ -162,11 +162,11 @@ func (p *pages) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // refused answers 404 for a server that is missing or that the user has no
-// role on, and 403 for an action their role does not allow, reporting
-// whether err was such a refusal.
+// role on, or for a user that is missing, and 403 for an action the user
+// may not take, reporting whether err was such a refusal.
 func refused(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
-	case errors.Is(err, panel.ErrNotFound):
+	case errors.Is(err, panel.ErrNotFound), errors.Is(err, panel.ErrUserNotFound):
 		http.NotFound(w, r)
 	case errors.Is(err, panel.ErrForbidden):
 		http.Error(w, "forbidden", http.StatusForbidden)

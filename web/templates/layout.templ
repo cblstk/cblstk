@@ -29,6 +29,9 @@ templ Layout(title string, head templ.Component) {
 				if v, ok := viewerFrom(ctx); ok {
 					<nav class="account" data-testid="account">
 						<span class="username">{ v.Username }</span>
+						if v.Admin {
+							<a href="/admin/users">Users</a>
+						}
 						<a href="/account">Account</a>
 						<form method="post" action="/logout">
 							<button type="submit">Log out</button>

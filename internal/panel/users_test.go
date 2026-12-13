@@ -195,8 +195,12 @@ func TestResetTOTP(t *testing.T) {
 	if _, err := a.db.ExecContext(t.Context(), `UPDATE users SET totp_secret = 'S', totp_last_step = 9 WHERE id = ?`, u.ID); err != nil {
 		t.Fatal(err)
 	}
+	addSession(t, a, u.ID, "alice-token")
 	if err := a.ResetTOTP(t.Context(), CLI, u.ID); err != nil {
 		t.Fatalf("ResetTOTP: %v", err)
+	}
+	if got := sessionCount(t, a, u.ID); got != "0" {
+		t.Errorf("alice has %s sessions after a TOTP reset, want 0", got)
 	}
 	if got := scalar(t, a.db, `SELECT coalesce(totp_secret, 'NULL') || totp_last_step FROM users WHERE id = ?`, u.ID); got != "NULL0" {
 		t.Errorf("secret and step after a reset = %s, want NULL0", got)
@@ -335,14 +339,21 @@ func TestSetAdmin(t *testing.T) {
 	a := newAccounts(t)
 	mustCreate(t, a, "root", true)
 	u, _ := mustCreate(t, a, "alice", false)
+	addSession(t, a, u.ID, "alice-token")
 	if err := a.SetAdmin(t.Context(), CLI, u.ID, true); err != nil {
 		t.Fatalf("SetAdmin(true): %v", err)
 	}
 	if got, _ := a.UserByName(t.Context(), CLI, "alice"); !got.Admin {
 		t.Error("alice is not an admin")
 	}
+	if got := sessionCount(t, a, u.ID); got != "1" {
+		t.Errorf("alice has %s sessions after becoming an admin, want 1", got)
+	}
 	if err := a.SetAdmin(t.Context(), CLI, u.ID, false); err != nil {
 		t.Fatalf("SetAdmin(false): %v", err)
+	}
+	if got := sessionCount(t, a, u.ID); got != "0" {
+		t.Errorf("alice has %s sessions after losing admin, want 0: an open console would keep admin rights", got)
 	}
 	if got, _ := a.UserByName(t.Context(), CLI, "alice"); got.Admin {
 		t.Error("alice is still an admin")

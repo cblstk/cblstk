@@ -51,6 +51,25 @@ type AccountPage struct {
 // Viewer is the logged-in user, for the page header.
 type Viewer struct {
 	Username string
+	Admin    bool // show the link to the user pages; the panel still checks
+}
+
+// UsersPage is the admins' user list.
+type UsersPage struct {
+	Users    []UserRow
+	Notice   string // what the last change did
+	Password string // a generated password, shown once after Notice
+	Error    string // why the last change failed
+}
+
+// UserRow is one user in the list.
+type UserRow struct {
+	Username  string
+	Admin     bool
+	Disabled  bool
+	TOTP      bool
+	Self      bool   // the viewer: no disable or admin removal offered
+	ActionURL string // the user's actions are POSTed to ActionURL/<action>
 }
 
 type viewerKey struct{}
@@ -72,4 +91,18 @@ type LoginPage struct {
 	Username string // kept after a failed attempt; the password never is
 	Error    string
 	NoUsers  bool // nobody can log in yet: say how to make the first admin
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
 }

@@ -31,6 +31,14 @@ type Accounts interface {
 	ChangePassword(ctx context.Context, s panel.Session, current, code, next string) error
 	EnableTOTP(ctx context.Context, s panel.Session, password, secret, code string) error
 	DisableTOTP(ctx context.Context, s panel.Session, password, code string) error
+
+	// User management; the panel refuses these to anyone but an admin.
+	Users(ctx context.Context, by panel.Actor) ([]panel.User, error)
+	CreateUser(ctx context.Context, by panel.Actor, name string, admin bool) (panel.User, string, error)
+	ResetPassword(ctx context.Context, by panel.Actor, id int64) (string, error)
+	ResetTOTP(ctx context.Context, by panel.Actor, id int64) error
+	SetDisabled(ctx context.Context, by panel.Actor, id int64, disabled bool) error
+	SetAdmin(ctx context.Context, by panel.Actor, id int64, admin bool) error
 }
 
 type sessionKey struct{}
@@ -70,7 +78,7 @@ func (a *auth) require(next http.Handler) http.Handler {
 			return
 		}
 		ctx := context.WithValue(r.Context(), sessionKey{}, s)
-		ctx = templates.WithViewer(ctx, templates.Viewer{Username: s.User.Username})
+		ctx = templates.WithViewer(ctx, templates.Viewer{Username: s.User.Username, Admin: s.User.Admin})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

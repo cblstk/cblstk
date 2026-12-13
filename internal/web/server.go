@@ -41,6 +41,7 @@ func newHandler(port string, p Panel, a Accounts, log *slog.Logger, recheck time
 	au.register(public, private)
 	(&pages{panel: p, auth: au, log: log, recheck: recheck}).register(private)
 	(&account{accounts: a, log: log}).register(private)
+	(&admin{accounts: a, log: log}).register(private)
 	public.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
 	public.Handle("/", au.require(private))
 	return guard(public, port)
