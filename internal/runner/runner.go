@@ -83,3 +83,42 @@ type Spec struct {
 type Stats struct {
 	RSSBytes int64
 }
+
+// Exit records how an instance ended. An instance embeds it, made by
+// NewExit, which gives it Wait; its own goroutine calls End once.
+type Exit struct {
+	done chan struct{}
+	code int
+	err  error
+}
+
+// NewExit returns an Exit that has not happened yet.
+func NewExit() Exit { return Exit{done: make(chan struct{})} }
+
+// End records the exit code and error, and wakes every waiter.
+func (e *Exit) End(code int, err error) {
+	e.code, e.err = code, err
+	close(e.done)
+}
+
+// Wait returns the exit code and error once the instance has ended.
+func (e *Exit) Wait() (int, error) {
+	<-e.done
+	return e.code, e.err
+}
+
+// Done is closed once the instance has ended.
+func (e *Exit) Done() <-chan struct{} { return e.done }
+
+// Exited reports whether the instance has ended, without waiting.
+func (e *Exit) Exited() bool { return Closed(e.done) }
+
+// Closed reports whether ch is closed, without waiting.
+func Closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}

@@ -80,16 +80,30 @@ func (c copier) copyMissing(name string, d fs.DirEntry, err error) error {
 	if err != nil || name == "." {
 		return err
 	}
-	have, err := c.dst.Lstat(name)
-	if err == nil {
-		if d.IsDir() && !have.IsDir() {
-			return fs.SkipDir
-		}
-		return nil
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
+	if missing, err := c.missing(name, d); err != nil || !missing {
 		return err
 	}
+	return c.create(name, d)
+}
+
+// missing reports whether the world lacks name. Where the world has a file
+// and the template a directory, the directory is skipped: the world's own
+// file wins.
+func (c copier) missing(name string, d fs.DirEntry) (bool, error) {
+	have, err := c.dst.Lstat(name)
+	switch {
+	case err == nil && d.IsDir() && !have.IsDir():
+		return false, fs.SkipDir
+	case err == nil:
+		return false, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return true, nil
+	}
+	return false, err
+}
+
+// create copies the template entry name, which the world lacks.
+func (c copier) create(name string, d fs.DirEntry) error {
 	info, err := d.Info()
 	if err != nil {
 		return err

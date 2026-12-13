@@ -75,7 +75,7 @@ func (p *Process) Start(ctx context.Context, s Spec) (Instance, error) {
 		cmd:         cmd,
 		stdin:       stdin,
 		out:         make(chan []byte),
-		done:        make(chan struct{}),
+		Exit:        NewExit(),
 		stopTimeout: orDefault(s.StopTimeout, DefaultStopTimeout),
 		killGrace:   orDefault(p.KillGrace, DefaultKillGrace),
 	}
@@ -168,9 +168,7 @@ type process struct {
 
 	writeMu sync.Mutex
 
-	done     chan struct{} // closed when the process has exited
-	exitCode int           // valid once done is closed
-	waitErr  error         // valid once done is closed
+	Exit // how the process ended
 
 	stopTimeout time.Duration
 	killGrace   time.Duration
@@ -194,30 +192,22 @@ func (p *process) read(r io.ReadCloser) {
 
 func (p *process) wait() {
 	err := p.cmd.Wait()
-	p.exitCode = p.cmd.ProcessState.ExitCode()
 	if _, isExit := errors.AsType[*exec.ExitError](err); err != nil && !isExit {
-		p.waitErr = fmt.Errorf("wait: %w", err)
+		err = fmt.Errorf("wait: %w", err)
+	} else {
+		err = nil
 	}
-	close(p.done)
-}
-
-func (p *process) exited() bool {
-	select {
-	case <-p.done:
-		return true
-	default:
-		return false
-	}
+	p.End(p.cmd.ProcessState.ExitCode(), err)
 }
 
 func (p *process) SendCommand(cmd string) error {
-	if p.exited() {
+	if p.Exited() {
 		return ErrExited
 	}
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
 	if _, err := io.WriteString(p.stdin, cmd+"\n"); err != nil {
-		if p.exited() {
+		if p.Exited() {
 			return ErrExited
 		}
 		return fmt.Errorf("send command: %w", err)
@@ -230,7 +220,7 @@ func (p *process) Output() <-chan []byte { return p.out }
 func (p *process) Stop(ctx context.Context) error {
 	p.stopOnce.Do(func() { go p.escalate() })
 	select {
-	case <-p.done:
+	case <-p.Done():
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -256,20 +246,15 @@ func (p *process) exitsWithin(d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
-	case <-p.done:
+	case <-p.Done():
 		return true
 	case <-t.C:
 		return false
 	}
 }
 
-func (p *process) Wait() (int, error) {
-	<-p.done
-	return p.exitCode, p.waitErr
-}
-
 func (p *process) Stats() (Stats, error) {
-	if p.exited() {
+	if p.Exited() {
 		return Stats{}, ErrExited
 	}
 	f, err := os.Open(filepath.Join("/proc", strconv.Itoa(p.cmd.Process.Pid), "status"))

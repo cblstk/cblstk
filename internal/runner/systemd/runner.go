@@ -133,11 +133,14 @@ func WriteSpec(specs string, s runner.Spec) error {
 	return nil
 }
 
-func (r *Runner) log() *slog.Logger {
-	if r.Log == nil {
+func (r *Runner) log() *slog.Logger { return orDefault(r.Log) }
+
+// orDefault is log, or slog's default logger if log is nil.
+func orDefault(log *slog.Logger) *slog.Logger {
+	if log == nil {
 		return slog.Default()
 	}
-	return r.Log
+	return log
 }
 
 func (r *Runner) poll() time.Duration {
@@ -155,10 +158,8 @@ type instance struct {
 	unit   string
 	socket string
 
-	out      chan []byte
-	done     chan struct{} // closed once the unit has ended or the instance detached
-	exitCode int           // valid once done is closed
-	exitErr  error         // valid once done is closed
+	out         chan []byte
+	runner.Exit // once the unit has ended, or the instance detached
 
 	detach     chan struct{}
 	detachOnce sync.Once
@@ -177,7 +178,7 @@ func (r *Runner) newInstance(id int64, start bool) *instance {
 		unit:   UnitName(id),
 		socket: filepath.Join(r.Runtime, serversState, strconv.FormatInt(id, 10), SocketName),
 		out:    make(chan []byte),
-		done:   make(chan struct{}),
+		Exit:   runner.NewExit(),
 		detach: make(chan struct{}),
 	}
 	go i.run(start)
@@ -198,13 +199,12 @@ func (i *instance) run(start bool) {
 	close(i.out)
 	switch {
 	case startErr != nil:
-		i.exitCode, i.exitErr = -1, fmt.Errorf("server %d: %w", i.id, startErr)
+		i.End(-1, fmt.Errorf("server %d: %w", i.id, startErr))
 	case i.detached():
-		i.exitCode, i.exitErr = -1, runner.ErrDetached
+		i.End(-1, runner.ErrDetached)
 	default:
-		i.exitCode, i.exitErr = i.waitForEnd()
+		i.End(i.waitForEnd())
 	}
-	close(i.done)
 }
 
 // stream connects to the console and copies it to Output until the
@@ -328,26 +328,10 @@ func (i *instance) show(props ...string) (map[string]string, error) {
 	return parseShow(out), nil
 }
 
-func (i *instance) detached() bool {
-	select {
-	case <-i.detach:
-		return true
-	default:
-		return false
-	}
-}
-
-func (i *instance) exited() bool {
-	select {
-	case <-i.done:
-		return true
-	default:
-		return false
-	}
-}
+func (i *instance) detached() bool { return runner.Closed(i.detach) }
 
 func (i *instance) SendCommand(cmd string) error {
-	if i.exited() {
+	if i.Exited() {
 		return runner.ErrExited
 	}
 	i.mu.Lock()
@@ -373,21 +357,16 @@ func (i *instance) Stop(ctx context.Context) error {
 		}
 	})
 	select {
-	case <-i.done:
+	case <-i.Done():
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-func (i *instance) Wait() (int, error) {
-	<-i.done
-	return i.exitCode, i.exitErr
-}
-
 // Stats reports the unit's memory use (its cgroup's memory.current).
 func (i *instance) Stats() (runner.Stats, error) {
-	if i.exited() {
+	if i.Exited() {
 		return runner.Stats{}, runner.ErrExited
 	}
 	props, err := i.show("MemoryCurrent")

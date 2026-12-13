@@ -13,41 +13,45 @@ import (
 )
 
 // runnerKind is how cblstk all runs servers: its -runner flag.
-type runnerKind int
-
-const (
-	runProcess     runnerKind = iota + 1 // children of cblstk, as its own user; for dev and containers
-	runSystemd                           // a unit per server, under the system manager, each with its own user
-	runSystemdUser                       // a unit per server, under the user's manager (systemctl --user); for dev
-)
-
-var runnerKinds = map[string]runnerKind{"process": runProcess, "systemd": runSystemd, "systemd-user": runSystemdUser}
-
-func parseRunnerKind(s string) (runnerKind, error) {
-	if k, ok := runnerKinds[s]; ok {
-		return k, nil
-	}
-	return 0, fmt.Errorf("unknown runner %q: want process, systemd or systemd-user", s)
+type runnerKind struct {
+	name string
+	// dirMode is the mode of the data directory, servers/ and specs/.
+	// Under the system manager each server runs as its own user, which
+	// must reach its template and its spec by name, without listing them;
+	// otherwise only cblstk's own user needs them.
+	dirMode fs.FileMode
+	// persists means servers are systemd units that outlive cblstk.
+	persists bool
 }
 
-// dirMode is the mode of the data directory, servers/ and specs/. Under
-// the system manager each server runs as its own user, which must reach its
-// template and its spec by name, without listing them; otherwise only
-// cblstk's own user needs them.
-func (k runnerKind) dirMode() fs.FileMode {
-	if k == runSystemd {
-		return 0o711
+var (
+	// runProcess runs servers as children of cblstk, as its own user; for
+	// dev and containers.
+	runProcess = runnerKind{name: "process", dirMode: 0o700}
+	// runSystemd runs a unit per server under the system manager, each
+	// with its own user.
+	runSystemd = runnerKind{name: "systemd", dirMode: 0o711, persists: true}
+	// runSystemdUser runs a unit per server under the user's manager
+	// (systemctl --user); for dev.
+	runSystemdUser = runnerKind{name: "systemd-user", dirMode: 0o700, persists: true}
+)
+
+func parseRunnerKind(s string) (runnerKind, error) {
+	for _, k := range []runnerKind{runProcess, runSystemd, runSystemdUser} {
+		if k.name == s {
+			return k, nil
+		}
 	}
-	return 0o700
+	return runnerKind{}, fmt.Errorf("unknown runner %q: want process, systemd or systemd-user", s)
 }
 
 // shutdownMessage is what cblstk all prints as it shuts down: only the
 // process runner's servers end with it.
 func (k runnerKind) shutdownMessage() string {
-	if k == runProcess {
-		return "cblstk: stopping servers"
+	if k.persists {
+		return "cblstk: shutting down; servers keep running"
 	}
-	return "cblstk: shutting down; servers keep running"
+	return "cblstk: stopping servers"
 }
 
 // specsDir is where the systemd runners write the servers' specs.
@@ -57,14 +61,14 @@ func specsDir(data string) string { return filepath.Join(data, "specs") }
 // directories in it for kind, making specs/ for the systemd runners.
 func prepareData(data string, kind runnerKind) error {
 	dirs := []string{data, filepath.Join(data, "servers")}
-	if kind != runProcess {
+	if kind.persists {
 		dirs = append(dirs, specsDir(data))
 	}
 	for _, dir := range dirs {
-		if err := os.MkdirAll(dir, kind.dirMode()); err != nil {
+		if err := os.MkdirAll(dir, kind.dirMode); err != nil {
 			return fmt.Errorf("data directory: %w", err)
 		}
-		if err := os.Chmod(dir, kind.dirMode()); err != nil {
+		if err := os.Chmod(dir, kind.dirMode); err != nil {
 			return fmt.Errorf("data directory: %w", err)
 		}
 	}

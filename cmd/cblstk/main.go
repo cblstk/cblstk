@@ -51,6 +51,35 @@ func main() {
 	os.Exit(code)
 }
 
+// command runs one cblstk command with its arguments and returns the exit
+// code.
+type command func(ctx context.Context, args []string, stdout, stderr io.Writer) int
+
+// commands are cblstk's commands, by name. run-server is run by a server's
+// systemd unit, so the usage text leaves it out.
+var commands = map[string]command{
+	"version": func(_ context.Context, args []string, stdout, stderr io.Writer) int {
+		return runVersion(args, stdout, stderr)
+	},
+	"all":    runAll,
+	"server": runServer,
+	"user":   runUser,
+	"units": func(_ context.Context, args []string, stdout, stderr io.Writer) int {
+		return runUnits(args, stdout, stderr)
+	},
+	"run-server": func(ctx context.Context, args []string, _, stderr io.Writer) int {
+		return runRunServer(ctx, args, stderr)
+	},
+	"panel": notYet("panel"),
+	"node":  notYet("node"),
+}
+
+func notYet(name string) command {
+	return func(_ context.Context, _ []string, _, stderr io.Writer) int {
+		return usageError(stderr, "cblstk %s: not implemented yet (M1)\n", name)
+	}
+}
+
 // run executes the command line in args and returns the process exit code.
 // Long-running commands stop when ctx is canceled.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -58,29 +87,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
-	switch cmd := args[0]; cmd {
+	switch args[0] {
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
-	case "version":
-		return runVersion(args[1:], stdout, stderr)
-	case "all":
-		return runAll(ctx, args[1:], stdout, stderr)
-	case "server":
-		return runServer(ctx, args[1:], stdout, stderr)
-	case "user":
-		return runUser(ctx, args[1:], stdout, stderr)
-	case "units":
-		return runUnits(args[1:], stdout, stderr)
-	case "run-server": // run by a server's systemd unit, so not in the usage text
-		return runRunServer(ctx, args[1:], stderr)
-	case "panel", "node":
-		fmt.Fprintf(stderr, "cblstk %s: not implemented yet (M1)\n", cmd)
-		return exitUsage
-	default:
-		fmt.Fprintf(stderr, "cblstk: unknown command %q\n\n%s", cmd, usage)
-		return exitUsage
 	}
+	cmd, ok := commands[args[0]]
+	if !ok {
+		return usageError(stderr, "cblstk: unknown command %q\n\n%s", args[0], usage)
+	}
+	return cmd(ctx, args[1:], stdout, stderr)
+}
+
+// usageError prints a message and returns exitUsage.
+func usageError(stderr io.Writer, format string, a ...any) int {
+	fmt.Fprintf(stderr, format, a...)
+	return exitUsage
 }
 
 func runVersion(args []string, stdout, stderr io.Writer) int {
@@ -92,54 +114,75 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// allConfig is cblstk all's command line, checked.
+type allConfig struct {
+	addr        string
+	data        string
+	public      web.PublicURL
+	socketGroup string
+	kind        runnerKind
+}
+
+// parseAll reads cblstk all's flags. ok is false, with the exit code, when
+// they are wrong or the command must stop (see parseFlags).
+func parseAll(args []string, stderr io.Writer) (cfg allConfig, code int, ok bool) {
 	fs := newFlagSet("all", stderr)
-	addr := fs.String("addr", defaultAddr, "listen address: loopback only, unless -public-url is set")
-	data := fs.String("data", defaultData, "data directory: the database and servers/")
+	fs.StringVar(&cfg.addr, "addr", defaultAddr, "listen address: loopback only, unless -public-url is set; or unix:<path>, a socket for the proxy")
+	fs.StringVar(&cfg.data, "data", defaultData, "data directory: the database and servers/")
 	publicURL := fs.String("public-url", "", "the https:// URL a TLS reverse proxy serves the panel on, such as https://panel.example")
-	socketGroup := fs.String("socket-group", "", "with -addr unix:<path>, the group that may open the socket: the reverse proxy's (cblstk must be a member)")
+	fs.StringVar(&cfg.socketGroup, "socket-group", "", "with -addr unix:<path>, the group that may open the socket: the reverse proxy's (cblstk must be a member)")
 	runnerName := fs.String("runner", "process", "how servers run: process (children of cblstk), systemd (a unit and a user per server), or systemd-user (units under systemctl --user, for development)")
 	if code, ok := parseFlags(fs, args, stderr); !ok {
+		return cfg, code, false
+	}
+	var err error
+	if cfg.kind, err = parseRunnerKind(*runnerName); err != nil {
+		return cfg, usageError(stderr, "cblstk all: %v\n", err), false
+	}
+	if cfg.public, err = exposure(cfg.addr, *publicURL); err != nil {
+		return cfg, usageError(stderr, "cblstk all: %v\n", err), false
+	}
+	if _, unix := socketPath(cfg.addr); cfg.socketGroup != "" && !unix {
+		return cfg, usageError(stderr, "cblstk all: -socket-group is for a Unix socket: -addr unix:<path>\n"), false
+	}
+	return cfg, exitOK, true
+}
+
+func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	cfg, code, ok := parseAll(args, stderr)
+	if !ok {
 		return code
 	}
-	kind, err := parseRunnerKind(*runnerName)
-	if err != nil {
-		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
-		return exitUsage
-	}
-	public, err := exposure(*addr, *publicURL)
-	if err != nil {
-		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
-		return exitUsage
-	}
-	if _, unix := socketPath(*addr); *socketGroup != "" && !unix {
-		fmt.Fprintln(stderr, "cblstk all: -socket-group is for a Unix socket: -addr unix:<path>")
-		return exitUsage
-	}
-	ln, err := listen(*addr, *socketGroup)
+	ln, err := listen(cfg.addr, cfg.socketGroup)
 	if err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		return exitError
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	st, err := openStack(ctx, *data, kind, log)
+	st, err := openStack(ctx, cfg.data, cfg.kind, log)
 	if err != nil {
 		_ = ln.Close()
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		return exitError
 	}
-	fmt.Fprintf(stdout, "cblstk: serving the panel on %s\n", servedAt(ln.Addr(), public))
+	return serveAll(ctx, ln, st, cfg, stdout, stderr, log)
+}
+
+// serveAll serves the panel on ln until ctx ends, then shuts the stack
+// down.
+func serveAll(ctx context.Context, ln net.Listener, st *stack, cfg allConfig, stdout, stderr io.Writer, log *slog.Logger) int {
+	fmt.Fprintf(stdout, "cblstk: serving the panel on %s\n", servedAt(ln.Addr(), cfg.public))
 	// Part of setup, like openStack: it runs even if ctx is already done.
 	// On an error it says nothing; the login page says the same.
 	if has, err := st.accounts.HasUsers(context.WithoutCancel(ctx)); err == nil && !has {
 		fmt.Fprintln(stdout, "cblstk: no users yet: create the first admin with cblstk user add -name <name> -admin")
 	}
 	code := exitOK
-	if err := web.Serve(ctx, ln, public, st.panel, st.accounts, log); err != nil {
+	if err := web.Serve(ctx, ln, cfg.public, st.panel, st.accounts, log); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		code = exitError
 	}
-	fmt.Fprintln(stdout, kind.shutdownMessage())
+	fmt.Fprintln(stdout, cfg.kind.shutdownMessage())
 	if err := st.close(ctx); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		code = exitError

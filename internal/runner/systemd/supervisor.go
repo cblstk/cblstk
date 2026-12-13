@@ -89,12 +89,7 @@ func (s *Supervisor) wait(ctx context.Context, inst runner.Instance) (int, error
 	return code, nil
 }
 
-func (s *Supervisor) log() *slog.Logger {
-	if s.Log == nil {
-		return slog.Default()
-	}
-	return s.Log
-}
+func (s *Supervisor) log() *slog.Logger { return orDefault(s.Log) }
 
 // exitStatus is what the supervisor exits with for java's exit code: the
 // same code, or 1 when a signal killed java (code -1).

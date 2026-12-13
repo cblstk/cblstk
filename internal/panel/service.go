@@ -63,26 +63,48 @@ func (s *Service) reconcile(ctx context.Context) error {
 		return fmt.Errorf("reconcile: %w", err)
 	}
 	live := activeServers(list)
-	liveIDs, err := json.Marshal(slices.AppendSeq([]int64{}, maps.Keys(live))) // [], never null: json_each(null) is one NULL row, and NOT IN a NULL matches nothing
-	if err != nil {
-		return fmt.Errorf("reconcile: %w", err)
-	}
 	now := time.Now().UTC().Format(timeFormat)
-
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("reconcile: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // a no-op after Commit
+	if err := stopTheRest(ctx, tx, live, now); err != nil {
+		return err
+	}
+	if err := keepLive(ctx, tx, live, now); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("reconcile: %w", err)
+	}
+	return nil
+}
+
+// stopTheRest marks every active server not in live as stopped and closes
+// every open usage row but theirs.
+func stopTheRest(ctx context.Context, tx *sql.Tx, live map[int64]nodeapi.State, now string) error {
+	// [], never null: json_each(null) is one NULL row, and NOT IN a NULL
+	// matches nothing.
+	ids, err := json.Marshal(slices.AppendSeq([]int64{}, maps.Keys(live)))
+	if err != nil {
+		return fmt.Errorf("reconcile: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE servers SET state = ?
 		WHERE state NOT IN (?, ?) AND id NOT IN (SELECT value FROM json_each(?))`,
-		nodeapi.StateStopped, nodeapi.StateStopped, nodeapi.StateCrashed, string(liveIDs)); err != nil {
+		nodeapi.StateStopped, nodeapi.StateStopped, nodeapi.StateCrashed, string(ids)); err != nil {
 		return fmt.Errorf("reconcile servers: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE usage SET stopped_at = ?
-		WHERE stopped_at IS NULL AND server_id NOT IN (SELECT value FROM json_each(?))`, now, string(liveIDs)); err != nil {
+		WHERE stopped_at IS NULL AND server_id NOT IN (SELECT value FROM json_each(?))`, now, string(ids)); err != nil {
 		return fmt.Errorf("reconcile usage: %w", err)
 	}
+	return nil
+}
+
+// keepLive gives each server in live the node's state, and a usage row
+// open from now if it has none.
+func keepLive(ctx context.Context, tx *sql.Tx, live map[int64]nodeapi.State, now string) error {
 	for id, state := range live {
 		if _, err := tx.ExecContext(ctx, `UPDATE servers SET state = ? WHERE id = ?`, state, id); err != nil {
 			return fmt.Errorf("reconcile server %d: %w", id, err)
@@ -93,9 +115,6 @@ func (s *Service) reconcile(ctx context.Context) error {
 			now, id, id); err != nil {
 			return fmt.Errorf("reconcile usage of server %d: %w", id, err)
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("reconcile: %w", err)
 	}
 	return nil
 }

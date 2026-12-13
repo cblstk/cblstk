@@ -49,15 +49,9 @@ func listen(addr, group string) (net.Listener, error) {
 // (which cblstk must be a member of), or 0600 with no group. A stale socket
 // at path is replaced; anything else there is left alone.
 func listenSocket(path, group string) (net.Listener, error) {
-	gid := -1
-	if group != "" {
-		g, err := user.LookupGroup(group)
-		if err != nil {
-			return nil, fmt.Errorf("socket group: %w", err)
-		}
-		if gid, err = strconv.Atoi(g.Gid); err != nil {
-			return nil, fmt.Errorf("socket group %s: %w", group, err)
-		}
+	gid, err := groupID(group)
+	if err != nil {
+		return nil, err
 	}
 	if err := removeStaleSocket(path); err != nil {
 		return nil, err
@@ -71,16 +65,40 @@ func listenSocket(path, group string) (net.Listener, error) {
 		return nil, err
 	}
 	if gid >= 0 {
-		if err := os.Chown(path, -1, gid); err != nil {
+		if err := shareSocket(path, group, gid); err != nil {
 			_ = ln.Close()
-			return nil, fmt.Errorf("socket group %s (is cblstk a member? SupplementaryGroups=): %w", group, err)
-		}
-		if err := os.Chmod(path, 0o660); err != nil {
-			_ = ln.Close()
-			return nil, fmt.Errorf("socket: %w", err)
+			return nil, err
 		}
 	}
 	return ln, nil
+}
+
+// groupID is the ID of group, or -1 for no group.
+func groupID(group string) (int, error) {
+	if group == "" {
+		return -1, nil
+	}
+	g, err := user.LookupGroup(group)
+	if err != nil {
+		return -1, fmt.Errorf("socket group: %w", err)
+	}
+	gid, err := strconv.Atoi(g.Gid)
+	if err != nil {
+		return -1, fmt.Errorf("socket group %s: %w", group, err)
+	}
+	return gid, nil
+}
+
+// shareSocket gives the socket at path to group gid, which may then open
+// it.
+func shareSocket(path, group string, gid int) error {
+	if err := os.Chown(path, -1, gid); err != nil {
+		return fmt.Errorf("socket group %s (is cblstk a member? SupplementaryGroups=): %w", group, err)
+	}
+	if err := os.Chmod(path, 0o660); err != nil {
+		return fmt.Errorf("socket: %w", err)
+	}
+	return nil
 }
 
 // removeStaleSocket removes the socket a cblstk that did not shut down
