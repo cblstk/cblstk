@@ -49,7 +49,7 @@ func listen(addr, group string) (net.Listener, error) {
 // (which cblstk must be a member of), or 0600 with no group. A stale socket
 // at path is replaced; anything else there is left alone.
 func listenSocket(path, group string) (net.Listener, error) {
-	gid, err := groupID(group)
+	g, err := lookupGroup(group)
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +64,8 @@ func listenSocket(path, group string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if gid >= 0 {
-		if err := shareSocket(path, group, gid); err != nil {
+	if g != nil {
+		if err := g.share(path); err != nil {
 			_ = ln.Close()
 			return nil, err
 		}
@@ -73,27 +73,32 @@ func listenSocket(path, group string) (net.Listener, error) {
 	return ln, nil
 }
 
-// groupID is the ID of group, or -1 for no group.
-func groupID(group string) (int, error) {
-	if group == "" {
-		return -1, nil
+// socketGroup is the group that may open the socket: the reverse proxy's.
+type socketGroup struct {
+	name string
+	gid  int
+}
+
+// lookupGroup looks up the group named name. No name is no group: nil.
+func lookupGroup(name string) (*socketGroup, error) {
+	if name == "" {
+		return nil, nil
 	}
-	g, err := user.LookupGroup(group)
+	g, err := user.LookupGroup(name)
 	if err != nil {
-		return -1, fmt.Errorf("socket group: %w", err)
+		return nil, fmt.Errorf("socket group: %w", err)
 	}
 	gid, err := strconv.Atoi(g.Gid)
 	if err != nil {
-		return -1, fmt.Errorf("socket group %s: %w", group, err)
+		return nil, fmt.Errorf("socket group %s: %w", name, err)
 	}
-	return gid, nil
+	return &socketGroup{name: name, gid: gid}, nil
 }
 
-// shareSocket gives the socket at path to group gid, which may then open
-// it.
-func shareSocket(path, group string, gid int) error {
-	if err := os.Chown(path, -1, gid); err != nil {
-		return fmt.Errorf("socket group %s (is cblstk a member? SupplementaryGroups=): %w", group, err)
+// share gives the socket at path to the group, which may then open it.
+func (g *socketGroup) share(path string) error {
+	if err := os.Chown(path, -1, g.gid); err != nil {
+		return fmt.Errorf("socket group %s (is cblstk a member? SupplementaryGroups=): %w", g.name, err)
 	}
 	if err := os.Chmod(path, 0o660); err != nil {
 		return fmt.Errorf("socket: %w", err)
