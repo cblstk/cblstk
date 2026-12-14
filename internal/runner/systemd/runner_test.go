@@ -549,6 +549,34 @@ func TestRunnerTakesBackRunningServers(t *testing.T) {
 	}
 }
 
+func TestRunnerDetachAsksSystemdNothingMore(t *testing.T) {
+	// cblstk is shutting down: the server it lets go of is no longer its
+	// business, so it does not even ask how the unit is.
+	f := newFakeSystemd(t)
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 15))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	out := collect(inst)
+	out.waitFor(t, doneLine) // the instance only reads its console now
+	f.mu.Lock()
+	before := len(f.calls)
+	f.mu.Unlock()
+
+	if err := inst.(runner.Detacher).Detach(); err != nil {
+		t.Fatalf("Detach: %v", err)
+	}
+	out.waitClosed(t)
+	if _, err := waitExit(t, inst); !errors.Is(err, runner.ErrDetached) {
+		t.Errorf("Wait after Detach = %v, want ErrDetached", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if after := f.calls[before:]; len(after) != 0 {
+		t.Errorf("systemctl calls after Detach: %q", after)
+	}
+}
+
 func TestRunnerRunningSkipsUnitsNotRunning(t *testing.T) {
 	f := newFakeSystemd(t)
 	f.units["cblstk-server@6.service"] = &fakeUnit{active: "failed", done: make(chan struct{})}
