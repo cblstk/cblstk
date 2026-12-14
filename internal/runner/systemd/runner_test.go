@@ -474,6 +474,21 @@ func TestRunnerStartRefuses(t *testing.T) {
 	}
 }
 
+func TestRunnerStartTakesTheSmallestHeap(t *testing.T) {
+	f := newFakeSystemd(t)
+	spec := newTemplateSpec(t, 14)
+	spec.MemLimitMB = 1
+	inst, err := f.runner().Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Start with a 1 MB heap: %v", err)
+	}
+	collect(inst).waitFor(t, doneLine)
+	want := []string{"set-property", "--runtime", "cblstk-server@14.service", "MemoryMax=513M", "MemorySwapMax=0"}
+	if got := f.callsOf("set-property"); len(got) != 1 || !slices.Equal(got[0], want) {
+		t.Errorf("set-property calls = %q, want %q", got, want)
+	}
+}
+
 func TestRunnerStartHonoursContext(t *testing.T) {
 	f := newFakeSystemd(t)
 	ctx, cancel := context.WithCancel(context.Background())
