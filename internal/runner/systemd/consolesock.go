@@ -127,7 +127,7 @@ func (c *consoleServer) serve(conn *net.UnixConn) {
 		c.readCommands(conn)
 		cancel() // ends the loop below
 	})
-	if len(history) > 0 && !write(conn, history) {
+	if !write(conn, history) {
 		return
 	}
 	for chunk := range live {
