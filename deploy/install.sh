@@ -100,6 +100,10 @@ fi
 	die "polkit with JavaScript rules (polkitd 0.106 or later) is needed: it limits cblstk to its own server units"
 command -v java >/dev/null ||
 	printf 'cblstk install: no java here yet: servers need Java 21 (apt install openjdk-21-jre-headless)\n' >&2
+# Without the kernel's memory controller (off by default on a Raspberry Pi),
+# systemd takes a server's MemoryMax= and nothing enforces it.
+grep -qw memory "$ROOT/sys/fs/cgroup/cgroup.controllers" 2>/dev/null ||
+	printf 'cblstk install: the kernel has no memory controller, so servers'\'' memory limits are not enforced (-mem still caps java'\''s heap). On a Raspberry Pi, add cgroup_enable=memory cgroup_memory=1 to the line in /boot/firmware/cmdline.txt and reboot to enforce them\n' >&2
 
 case $(uname -m) in
 aarch64 | arm64) arch=arm64 ;;

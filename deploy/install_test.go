@@ -80,13 +80,23 @@ func newInstaller(t *testing.T) *installer {
 			t.Fatal(err)
 		}
 	}
-	// What install.sh checks for: systemd running, polkit with rules.d.
-	for _, dir := range []string{"run/systemd/system", "usr/share/polkit-1/rules.d"} {
+	// What install.sh checks for: systemd running, polkit with rules.d, and
+	// the kernel's memory controller.
+	for _, dir := range []string{"run/systemd/system", "usr/share/polkit-1/rules.d", "sys/fs/cgroup"} {
 		if err := os.MkdirAll(filepath.Join(in.root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
+	in.controllers("cpuset cpu io memory pids")
 	return in
+}
+
+// controllers writes the cgroup controllers the kernel offers.
+func (in *installer) controllers(list string) {
+	in.t.Helper()
+	if err := os.WriteFile(in.path("sys/fs/cgroup/cgroup.controllers"), []byte(list+"\n"), 0o644); err != nil {
+		in.t.Fatal(err)
+	}
 }
 
 // release publishes the built cblstk as release tag ("latest" for the
@@ -272,6 +282,39 @@ func TestUpdate(t *testing.T) {
 	)
 	if _, err := os.Stat(in.path("usr/local/bin/.cblstk.cblstk-new")); err == nil {
 		t.Error("the temporary binary was left behind")
+	}
+}
+
+// Without the memory controller, systemd takes MemoryMax= but nothing
+// enforces it, as on a Raspberry Pi by default. That is the owner's choice,
+// so install.sh installs, and says so.
+func TestInstallWarnsWithoutTheMemoryController(t *testing.T) {
+	const warning = "memory limits are not enforced"
+	tests := []struct {
+		name    string
+		prepare func(in *installer)
+		warns   bool
+	}{
+		{name: "the memory controller", prepare: func(*installer) {}, warns: false},
+		{name: "no memory controller", prepare: func(in *installer) { in.controllers("cpuset cpu io pids") }, warns: true},
+		{name: "no cgroup v2", prepare: func(in *installer) { _ = os.Remove(in.path("sys/fs/cgroup/cgroup.controllers")) }, warns: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := newInstaller(t)
+			in.release("latest", "")
+			tt.prepare(in)
+			out, err := in.run("install.sh", "--public-url", "https://panel.example", "--proxy-group", in.group)
+			if err != nil {
+				t.Fatalf("install.sh: %v\n%s", err, out)
+			}
+			if got := strings.Contains(out, warning); got != tt.warns {
+				t.Errorf("install.sh warned %v, want %v:\n%s", got, tt.warns, out)
+			}
+			if tt.warns && !strings.Contains(out, "cgroup_enable=memory") {
+				t.Errorf("the warning does not say how to enable the controller:\n%s", out)
+			}
+		})
 	}
 }
 
