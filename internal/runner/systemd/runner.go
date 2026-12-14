@@ -1,6 +1,7 @@
 package systemd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,7 +35,7 @@ type Runner struct {
 	// Systemctl runs systemctl with args and returns its output; nil runs
 	// the real one. For tests.
 	Systemctl func(ctx context.Context, args ...string) (string, error)
-	// PollInterval overrides defaultPoll, for tests.
+	// PollInterval overrides defaultPoll when it is not zero, for tests.
 	PollInterval time.Duration
 }
 
@@ -107,12 +108,7 @@ func orDefault(log *slog.Logger) *slog.Logger {
 	return log
 }
 
-func (r *Runner) poll() time.Duration {
-	if r.PollInterval > 0 {
-		return r.PollInterval
-	}
-	return defaultPoll
-}
+func (r *Runner) poll() time.Duration { return cmp.Or(r.PollInterval, defaultPoll) }
 
 // instance is one server's unit, seen from the node through its console
 // socket.
