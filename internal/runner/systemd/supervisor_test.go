@@ -472,13 +472,34 @@ func TestSupervisorTellsSystemdItIsReady(t *testing.T) {
 	defer func() { _ = notify.Close() }()
 	sup := newSupervisor(t)
 	sup.Notify = addr
-	start(t, sup)
+	var log logs
+	sup.Log = log.logger()
+	r := start(t, sup)
 
 	_ = notify.SetReadDeadline(time.Now().Add(waitTimeout))
 	buf := make([]byte, 256)
 	n, err := notify.Read(buf)
 	if err != nil || string(buf[:n]) != "READY=1" {
 		t.Errorf("notify socket got %q, %v; want READY=1", buf[:n], err)
+	}
+	r.stop(t)
+	if strings.Contains(log.String(), "level=WARN") {
+		t.Errorf("a READY=1 that reached systemd logged:\n%s", log.String())
+	}
+}
+
+func TestSupervisorRunsWhenSystemdCannotBeTold(t *testing.T) {
+	// The notify socket is systemd's; if it is gone, the server runs
+	// anyway and the journal says why the start may time out.
+	sup := newSupervisor(t)
+	sup.Notify = filepath.Join(socketDir(t), "no-notify")
+	var log logs
+	sup.Log = log.logger()
+	r := start(t, sup)
+	readUntil(t, dial(t, sup), doneLine)
+	r.stop(t)
+	if got := log.String(); !strings.Contains(got, `level=WARN msg="telling systemd the server started"`) || !strings.Contains(got, "no-notify") {
+		t.Errorf("logs = %q, want the failed notify as a warning", got)
 	}
 }
 
