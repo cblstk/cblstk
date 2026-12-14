@@ -7,7 +7,7 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> Status: early development, at M3 (v0.3.0): the panel starts and stops servers
+> Status: early development, at M3 (v0.3.1): the panel starts and stops servers
 > and shows a live console in the browser, with local accounts, two-factor login and per-server
 > roles. On a systemd machine, such as a Raspberry Pi, each server runs as its own unit with a
 > memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
@@ -201,8 +201,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.0/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.0/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.1/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.1/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -288,7 +288,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M0](docs/plans/M0.md) | Repo, CI building amd64 and arm64, the skeleton | done |
 | [M1](docs/plans/M1.md) | Start and stop a server, live console in the browser | done, released as v0.1.0 and v0.1.1 |
 | [M2](docs/plans/M2.md) | Accounts, two-factor login, sessions, per-server roles, admin pages, running behind a reverse proxy | done, released as v0.2.0 |
-| [M3](docs/plans/M3.md) | The systemd runner (memory limit and a dedicated user per server), servers that outlive cblstk, the panel on a Unix socket, install.sh and update.sh | done, released as v0.3.0 |
+| [M3](docs/plans/M3.md) | The systemd runner (memory limit and a dedicated user per server), servers that outlive cblstk, the panel on a Unix socket, install.sh and update.sh | done, released as v0.3.0; v0.3.1 fixes what the first install on a Pi found |
 | M4 | Backups, server stats, servers that sleep when empty and wake on join | next |
 | M5 | Creating servers in the panel, Modrinth, OIDC login (Forgejo), a Docker image | planned |
 
