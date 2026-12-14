@@ -50,7 +50,7 @@ EOF
 	exit 2
 }
 
-public_url= proxy_group= version= binary= update=
+public_url='' proxy_group='' version='' binary='' update=''
 while [ $# -gt 0 ]; do
 	case $1 in
 	--public-url | --proxy-group | --version | --binary)
