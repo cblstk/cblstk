@@ -37,7 +37,14 @@ type Supervisor struct {
 // It returns the exit status for the supervisor to exit with: java's own,
 // or 1 when a signal killed it.
 func (s *Supervisor) Run(ctx context.Context) (int, error) {
-	spec, err := s.provision(ctx)
+	// The process runner wants the world strictly inside its root, both
+	// resolved. With DynamicUser=, a system unit's world is a symlink into
+	// /var/lib/private, so the root is the resolved world's parent.
+	world, err := filepath.EvalSymlinks(s.World)
+	if err != nil {
+		return 1, fmt.Errorf("world: %w", err)
+	}
+	spec, err := s.provision(ctx, world)
 	if err != nil {
 		return 1, err
 	}
@@ -45,8 +52,8 @@ func (s *Supervisor) Run(ctx context.Context) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	spec.Dir = s.World
-	proc := &runner.Process{Root: filepath.Dir(s.World), KillGrace: s.KillGrace}
+	spec.Dir = world
+	proc := &runner.Process{Root: filepath.Dir(world), KillGrace: s.KillGrace}
 	inst, err := proc.Start(ctx, spec)
 	if err != nil {
 		_ = ln.Close()
@@ -92,9 +99,9 @@ func (s *Supervisor) wait(ctx context.Context, inst runner.Instance) (int, error
 }
 
 // provision gets the spec and the template from the node and writes the
-// template into the world.
-func (s *Supervisor) provision(ctx context.Context) (runner.Spec, error) {
-	world, err := os.OpenRoot(s.World)
+// template into the world, dir.
+func (s *Supervisor) provision(ctx context.Context, dir string) (runner.Spec, error) {
+	world, err := os.OpenRoot(dir)
 	if err != nil {
 		return runner.Spec{}, fmt.Errorf("world: %w", err)
 	}

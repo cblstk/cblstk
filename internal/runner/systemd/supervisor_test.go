@@ -463,6 +463,57 @@ func TestSupervisorCopiesTheTemplateFirst(t *testing.T) {
 	wantTree(t, sup.World, map[string]string{jar: "", "eula.txt": "eula=true\n", templateMarker: ""})
 }
 
+// With DynamicUser=, a system unit's StateDirectory is a symlink into
+// /var/lib/private: /var/lib/cblstk-servers/1 -> ../private/cblstk-servers/1.
+func TestSupervisorRunsInASymlinkedWorld(t *testing.T) {
+	lib := t.TempDir()
+	real := filepath.Join(lib, "private", "cblstk-servers", "1")
+	link := filepath.Join(lib, "cblstk-servers", "1")
+	for _, dir := range []string{real, filepath.Dir(link)} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("../private/cblstk-servers/1", link); err != nil {
+		t.Fatal(err)
+	}
+	sup := newSupervisor(t)
+	sup.World = link
+	start(t, sup)
+
+	readUntil(t, dial(t, sup), doneLine)
+	wantTree(t, real, map[string]string{jar: "", "eula.txt": "eula=true\n", templateMarker: ""})
+}
+
+func TestSupervisorRefusesAWorldThatIsNoDirectory(t *testing.T) {
+	tests := []struct {
+		name  string
+		world func(t *testing.T) string
+	}{
+		{name: "missing", world: func(t *testing.T) string {
+			return filepath.Join(t.TempDir(), "missing")
+		}},
+		{name: "a file", world: func(t *testing.T) string {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"world": ""})
+			return filepath.Join(dir, "world")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sup := newSupervisor(t)
+			sup.World = tt.world(t)
+
+			res := launch(t, sup).wait(t)
+
+			if res.err == nil || !strings.HasPrefix(res.err.Error(), "world: ") || res.code != 1 {
+				t.Errorf("Run = %d, %v; want 1 and a world error", res.code, res.err)
+			}
+			wantTree(t, sup.Runtime, map[string]string{})
+		})
+	}
+}
+
 func TestSupervisorTellsSystemdItIsReady(t *testing.T) {
 	addr := filepath.Join(socketDir(t), "notify")
 	notify, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: addr, Net: "unixgram"})
