@@ -239,7 +239,15 @@ func TestUpdate(t *testing.T) {
 	env := in.read("etc/cblstk/cblstk.env")
 	in.calls()
 	in.release("v9.8.7", "")
-	if err := os.WriteFile(in.path("usr/local/bin/cblstk"), []byte("old"), 0o755); err != nil {
+	// An older cblstk is installed, replaced as the scripts replace it: by a
+	// rename. Writing over the file would race with the kernel, which may
+	// still hold it busy (ETXTBSY) for a moment after install.sh's
+	// "cblstk version" has exited.
+	old := in.path("usr/local/bin/.cblstk-old")
+	if err := os.WriteFile(old, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(old, in.path("usr/local/bin/cblstk")); err != nil {
 		t.Fatal(err)
 	}
 
