@@ -48,12 +48,12 @@ func listenSocket(path string) (*net.UnixListener, error) {
 
 // checkNode makes sure the node's user is at the other end of conn.
 func checkNode(conn *net.UnixConn, nodeUID int) error {
-	uid, err := peerUID(conn)
+	cred, err := peerCred(conn)
 	if err != nil {
 		return err
 	}
-	if uid != nodeUID {
-		return fmt.Errorf("peer uid %d is not the node's", uid)
+	if int(cred.Uid) != nodeUID {
+		return fmt.Errorf("peer uid %d is not the node's", cred.Uid)
 	}
 	return nil
 }
@@ -179,15 +179,6 @@ func write(conn *net.UnixConn, p []byte) bool {
 	_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	_, err := conn.Write(p)
 	return err == nil
-}
-
-// peerUID is the UID of the process at the other end of conn.
-func peerUID(conn *net.UnixConn) (int, error) {
-	cred, err := peerCred(conn)
-	if err != nil {
-		return -1, err
-	}
-	return int(cred.Uid), nil
 }
 
 // peerCred is who is at the other end of conn, from the kernel
