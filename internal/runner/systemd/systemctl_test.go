@@ -30,6 +30,8 @@ func TestUnitID(t *testing.T) {
 		{unit: "cblstk-server@x.service"},
 		{unit: "cblstk-server@.service"},
 		{unit: "cblstk-server@1.socket"},
+		{unit: "cblstk-server@12"},
+		{unit: "cblstk-server@1a.service"},
 		{unit: "cblstk.service"},
 		{unit: "other-server@1.service"},
 		{unit: "cblstk-server@99999999999999999999.service"},

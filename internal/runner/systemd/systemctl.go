@@ -19,19 +19,11 @@ func UnitName(id int64) string {
 	return unitPrefix + strconv.FormatInt(id, 10) + unitSuffix
 }
 
-// unitID reads the server ID from a unit name UnitName made. Anything else,
-// leading zeros and signs included, is not a server unit.
+// unitID reads the server ID from a unit name UnitName made. A name it
+// would not write, with leading zeros or a sign, is not a server unit.
 func unitID(unit string) (int64, bool) {
-	s, ok := strings.CutPrefix(unit, unitPrefix)
-	if !ok {
-		return 0, false
-	}
-	s, ok = strings.CutSuffix(s, unitSuffix)
-	if !ok || s == "" || s[0] < '1' || s[0] > '9' || strings.Trim(s, "0123456789") != "" {
-		return 0, false
-	}
-	id, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
+	id, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(unit, unitPrefix), unitSuffix), 10, 64)
+	if err != nil || id < 1 || UnitName(id) != unit {
 		return 0, false
 	}
 	return id, true
