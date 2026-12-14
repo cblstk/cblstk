@@ -120,8 +120,13 @@ func TestCopyTemplateFirstStart(t *testing.T) {
 }
 
 func TestCopyTemplateKeepsPermissions(t *testing.T) {
-	template, world := newTemplate(t, map[string]string{jar: "jar", "run.sh": "#!/bin/sh\n", "private": "p"})
-	for name, mode := range map[string]os.FileMode{"run.sh": 0o755, "private": 0o600} {
+	// Exactly the template's, whatever the umask: 022 would take the
+	// group's write bit off.
+	old := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(old) })
+	template, world := newTemplate(t, map[string]string{jar: "jar", "run.sh": "#!/bin/sh\n", "private": "p", "shared": "s", "group/file": "f"})
+	modes := map[string]os.FileMode{"run.sh": 0o755, "private": 0o600, "shared": 0o664, "group": 0o775}
+	for name, mode := range modes {
 		if err := os.Chmod(filepath.Join(template, name), mode); err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +134,8 @@ func TestCopyTemplateKeepsPermissions(t *testing.T) {
 
 	copyTemplate(t, template, world)
 
-	for name, want := range map[string]os.FileMode{"run.sh": 0o755, "private": 0o600, jar: 0o644} {
+	modes[jar] = 0o644
+	for name, want := range modes {
 		info, err := os.Stat(filepath.Join(world, name))
 		if err != nil {
 			t.Fatal(err)
@@ -346,6 +352,14 @@ func TestCopyTemplateReportsFailures(t *testing.T) {
 		{name: "unreadable template directory", setup: func(t *testing.T, template, _ string) {
 			writeFiles(t, template, map[string]string{"locked/file": "f"})
 			chmod(t, filepath.Join(template, "locked"), 0o000)
+		}},
+		{name: "a world it cannot search", setup: func(t *testing.T, _, world string) {
+			chmod(t, world, 0o600) // it can open the world, not look inside
+		}},
+		{name: "a world directory it cannot search", setup: func(t *testing.T, template, world string) {
+			writeFiles(t, template, map[string]string{"config/server.toml": "t"})
+			writeFiles(t, world, map[string]string{"config/own.toml": "o"})
+			chmod(t, filepath.Join(world, "config"), 0o600)
 		}},
 		{name: "a directory where the world's jar goes", setup: func(t *testing.T, template, world string) {
 			copyTemplate(t, template, world)
