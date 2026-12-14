@@ -54,46 +54,6 @@ func reserved(name string) bool {
 	return base == templateMarker || strings.HasSuffix(base, partSuffix)
 }
 
-// CopyTemplate brings a server's world directory up to date with its
-// template directory, which holds the jar and the starting files: the
-// template is packed as the node sends it and unpacked as the supervisor
-// receives it.
-//
-// Until the world holds the marker, every file and directory of the
-// template the world lacks is copied, and nothing in the world is
-// overwritten; then the marker is written. Running it again after a crash
-// finishes the copy. After that, only the jar is copied again, when its size
-// or modification time differs from the template's. Symlinks and special
-// files in the template are never copied, and nothing is written outside the
-// world directory.
-func CopyTemplate(template, world, jar string) error {
-	dst, err := os.OpenRoot(world)
-	if err != nil {
-		return fmt.Errorf("world: %w", err)
-	}
-	defer func() { _ = dst.Close() }()
-	n, err := worldNeed(dst)
-	if err != nil {
-		return err
-	}
-	pr, pw := io.Pipe()
-	packed := make(chan error, 1)
-	go func() {
-		err := packTemplate(pw, template, jar, n)
-		_ = pw.CloseWithError(err)
-		packed <- err
-	}()
-	unpackErr := unpackTemplate(pr, dst, jar, n)
-	_ = pr.CloseWithError(errUnpacked)
-	if err := <-packed; err != nil && !errors.Is(err, errUnpacked) {
-		return err
-	}
-	return unpackErr
-}
-
-// errUnpacked tells a packer its reader has stopped reading.
-var errUnpacked = errors.New("the world stopped reading the template")
-
 // packTemplate writes template as a tar stream for a world that needs n:
 // its directories and regular files, or only the jar. Symlinks, special
 // files and reserved names are left out, and no link is ever followed.
@@ -176,10 +136,18 @@ func (p packer) add(name string, info fs.FileInfo) error {
 	return err
 }
 
-// unpackTemplate writes the template stream r into world, which needs n,
-// by the rules CopyTemplate gives. It accepts directories and regular files
-// only, with names inside the world that are not reserved, and exactly one
-// jar; for needJar, nothing but the jar. The marker comes last.
+// unpackTemplate writes the template stream r into world, which needs n:
+// it brings a server's world directory up to date with its template
+// directory, which holds the jar and the starting files.
+//
+// Until the world holds the marker, every file and directory of the
+// template the world lacks is written, and nothing in the world is
+// overwritten; then the marker is written. Unpacking again after a crash
+// finishes the copy. After that, only the jar is written again, when its
+// size or modification time differs from the template's. It accepts
+// directories and regular files only, with names inside the world that
+// are not reserved, and exactly one jar; for needJar, nothing but the jar.
+// Nothing is written outside the world directory.
 func unpackTemplate(r io.Reader, world *os.Root, jar string, n need) error {
 	u := unpacker{dst: world, jar: jar, need: n, skipped: map[string]bool{}}
 	tr := tar.NewReader(r)

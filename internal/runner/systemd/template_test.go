@@ -72,10 +72,34 @@ func readTree(t *testing.T, dir string) map[string]string {
 	return tree
 }
 
+// copyTemplateTo brings world up to date with template, as a start does:
+// the node packs what the world needs, and the supervisor unpacks it.
+func copyTemplateTo(template, world, jar string) error {
+	dst, err := os.OpenRoot(world)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dst.Close() }()
+	n, err := worldNeed(dst)
+	if err != nil {
+		return err
+	}
+	pr, pw := io.Pipe()
+	packed := make(chan struct{})
+	go func() {
+		defer close(packed)
+		_ = pw.CloseWithError(packTemplate(pw, template, jar, n))
+	}()
+	err = unpackTemplate(pr, dst, jar, n)
+	_ = pr.Close() // a packer still writing stops
+	<-packed
+	return err
+}
+
 func copyTemplate(t *testing.T, template, world string) {
 	t.Helper()
-	if err := CopyTemplate(template, world, jar); err != nil {
-		t.Fatalf("CopyTemplate: %v", err)
+	if err := copyTemplateTo(template, world, jar); err != nil {
+		t.Fatalf("copy the template: %v", err)
 	}
 }
 
@@ -299,9 +323,9 @@ func TestCopyTemplateRefusesABadJar(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			template, world := newTemplate(t, map[string]string{jar: "jar", "mods/a.jar": "mod a"})
-			err := CopyTemplate(template, world, tt.jar)
+			err := copyTemplateTo(template, world, tt.jar)
 			if !errors.Is(err, runner.ErrInvalidSpec) {
-				t.Errorf("CopyTemplate(jar %q) = %v, want ErrInvalidSpec", tt.jar, err)
+				t.Errorf("copy with jar %q = %v, want ErrInvalidSpec", tt.jar, err)
 			}
 			wantTree(t, world, map[string]string{})
 		})
@@ -311,11 +335,11 @@ func TestCopyTemplateRefusesABadJar(t *testing.T) {
 func TestCopyTemplateMissingDirectories(t *testing.T) {
 	template, world := newTemplate(t, map[string]string{jar: "jar"})
 	missing := filepath.Join(t.TempDir(), "missing")
-	if err := CopyTemplate(missing, world, jar); err == nil {
-		t.Error("CopyTemplate from a missing template: no error")
+	if err := copyTemplateTo(missing, world, jar); err == nil {
+		t.Error("copying from a missing template: no error")
 	}
-	if err := CopyTemplate(template, missing, jar); err == nil {
-		t.Error("CopyTemplate into a missing world: no error")
+	if err := copyTemplateTo(template, missing, jar); err == nil {
+		t.Error("copying into a missing world: no error")
 	}
 }
 
@@ -373,8 +397,8 @@ func TestCopyTemplateReportsFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			template, world := newTemplate(t, map[string]string{jar: "jar v1", "eula.txt": "eula=true\n"})
 			tt.setup(t, template, world)
-			if err := CopyTemplate(template, world, jar); err == nil {
-				t.Error("CopyTemplate: no error")
+			if err := copyTemplateTo(template, world, jar); err == nil {
+				t.Error("copying the template: no error")
 			}
 		})
 	}
