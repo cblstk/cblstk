@@ -33,6 +33,8 @@ type fakeSystemd struct {
 	fail  map[string]error // a verb that fails, with its error
 	mem   string           // MemoryCurrent for active units
 	pid   int              // MainPID of units that run; 0 means this process, where the supervisors run
+
+	logs logs // what its runners log
 }
 
 type fakeUnit struct {
@@ -60,7 +62,7 @@ func (f *fakeSystemd) runner() *Runner {
 	return &Runner{
 		Mode:         ModeSystem,
 		Runtime:      f.runtime,
-		Log:          slog.New(slog.DiscardHandler),
+		Log:          f.logs.logger(),
 		Systemctl:    f.run,
 		PollInterval: 10 * time.Millisecond,
 	}
@@ -351,6 +353,44 @@ func TestRunnerLifecycle(t *testing.T) {
 	}
 	if _, err := inst.Stats(); !errors.Is(err, runner.ErrExited) {
 		t.Errorf("Stats after the exit = %v, want ErrExited", err)
+	}
+	if logs := f.logs.String(); logs != "" {
+		t.Errorf("a start and a stop that went well logged:\n%s", logs)
+	}
+}
+
+func TestRunnerStartsWhenResetFailedFails(t *testing.T) {
+	// A unit that never ran has nothing to reset: no reason not to start,
+	// and only worth a debug line.
+	f := newFakeSystemd(t)
+	f.fail["reset-failed"] = errors.New("Unit cblstk-server@12.service not loaded.")
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 12))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	collect(inst).waitFor(t, doneLine)
+	if logs := f.logs.String(); !strings.Contains(logs, "level=DEBUG msg=reset-failed") || !strings.Contains(logs, "not loaded") {
+		t.Errorf("logs = %q, want reset-failed's error at debug level", logs)
+	}
+}
+
+func TestRunnerStopThatSystemdRefuses(t *testing.T) {
+	f := newFakeSystemd(t)
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 13))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	collect(inst).waitFor(t, doneLine)
+	f.mu.Lock()
+	f.fail["stop"] = errors.New("Access denied")
+	f.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := inst.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Stop = %v, want the context's end: the unit still runs", err)
+	}
+	if logs := f.logs.String(); !strings.Contains(logs, "level=WARN msg=\"stop server unit\"") || !strings.Contains(logs, "Access denied") {
+		t.Errorf("logs = %q, want systemctl stop's error as a warning", logs)
 	}
 }
 
