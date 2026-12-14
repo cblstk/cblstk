@@ -167,7 +167,7 @@ server {
 
 	location / {
 		proxy_pass http://127.0.0.1:8080;
-		proxy_set_header Host $host;
+		proxy_set_header Host $http_host;   # as the browser sent it, with its port
 		proxy_set_header X-Forwarded-For $remote_addr;   # replaces whatever the client sent
 		proxy_http_version 1.1;
 		proxy_set_header Upgrade $http_upgrade;
@@ -177,8 +177,9 @@ server {
 }
 ```
 
-Without `proxy_set_header Host $host` the console's WebSocket is refused, and so is every form
-from a browser that does not send Fetch Metadata. Without the `X-Forwarded-For` line, nginx
+Without `proxy_set_header Host $http_host` the console's WebSocket is refused, and so is every
+form from a browser that does not send Fetch Metadata. `$host` would do on port 443, but it drops
+the port: with a public URL like `https://panel.example:8443`, cblstk would refuse every request. Without the `X-Forwarded-For` line, nginx
 passes on whatever the client sent there, so a client could choose the address its login attempts
 count against.
 
