@@ -229,21 +229,26 @@ func (u *unpacker) entry(hdr *tar.Header, r io.Reader) error {
 }
 
 // copyMissing writes the template entry name, whose content r holds, if the
-// world lacks it and it is not inside a skipped directory.
+// world lacks it and it is not inside a skipped directory. Where the world
+// has a file and the template a directory, the directory is skipped: the
+// world's own file wins.
 func (u *unpacker) copyMissing(name string, hdr *tar.Header, r io.Reader) error {
 	if u.underSkipped(name) {
 		return nil
 	}
-	missing, err := u.missing(name, hdr.Typeflag == tar.TypeDir)
-	if errors.Is(err, fs.SkipDir) {
+	isDir := hdr.Typeflag == tar.TypeDir
+	have, err := u.dst.Lstat(name)
+	switch {
+	case err == nil && isDir && !have.IsDir():
 		u.skipped[name] = true
 		return nil
-	}
-	if err != nil || !missing {
+	case err == nil:
+		return nil
+	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
 	perm := fs.FileMode(hdr.Mode).Perm()
-	if hdr.Typeflag == tar.TypeDir {
+	if isDir {
 		return u.mkdir(name, perm)
 	}
 	return u.copyFile(name, perm, hdr.ModTime, r)
@@ -270,22 +275,6 @@ func (u *unpacker) underSkipped(name string) bool {
 		}
 	}
 	return false
-}
-
-// missing reports whether the world lacks name. Where the world has a file
-// and the template a directory, the directory is skipped: the world's own
-// file wins.
-func (u *unpacker) missing(name string, isDir bool) (bool, error) {
-	have, err := u.dst.Lstat(name)
-	switch {
-	case err == nil && isDir && !have.IsDir():
-		return false, fs.SkipDir
-	case err == nil:
-		return false, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return true, nil
-	}
-	return false, err
 }
 
 // updateJar writes the jar r holds unless the world's has the same size
