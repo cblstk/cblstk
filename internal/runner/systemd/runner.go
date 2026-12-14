@@ -1,10 +1,12 @@
 package systemd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"path/filepath"
@@ -216,19 +218,19 @@ func (i *instance) stream() bool {
 	if !ok {
 		return false
 	}
-	buf := make([]byte, 4096)
-	for {
-		n, err := conn.Read(buf)
-		if n > 0 {
-			i.out <- append([]byte(nil), buf[:n]...)
-		}
-		if err != nil {
-			break
-		}
-	}
+	_, _ = io.Copy(outWriter(i.out), conn) // until the connection ends, whatever the reason
 	i.setConn(nil)
 	_ = conn.Close()
 	return !i.detached() && i.active()
+}
+
+// outWriter sends each write to an instance's Output, as a copy: the
+// writer reuses its buffer. io.Copy never writes an empty chunk.
+type outWriter chan<- []byte
+
+func (w outWriter) Write(p []byte) (int, error) {
+	w <- bytes.Clone(p)
+	return len(p), nil
 }
 
 // connect dials the console until it answers, the unit is no longer
