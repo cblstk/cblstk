@@ -247,7 +247,10 @@ func TestServeOnUnixSocket(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", path)
 		},
 	}}
-	for host, want := range map[string]int{"panel.example": http.StatusOK, "localhost": http.StatusForbidden} {
+	// Only the proxy reaches the socket, and it passes on the public host:
+	// no loopback Host is the panel's there, not even one whose empty port
+	// matches the socket's lack of a TCP port.
+	for host, want := range map[string]int{"panel.example": http.StatusOK, "localhost": http.StatusForbidden, "localhost:": http.StatusForbidden, "127.0.0.1:": http.StatusForbidden} {
 		req, err := http.NewRequest(http.MethodGet, "http://socket/login", nil)
 		if err != nil {
 			t.Fatal(err)
