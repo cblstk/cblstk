@@ -45,7 +45,7 @@ type Adopted struct {
 }
 
 // Detacher is an instance that can let go of its server and leave it
-// running. After Detach, Output closes and Wait returns ErrDetached.
+// running. After Detach, Output closes and Wait returns -1 and ErrDetached.
 type Detacher interface {
 	Detach() error
 }
@@ -61,8 +61,10 @@ type Instance interface {
 	// after the kill grace. It returns when the process has exited or ctx
 	// ends; the escalation continues either way. Safe to call more than once.
 	Stop(ctx context.Context) error
-	// Wait blocks until the process exits and returns its exit code, -1 when
-	// a signal ended it. Safe to call more than once.
+	// Wait blocks until the process exits and returns its exit code: -1
+	// when a signal ended it, or when there is none, such as after a start
+	// that failed or a Detach, with an error that says why. Safe to call
+	// more than once.
 	Wait() (exitCode int, err error)
 	// Stats reports resource usage while the process runs.
 	Stats() (Stats, error)

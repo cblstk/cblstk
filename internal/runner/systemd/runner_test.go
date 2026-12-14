@@ -418,8 +418,8 @@ func TestRunnerStartThatFails(t *testing.T) {
 	}
 	out := collect(inst)
 	out.waitClosed(t)
-	if code, err := waitExit(t, inst); err == nil || !strings.Contains(err.Error(), "failed") {
-		t.Errorf("Wait = %d, %v; want the start's error", code, err)
+	if code, err := waitExit(t, inst); code != -1 || err == nil || !strings.Contains(err.Error(), "failed") {
+		t.Errorf("Wait = %d, %v; want -1, no exit code, and the start's error", code, err)
 	}
 }
 
@@ -516,8 +516,8 @@ func TestRunnerTakesBackRunningServers(t *testing.T) {
 		t.Fatalf("Detach: %v", err)
 	}
 	firstOut.waitClosed(t)
-	if _, err := waitExit(t, first); !errors.Is(err, runner.ErrDetached) {
-		t.Errorf("Wait after Detach = %v, want ErrDetached", err)
+	if code, err := waitExit(t, first); code != -1 || !errors.Is(err, runner.ErrDetached) {
+		t.Errorf("Wait after Detach = %d, %v; want -1, no exit code, and ErrDetached", code, err)
 	}
 	if got := f.callsOf("stop"); len(got) != 0 {
 		t.Errorf("Detach stopped the unit: %q", got)
