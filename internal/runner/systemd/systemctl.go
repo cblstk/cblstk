@@ -105,8 +105,9 @@ func unitExit(props map[string]string) (code int, done bool) {
 // templateUnit is the server units' template, as systemctl cat names it.
 const templateUnit = unitPrefix + unitSuffix
 
-// CheckUnit makes sure the installed server unit runs cblstk run-server, and
-// one that gets its spec and template from the node: a unit from before
+// CheckUnit makes sure the installed server unit runs cblstk run-server -id
+// %i, so each instance supervises the server its name gives, and that it
+// gets its spec and template from the node: a unit from before
 // provision.sock passes -specs, which run-server no longer takes.
 func (r *Runner) CheckUnit(ctx context.Context) error {
 	out, err := r.systemctl(ctx, "cat", templateUnit)
@@ -129,13 +130,17 @@ func unitExec(out string) []string {
 	return strings.Fields(exec)
 }
 
+// serverExec is what a server unit runs after the cblstk binary: the
+// supervisor of the server the instance name gives.
+var serverExec = []string{"run-server", "-id", "%i"}
+
 // checkExec checks a server unit's ExecStart fields.
 func checkExec(fields []string) error {
 	switch {
-	case len(fields) < 2 || fields[1] != "run-server":
-		return fmt.Errorf("%s does not run cblstk run-server: reinstall it (cblstk units)", templateUnit)
 	case slices.Contains(fields, "-specs"):
 		return fmt.Errorf("%s is from an older cblstk (it passes -specs): reinstall it (cblstk units)", templateUnit)
+	case len(fields) == 0 || !slices.Equal(fields[1:], serverExec):
+		return fmt.Errorf("%s does not run cblstk run-server -id %%i: reinstall it (cblstk units)", templateUnit)
 	}
 	return nil
 }

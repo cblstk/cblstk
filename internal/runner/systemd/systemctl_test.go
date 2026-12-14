@@ -153,6 +153,8 @@ func TestRunnerCheckUnit(t *testing.T) {
 		{name: "a drop-in brings -specs back", out: installed + dropIn + "ExecStart=/opt/cblstk run-server -id %i -specs /srv\n", wantErr: "-specs"},
 		{name: "not cblstk's unit", out: "[Service]\nExecStart=/bin/sh -c 'run-server'\n", wantErr: "does not run cblstk run-server"},
 		{name: "no ExecStart", out: "[Service]\nType=notify\n", wantErr: "does not run cblstk run-server"},
+		{name: "run-server without -id", out: "[Service]\nExecStart=/opt/cblstk run-server\n", wantErr: "does not run cblstk run-server -id %i"},
+		{name: "every instance the same server", out: "[Service]\nExecStart=/opt/cblstk run-server -id 1\n", wantErr: "does not run cblstk run-server -id %i"},
 		{name: "not installed", err: errors.New("No files found for cblstk-server@.service."), wantErr: "No files found"},
 	}
 	for _, tt := range tests {
