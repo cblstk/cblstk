@@ -194,7 +194,10 @@ proxy's group can open, so no other local process can reach it or choose the add
 attempts count against.
 
 It needs systemd, polkit 0.106 or later (Raspberry Pi OS and Debian 12 have it) and a TLS
-reverse proxy on the same machine. Servers need Java 21:
+reverse proxy on the same machine. Servers need Java 21. The memory limit needs the kernel's
+memory controller, which a Raspberry Pi's kernel leaves off: without it install.sh warns, and
+servers run with no limit but java's heap. To turn it on, add `cgroup_enable=memory
+cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless
@@ -211,6 +214,9 @@ only paths named `cblstk` and never replaces a file it did not write. `--proxy-g
 group the proxy runs as (`caddy` for Caddy, `www-data` for nginx on Debian); cblstk joins it to
 give the socket to it. Run install.sh again to change the URL or the group.
 
+cblstk's commands keep their data in `./dev-data` unless told otherwise, so on an installed
+system run them as the `cblstk` user with `-data /var/lib/cblstk`, as above.
+
 Point the proxy at the socket. Caddy:
 
 ```caddyfile
@@ -219,7 +225,9 @@ panel.example {
 }
 ```
 
-nginx, as in [Behind a reverse proxy](#behind-a-reverse-proxy), with the socket:
+nginx: the `map` and `server` blocks from [Behind a reverse proxy](#behind-a-reverse-proxy),
+with this `proxy_pass` in place of the one to `127.0.0.1:8080`. The service listens only on
+the socket, so with the other one nginx answers 502:
 
 ```nginx
 		proxy_pass http://unix:/run/cblstk/panel.sock;
@@ -238,13 +246,17 @@ and a template may hold secrets such as an RCON password:
 ```sh
 sudo install -d -o cblstk -g cblstk -m 0700 /var/lib/cblstk/servers/survival
 sudo install -o cblstk -g cblstk -m 0600 server.jar eula.txt server.properties /var/lib/cblstk/servers/survival/
-sudo -u cblstk cblstk server add -data /var/lib/cblstk -name survival -jar server.jar -mem 4096
+sudo -u cblstk cblstk server add -data /var/lib/cblstk -name survival -jar server.jar -mem 4096 -port 25566
 ```
+
+`-port` is the port the panel shows; cblstk does not read it from `server.properties`, so give
+the same one (the default is 25565).
 
 `-mem` is the Java heap; the unit's memory limit is the heap plus a quarter of it, at least
 512 MB, for the JVM's own memory. A server that goes over it is killed and shows as crashed.
-To change a running server's settings, edit them in its world directory as root, then restart
-it from the panel. Logs are in the journal: `journalctl -u cblstk` and `journalctl -u
+To change a server's settings after its first start, edit them in its world directory as root
+with an editor, then restart it from the panel. Not with `sed -i`, which leaves a new file owned
+by root that the server cannot write. Logs are in the journal: `journalctl -u cblstk` and `journalctl -u
 cblstk-server@<id>`.
 
 ### Updating
