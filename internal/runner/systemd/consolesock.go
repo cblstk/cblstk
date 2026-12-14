@@ -137,12 +137,18 @@ func (c *consoleServer) serve(conn *net.UnixConn) {
 	}
 }
 
+// maxLine bounds a line the node sends. It is more than a command
+// (console.MaxCommand) and its newline, so a line too long for a command
+// is read whole, then refused by ValidCommand: conn closes with nothing
+// unread, and the node sees the connection end, not a reset.
+const maxLine = 4096
+
 // readCommands sends each line read from conn to the server, until conn
 // ends or a line is not a valid command; then it closes conn.
 func (c *consoleServer) readCommands(conn *net.UnixConn) {
 	defer func() { _ = conn.Close() }()
 	lines := bufio.NewScanner(conn)
-	lines.Buffer(make([]byte, 0, 4096), console.MaxCommand+1) // a command and its newline
+	lines.Buffer(make([]byte, maxLine), maxLine)
 	lines.Split(splitNewline)
 	for lines.Scan() {
 		cmd := lines.Text()
