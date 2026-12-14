@@ -577,6 +577,94 @@ func TestRunnerDetachAsksSystemdNothingMore(t *testing.T) {
 	}
 }
 
+func TestRunnerDetachWhileTheConsoleDoesNotAnswer(t *testing.T) {
+	// The unit runs, but its supervisor does not serve the console yet:
+	// cblstk shuts down while the instance waits to try again.
+	f := newFakeSystemd(t)
+	f.units["cblstk-server@16.service"] = &fakeUnit{active: "active", done: make(chan struct{})}
+	adopted, err := f.runner().Running(context.Background())
+	if err != nil || len(adopted) != 1 {
+		t.Fatalf("Running = %+v, %v; want server 16", adopted, err)
+	}
+	inst := adopted[0].Inst
+	out := collect(inst)
+	waitFor(t, func() bool { return len(f.callsOf("show")) > 0 }, "the instance to find no console and ask whether the unit runs")
+
+	if err := inst.(runner.Detacher).Detach(); err != nil {
+		t.Fatalf("Detach: %v", err)
+	}
+	out.waitClosed(t)
+	if code, err := waitExit(t, inst); code != -1 || !errors.Is(err, runner.ErrDetached) {
+		t.Errorf("Wait = %d, %v; want -1 and ErrDetached", code, err)
+	}
+	if logs := f.logs.String(); logs != "" {
+		t.Errorf("a detach while waiting for the console logged:\n%s", logs)
+	}
+}
+
+func TestRunnerWaitsThroughFailedShows(t *testing.T) {
+	// The unit's console never answers, and systemctl show fails now and
+	// then: a run of maxShowFailures failures in a row ends the wait.
+	errShow := errors.New("Failed to connect to bus")
+	fails := func(n int) []string { return slices.Repeat([]string{""}, n) }
+	const ended = "ActiveState=inactive\nExecMainCode=1\nExecMainStatus=0"
+	tests := []struct {
+		name      string
+		ends      []string // what each show of how the unit ended answers in turn; "" fails
+		wantCode  int
+		wantErr   error
+		wantShows int
+	}{
+		{
+			name:     "fewer failures in a row than the limit",
+			ends:     slices.Concat(fails(maxShowFailures-1), []string{"ActiveState=active"}, fails(maxShowFailures-1), []string{ended}),
+			wantCode: 0, wantShows: 2 * maxShowFailures,
+		},
+		{
+			name:     "the limit in a row",
+			ends:     fails(maxShowFailures),
+			wantCode: -1, wantErr: errShow, wantShows: maxShowFailures,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var mu sync.Mutex
+			shows := 0
+			systemctl := func(_ context.Context, args ...string) (string, error) {
+				switch {
+				case args[0] != "show":
+					return "", fmt.Errorf("fake systemctl: unexpected %q", args)
+				case !slices.Contains(args, "ExecMainCode"):
+					return "", errShow // whether the unit runs, while there is no console
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				shows++
+				if shows > len(tt.ends) || tt.ends[shows-1] == "" {
+					return "", errShow
+				}
+				return tt.ends[shows-1], nil
+			}
+			var log logs
+			r := &Runner{Mode: ModeSystem, Runtime: socketDir(t), Log: log.logger(), Systemctl: systemctl, PollInterval: time.Millisecond}
+			inst := r.newInstance(17, nil)
+			collect(inst).waitClosed(t)
+			code, err := waitExit(t, inst)
+			if code != tt.wantCode || !errors.Is(err, tt.wantErr) || (tt.wantErr == nil && err != nil) {
+				t.Errorf("Wait = %d, %v; want %d, %v", code, err, tt.wantCode, tt.wantErr)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if shows != tt.wantShows {
+				t.Errorf("%d shows of how the unit ended, want %d", shows, tt.wantShows)
+			}
+			if !strings.Contains(log.String(), `level=WARN msg="server unit state"`) {
+				t.Errorf("logs = %q, want the failed state read as a warning", log.String())
+			}
+		})
+	}
+}
+
 func TestRunnerRunningSkipsUnitsNotRunning(t *testing.T) {
 	f := newFakeSystemd(t)
 	f.units["cblstk-server@6.service"] = &fakeUnit{active: "failed", done: make(chan struct{})}
