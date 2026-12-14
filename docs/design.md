@@ -110,4 +110,8 @@
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
-- M4 backups/stats/wake-on-join, M5 server creation, Modrinth, OIDC, Docker image
+- M4 backups/stats/wake-on-join
+- M5 the server's whole lifecycle in the panel: create (the jar downloaded for the chosen
+	version and loader), edit and delete; Modrinth, OIDC, Docker image. Deleting needs the node
+	to remove the server's files (a node API change) and ids that are never reused (a
+	migration), so a new server can never inherit a deleted one's world
