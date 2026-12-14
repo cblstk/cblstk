@@ -51,14 +51,16 @@ func (n need) String() string {
 // requestLine is the line a world that needs n asks with.
 func requestLine(n need) string { return provisionMagic + n.String() + "\n" }
 
+// requests are the request lines, and what the world that sends each needs.
+var requests = map[string]need{requestLine(needAll): needAll, requestLine(needJar): needJar}
+
 // parseRequest reads a request line.
 func parseRequest(line string) (need, error) {
-	for _, n := range []need{needAll, needJar} {
-		if line == requestLine(n) {
-			return n, nil
-		}
+	n, ok := requests[line]
+	if !ok {
+		return n, fmt.Errorf("provision: request %q is not %sfull or jar: are cblstk and its server unit the same version? (cblstk units)", line, provisionMagic)
 	}
-	return 0, fmt.Errorf("provision: request %q is not %sfull or jar: are cblstk and its server unit the same version? (cblstk units)", line, provisionMagic)
+	return n, nil
 }
 
 // readLine reads one line, its newline included, of at most limit bytes.
