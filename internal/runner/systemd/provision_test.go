@@ -37,6 +37,40 @@ func fakeSupervisor(t *testing.T, conn net.Conn, request, result string) <-chan 
 	return got
 }
 
+func TestParseRequestTakesTheLinesAsWritten(t *testing.T) {
+	// The request lines are the protocol between cblstk and its server
+	// units, which may come from different versions: they never change.
+	for line, want := range map[string]need{
+		"cblstk-provision 1 full\n": needAll,
+		"cblstk-provision 1 jar\n":  needJar,
+	} {
+		if got, err := parseRequest(line); got != want || err != nil {
+			t.Errorf("parseRequest(%q) = %v, %v; want %v", line, got, err, want)
+		}
+	}
+}
+
+func TestReadLine(t *testing.T) {
+	const limit = 8 // bytes, the newline included
+	tests := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{in: "ok\nrest", want: "ok\n"},
+		{in: strings.Repeat("a", limit-1) + "\n", want: strings.Repeat("a", limit-1) + "\n"},
+		{in: strings.Repeat("a", limit) + "\n", wantErr: true},
+		{in: "no newline", wantErr: true},
+		{in: "", wantErr: true},
+	}
+	for _, tt := range tests {
+		got, err := readLine(bufio.NewReader(strings.NewReader(tt.in)), limit)
+		if got != tt.want || (err != nil) != tt.wantErr {
+			t.Errorf("readLine(%q) = %q, %v; want %q, error %t", tt.in, got, err, tt.want, tt.wantErr)
+		}
+	}
+}
+
 func TestProvisionRefusesARequestItDoesNotKnow(t *testing.T) {
 	tests := []struct{ name, request string }{
 		{name: "another version", request: "cblstk-provision 2 full\n"},
