@@ -1,6 +1,7 @@
 package systemd
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -10,9 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/console"
@@ -303,6 +306,80 @@ func TestConsoleRefusesOtherUsers(t *testing.T) {
 	buf.End()
 }
 
+func TestSupervisorTakesTheLongestCommand(t *testing.T) {
+	sup := newSupervisor(t)
+	start(t, sup)
+	conn := dial(t, sup)
+	readUntil(t, conn, doneLine)
+	longest := "say " + strings.Repeat("a", console.MaxCommand-4)
+	send(t, conn, longest+"\n")
+	readUntil(t, conn, "command: "+longest)
+}
+
+// commandSink is a server that hands on the commands it gets, and fails
+// the ones that start with "fail".
+type commandSink struct {
+	runner.Instance // nothing else is called
+	got             chan string
+}
+
+func (c commandSink) SendCommand(cmd string) error {
+	c.got <- cmd
+	if strings.HasPrefix(cmd, "fail") {
+		return errors.New("the server has gone")
+	}
+	return nil
+}
+
+func TestConsoleLogsACommandTheServerRefuses(t *testing.T) {
+	path := filepath.Join(socketDir(t), SocketName)
+	ln, err := listenSocket(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := console.NewBuffer(1024)
+	sink := commandSink{got: make(chan string, 2)}
+	var log logs
+	srv := newConsoleServer(ln, buf, sink, os.Getuid(), log.logger())
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, conn, "fail now\nsay ok\n")
+	// The node's next command still goes through: the failure was the
+	// server's, not the node's.
+	for _, want := range []string{"fail now", "say ok"} {
+		select {
+		case got := <-sink.got:
+			if got != want {
+				t.Errorf("the server got %q, want %q", got, want)
+			}
+		case <-time.After(waitTimeout):
+			t.Fatalf("the server did not get %q", want)
+		}
+	}
+	buf.End()
+	srv.close()
+	if got := log.String(); strings.Count(got, `level=WARN msg="console command"`) != 1 || !strings.Contains(got, "the server has gone") {
+		t.Errorf("logs = %q, want one warning with the failed command's error", got)
+	}
+}
+
+func TestSplitNewlineAByteAtATime(t *testing.T) {
+	// A command can arrive in pieces: part of a line waits for the rest. A
+	// "\r" stays, for ValidCommand to refuse; a last line without a newline
+	// is no command.
+	lines := bufio.NewScanner(iotest.OneByteReader(strings.NewReader("say hi\nsay a\r\nlist\nno newline")))
+	lines.Split(splitNewline)
+	var got []string
+	for lines.Scan() {
+		got = append(got, lines.Text())
+	}
+	if want := []string{"say hi", "say a\r", "list"}; !slices.Equal(got, want) || lines.Err() != nil {
+		t.Errorf("lines = %q, %v; want %q", got, lines.Err(), want)
+	}
+}
+
 func TestSupervisorRefusesBadCommands(t *testing.T) {
 	tests := []struct {
 		name string
@@ -313,6 +390,7 @@ func TestSupervisorRefusesBadCommands(t *testing.T) {
 		{name: "carriage return", line: "say a\r\n"},
 		{name: "invalid utf-8", line: "say \xff\n"},
 		{name: "over 1 KiB", line: "say " + strings.Repeat("a", 1100) + "\n"},
+		{name: "one byte over 1 KiB", line: "say " + strings.Repeat("a", console.MaxCommand-3) + "\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
