@@ -110,3 +110,16 @@ var (
 	// ErrNoBackup: the server has no backup of that name.
 	ErrNoBackup = errors.New("no such backup")
 )
+
+// CanBackUp reports whether a server in state s can be backed up: one
+// without a process as it is, a running one once it has saved its world.
+// A starting or stopping one is busy.
+func (s State) CanBackUp() bool {
+	return s == StateRunning || s.CanRestore()
+}
+
+// CanRestore reports whether a server in state s can have its world
+// replaced: no process uses it.
+func (s State) CanRestore() bool {
+	return s == StateStopped || s == StateCrashed
+}

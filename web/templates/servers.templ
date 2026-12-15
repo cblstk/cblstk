@@ -49,6 +49,9 @@ templ Server(page ServerPage) {
 		@State(page.State)
 		@Stats(page.Stats)
 		@console(page.ConsoleURL, page.CanCommand)
+		if page.Backups != nil {
+			@Backups(*page.Backups)
+		}
 		if page.Access != nil {
 			@access(*page.Access)
 		}
@@ -106,6 +109,86 @@ templ access(a AccessView) {
 			</label>
 			<button type="submit">Grant</button>
 		</form>
+	</section>
+}
+
+// Backups lists a server's backups, with Back up now and, for owners,
+// Download, Restore and Delete. A restore is confirmed first. It refreshes
+// itself every 2 s while the node runs a task for the server. The forms
+// also work without JavaScript.
+templ Backups(v BackupsView) {
+	<section
+		id="server-backups"
+		class="settings"
+		data-testid="backups"
+		if v.Poll {
+			hx-get={ templ.URL(v.URL) }
+			hx-trigger="every 2s"
+			hx-swap="outerHTML"
+		}
+	>
+		<h2>Backups</h2>
+		if v.Notice != "" {
+			<p class="notice" role="status" data-testid="backup-notice">{ v.Notice }</p>
+		}
+		if v.Error != "" {
+			<p class="error" role="alert" data-testid="backup-error">{ v.Error }</p>
+		}
+		if v.Task != "" {
+			<p class="notice" role="status" data-testid="backup-task">{ v.Task }</p>
+		}
+		if v.Failed != "" {
+			<p class="error" data-testid="backup-failed">{ v.Failed }</p>
+		}
+		if v.Confirm != nil {
+			<form method="post" action={ templ.URL(v.Confirm.URL) } hx-post={ templ.URL(v.Confirm.URL) } hx-target="#server-backups" hx-swap="outerHTML" data-testid="restore-confirm">
+				<p>Replace the world with the backup of { v.Confirm.Label }? Everything saved since then is lost.</p>
+				<input type="hidden" name="confirm" value="yes"/>
+				<button type="submit">Restore</button>
+				<a href={ templ.URL(v.PageURL) } hx-get={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">Cancel</a>
+			</form>
+		}
+		<form method="post" action={ templ.URL(v.URL) } hx-post={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">
+			<button type="submit" data-testid="backup-now" disabled?={ !v.CanBackUp }>Back up now</button>
+		</form>
+		if len(v.Rows) == 0 {
+			<p data-testid="no-backups">No backups yet.</p>
+		} else {
+			<table class="users" data-testid="backup-list">
+				<thead>
+					<tr>
+						<th>Made</th>
+						<th>Kind</th>
+						<th>Size</th>
+						if v.Owner {
+							<th>Actions</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					for _, b := range v.Rows {
+						<tr data-testid="backup-row">
+							<td>{ b.Label }</td>
+							<td>{ b.Kind }</td>
+							<td>{ b.Size }</td>
+							if v.Owner {
+								<td class="actions">
+									<a href={ templ.URL(b.DownloadURL) } download data-testid="backup-download">Download</a>
+									if b.CanRestore {
+										<form method="post" action={ templ.URL(b.RestoreURL) } hx-post={ templ.URL(b.RestoreURL) } hx-target="#server-backups" hx-swap="outerHTML">
+											<button type="submit" data-testid="backup-restore">Restore</button>
+										</form>
+									}
+									<form method="post" action={ templ.URL(b.DeleteURL) } hx-post={ templ.URL(b.DeleteURL) } hx-target="#server-backups" hx-swap="outerHTML">
+										<button type="submit" data-testid="backup-delete">Delete</button>
+									</form>
+								</td>
+							}
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
 	</section>
 }
 

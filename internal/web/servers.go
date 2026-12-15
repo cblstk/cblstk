@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -28,6 +29,11 @@ type Panel interface {
 	SendCommand(ctx context.Context, by panel.Actor, id int64, cmd string) error
 	Console(ctx context.Context, by panel.Actor, id int64) (history []byte, live <-chan []byte, err error)
 	Stats(ctx context.Context, by panel.Actor, id int64) (panel.ServerStats, error)
+	Backups(ctx context.Context, by panel.Actor, id int64) (nodeapi.Backups, error)
+	BackUp(ctx context.Context, by panel.Actor, id int64) error
+	OpenBackup(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) (io.ReadCloser, error)
+	Restore(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) error
+	DeleteBackup(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) error
 }
 
 // pages serves the server list, server pages, state fragments, actions,
@@ -50,6 +56,11 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/console", p.console)
 	mux.HandleFunc("POST /servers/{id}/access/grant", p.changeAccess(grantRole))
 	mux.HandleFunc("POST /servers/{id}/access/revoke", p.changeAccess(revokeRole))
+	mux.HandleFunc("GET /servers/{id}/backups", p.serverBackups)
+	mux.HandleFunc("POST /servers/{id}/backups", p.backupAction("back up", backUp))
+	mux.HandleFunc("GET /servers/{id}/backups/{name}", p.download)
+	mux.HandleFunc("POST /servers/{id}/backups/{name}/restore", p.backupAction("restore", restoreBackup))
+	mux.HandleFunc("POST /servers/{id}/backups/{name}/delete", p.backupAction("delete", deleteBackup))
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -70,13 +81,21 @@ func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
 
 func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {
 	if srv, ok := p.server(w, r); ok {
-		p.renderServer(w, r, http.StatusOK, srv, templates.AccessView{})
+		p.renderServer(w, r, http.StatusOK, srv, pageNotes{})
 	}
 }
 
-// renderServer writes srv's page with status. Owners and admins also get
-// its access section, with access's notice or error.
-func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, access templates.AccessView) {
+// pageNotes are what the last change on a server page did, or why it
+// failed, for the section it changed.
+type pageNotes struct {
+	access  templates.AccessView
+	backups backupNote
+}
+
+// renderServer writes srv's page with status. Operators and better also
+// get its backups section, owners and admins its access section, each with
+// its notes.
+func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, notes pageNotes) {
 	by := actor(r)
 	page := templates.ServerPage{
 		Name: srv.Name, MemMB: srv.MemLimitMB, Port: srv.Port,
@@ -86,6 +105,11 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	if by.Admin {
 		page.Dir = srv.Dir // a path on the panel's machine
 	}
+	if panel.Can(by, srv.Role, panel.RoleOperator) {
+		backups := p.backups(r, srv, notes.backups)
+		page.Backups = &backups
+	}
+	access := notes.access
 	if panel.Can(by, srv.Role, panel.RoleOwner) {
 		grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
 		if err != nil {
@@ -140,13 +164,27 @@ func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64
 // actionError tells the user why an action failed. Only admins get the
 // cause, which can name paths on the panel's machine; the log has it too.
 func actionError(by panel.Actor, verb string, err error) string {
-	switch {
-	case by.Admin:
+	if by.Admin {
 		return fmt.Sprintf("Could not %s: %v", verb, err)
-	case errors.Is(err, nodeapi.ErrInvalidTransition):
-		return "Could not " + verb + ": not possible in its current state."
+	}
+	for _, e := range actionErrors {
+		if errors.Is(err, e.err) {
+			return "Could not " + verb + ": " + e.message
+		}
 	}
 	return "Could not " + verb + ": internal error."
+}
+
+// actionErrors are the node's refusals a user can act on, and what they
+// are told.
+var actionErrors = []struct {
+	err     error
+	message string
+}{
+	{nodeapi.ErrInvalidTransition, "not possible in its current state."},
+	{nodeapi.ErrBusy, "the server is busy: try again in a minute."},
+	{nodeapi.ErrRunning, "the server is running: stop it first."},
+	{nodeapi.ErrNoBackup, "that backup is gone."},
 }
 
 // server loads the server in the path, answering 404 or 500 itself when it

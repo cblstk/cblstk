@@ -1,0 +1,207 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
+)
+
+// backupLabel is how a backup is named on the page: when it was made.
+const backupLabel = "2006-01-02 15:04:05 UTC"
+
+// backupNote is what the last backup action did, or why it failed, and the
+// restore it asks the user to confirm, if any.
+type backupNote struct {
+	notice  string
+	err     string
+	confirm *nodeapi.BackupName
+}
+
+func (p *pages) serverBackups(w http.ResponseWriter, r *http.Request) {
+	srv, ok := p.server(w, r)
+	if !ok {
+		return
+	}
+	b, err := p.panel.Backups(r.Context(), actor(r), srv.ID)
+	if refused(w, r, err) {
+		return
+	}
+	p.render(w, r, templates.Backups(p.backupsOf(actor(r), srv, b, err, backupNote{})))
+}
+
+// backups reads srv's backups block for the user of r, with note.
+func (p *pages) backups(r *http.Request, srv panel.Server, note backupNote) templates.BackupsView {
+	by := actor(r)
+	b, err := p.panel.Backups(r.Context(), by, srv.ID)
+	return p.backupsOf(by, srv, b, err, note)
+}
+
+// backupsOf is backupsView, with a failure's cause logged.
+func (p *pages) backupsOf(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error, note backupNote) templates.BackupsView {
+	if err != nil {
+		p.log.Warn("server backups", "server_id", srv.ID, "err", err)
+	}
+	return backupsView(by, srv, b, err, note)
+}
+
+// backupsView is srv's backups block for by, from the node's backups b, or
+// its failure if err is set, with note. Backing up is offered while the
+// node runs no task and the server's state allows it, and Restore while
+// no process uses the world. The template offers Download, Restore and
+// Delete only to owners.
+func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error, note backupNote) templates.BackupsView {
+	base := serverURL(srv.ID) + "/backups"
+	v := templates.BackupsView{URL: base, PageURL: serverURL(srv.ID), Notice: note.notice, Error: note.err, Owner: panel.Can(by, srv.Role, panel.RoleOwner)}
+	if err != nil {
+		v.Error = "Backups are not available right now."
+		return v
+	}
+	idle := b.Task == nodeapi.TaskNone
+	v.Poll, v.Task = !idle, taskLine(b.Task)
+	v.CanBackUp = idle && srv.State.CanBackUp()
+	if !b.FailedAt.IsZero() {
+		v.Failed = "The last " + string(b.Failed) + " failed, at " + b.FailedAt.UTC().Format("2006-01-02 15:04 UTC") + "."
+	}
+	for _, backup := range b.List {
+		url := base + "/" + backup.Name.String()
+		v.Rows = append(v.Rows, templates.BackupRow{
+			Label: backup.Name.At().Format(backupLabel), Kind: kindLabel(backup.Name.Kind()), Size: formatBytes(backup.Size),
+			DownloadURL: url, RestoreURL: url + "/restore", DeleteURL: url + "/delete",
+			CanRestore: idle && srv.State.CanRestore(),
+		})
+	}
+	if note.confirm != nil {
+		v.Confirm = &templates.RestoreConfirm{
+			Label: note.confirm.At().Format(backupLabel), URL: base + "/" + note.confirm.String() + "/restore",
+		}
+	}
+	return v
+}
+
+// taskLine says what the node is doing with a server's world.
+func taskLine(t nodeapi.Task) string {
+	switch t {
+	case nodeapi.TaskBackup:
+		return "Backing up..."
+	case nodeapi.TaskRestore:
+		return "Restoring a backup..."
+	}
+	return ""
+}
+
+func kindLabel(k nodeapi.BackupKind) string {
+	if k == nodeapi.BackupAuto {
+		return "scheduled"
+	}
+	return "manual"
+}
+
+// backupAct does one backup action on server id, named in the path where
+// it takes one, and says what it did.
+type backupAct func(ctx context.Context, p Panel, by panel.Actor, id int64, name nodeapi.BackupName, form url.Values) (backupNote, error)
+
+func backUp(ctx context.Context, p Panel, by panel.Actor, id int64, _ nodeapi.BackupName, _ url.Values) (backupNote, error) {
+	return backupNote{notice: "Backing up."}, p.BackUp(ctx, by, id)
+}
+
+// restoreBackup asks the user to confirm, unless the form says yes: a
+// restore replaces the whole world.
+func restoreBackup(ctx context.Context, p Panel, by panel.Actor, id int64, name nodeapi.BackupName, form url.Values) (backupNote, error) {
+	if form.Get("confirm") != "yes" {
+		return backupNote{confirm: &name}, nil
+	}
+	return backupNote{notice: "Restoring the backup of " + name.At().Format(backupLabel) + "."}, p.Restore(ctx, by, id, name)
+}
+
+func deleteBackup(ctx context.Context, p Panel, by panel.Actor, id int64, name nodeapi.BackupName, _ url.Values) (backupNote, error) {
+	return backupNote{notice: "Deleted the backup of " + name.At().Format(backupLabel) + "."}, p.DeleteBackup(ctx, by, id, name)
+}
+
+// backupAction does act on the server in the path and answers with the
+// backups block (htmx) or the server page, with what act did or why it
+// failed. A refusal gets a bare 403 or 404, as does a name that is not a
+// backup's.
+func (p *pages) backupAction(verb string, act backupAct) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(r)
+		name, named := pathBackup(r)
+		if !ok || !named {
+			http.NotFound(w, r)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "bad form", http.StatusBadRequest)
+			return
+		}
+		by := actor(r)
+		note, err := act(r.Context(), p.panel, by, id, name, r.PostForm)
+		if refused(w, r, err) {
+			return
+		}
+		if err != nil {
+			p.log.Warn("backup action failed", "action", verb, "server_id", id, "err", err)
+			note = backupNote{err: actionError(by, verb, err)}
+		}
+		srv, ok := p.server(w, r)
+		if !ok {
+			return
+		}
+		if r.Header.Get("HX-Request") != "true" {
+			p.renderServer(w, r, http.StatusOK, srv, pageNotes{backups: note})
+			return
+		}
+		p.render(w, r, templates.Backups(p.backups(r, srv, note)))
+	}
+}
+
+// pathBackup reads the backup name in the path, if the route has one: ok
+// is false only for a name that is not a backup's.
+func pathBackup(r *http.Request) (name nodeapi.BackupName, ok bool) {
+	raw := r.PathValue("name")
+	if raw == "" {
+		return nodeapi.BackupName{}, true
+	}
+	name, err := nodeapi.ParseBackupName(raw)
+	return name, err == nil
+}
+
+// download sends a backup as a gzipped tar, to be saved, never shown. It
+// holds everything in the server's directory, so it is never cached.
+func (p *pages) download(w http.ResponseWriter, r *http.Request) {
+	name, named := pathBackup(r)
+	if !named {
+		http.NotFound(w, r)
+		return
+	}
+	srv, ok := p.server(w, r)
+	if !ok {
+		return
+	}
+	backup, err := p.panel.OpenBackup(r.Context(), actor(r), srv.ID, name)
+	switch {
+	case refused(w, r, err):
+		return
+	case errors.Is(err, nodeapi.ErrNoBackup):
+		http.NotFound(w, r)
+		return
+	case err != nil:
+		internalError(w, r, p.log, err)
+		return
+	}
+	defer func() { _ = backup.Close() }()
+	h := w.Header()
+	h.Set("Content-Type", "application/gzip")
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": srv.Name + "-" + name.String() + ".tar.gz"}))
+	h.Set("Cache-Control", "no-store")
+	if _, err := io.Copy(w, backup); err != nil {
+		p.log.Warn("download a backup", "server_id", srv.ID, "backup", name.String(), "err", err)
+	}
+}

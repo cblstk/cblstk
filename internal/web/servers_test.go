@@ -29,6 +29,11 @@ type fakePanel struct {
 	stats    panel.ServerStats
 	statsErr error // returned by Stats when set
 
+	backups    nodeapi.Backups
+	backupsErr error    // returned by Backups when set
+	backupErr  error    // returned by the backup actions when set
+	tasks      []string // the backup actions, as "restore 1 <name>"
+
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
 }

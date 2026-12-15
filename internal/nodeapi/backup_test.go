@@ -82,3 +82,26 @@ func TestBackupKindString(t *testing.T) {
 		}
 	}
 }
+
+func TestStateBackupAndRestore(t *testing.T) {
+	tests := []struct {
+		state       State
+		wantBackUp  bool
+		wantRestore bool
+	}{
+		{state: StateStopped, wantBackUp: true, wantRestore: true},
+		{state: StateCrashed, wantBackUp: true, wantRestore: true},
+		{state: StateRunning, wantBackUp: true, wantRestore: false},
+		{state: StateStarting},
+		{state: StateStopping},
+		{state: "bogus"},
+	}
+	for _, tt := range tests {
+		if got := tt.state.CanBackUp(); got != tt.wantBackUp {
+			t.Errorf("%q.CanBackUp() = %t, want %t", tt.state, got, tt.wantBackUp)
+		}
+		if got := tt.state.CanRestore(); got != tt.wantRestore {
+			t.Errorf("%q.CanRestore() = %t, want %t", tt.state, got, tt.wantRestore)
+		}
+	}
+}

@@ -51,7 +51,7 @@ func (p *pages) changeAccess(change accessChange) http.HandlerFunc {
 			view.Notice = ""
 		}
 		if srv, ok := p.server(w, r); ok {
-			p.renderServer(w, r, status, srv, view)
+			p.renderServer(w, r, status, srv, pageNotes{access: view})
 		}
 	}
 }

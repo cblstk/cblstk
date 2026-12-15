@@ -53,13 +53,12 @@ func (n *Local) Backup(_ context.Context, s nodeapi.Server, kind nodeapi.BackupK
 	if err != nil {
 		return fmt.Errorf("back up server %d: %w", s.ID, err)
 	}
-	var inst runner.Instance
-	switch srv.state {
-	case nodeapi.StateStopped, nodeapi.StateCrashed:
-	case nodeapi.StateRunning:
-		inst = srv.inst
-	default:
+	if !srv.state.CanBackUp() {
 		return fmt.Errorf("back up server %d: %w", s.ID, nodeapi.ErrBusy)
+	}
+	var inst runner.Instance // set while it runs: its world is saved first
+	if srv.state == nodeapi.StateRunning {
+		inst = srv.inst
 	}
 	name := nodeapi.NewBackupName(time.Now(), kind)
 	spec := runnerSpec(s)
@@ -89,11 +88,10 @@ func (n *Local) RestoreBackup(_ context.Context, s nodeapi.Server, name nodeapi.
 	if err != nil {
 		return fmt.Errorf("restore server %d: %w", s.ID, err)
 	}
-	switch srv.state {
-	case nodeapi.StateStopped, nodeapi.StateCrashed:
-	case nodeapi.StateRunning:
+	switch {
+	case srv.state == nodeapi.StateRunning:
 		return fmt.Errorf("restore server %d: %w", s.ID, nodeapi.ErrRunning)
-	default:
+	case !srv.state.CanRestore():
 		return fmt.Errorf("restore server %d: %w", s.ID, nodeapi.ErrBusy)
 	}
 	spec := runnerSpec(s)

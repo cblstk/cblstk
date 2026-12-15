@@ -36,9 +36,42 @@ type ServerPage struct {
 	Port       int
 	State      StateView
 	Stats      StatsView
-	ConsoleURL string      // the console WebSocket, relative to the page's origin
-	CanCommand bool        // the user may send console commands: show the input
-	Access     *AccessView // nil unless the user may manage the server's roles
+	ConsoleURL string       // the console WebSocket, relative to the page's origin
+	CanCommand bool         // the user may send console commands: show the input
+	Backups    *BackupsView // nil unless the user may see the server's backups
+	Access     *AccessView  // nil unless the user may manage the server's roles
+}
+
+// BackupsView is a server's backups block, for operators and better.
+type BackupsView struct {
+	URL       string // GET: a fresh BackupsView; POST: back up now
+	PageURL   string // the server page, to cancel a restore without JavaScript
+	Poll      bool   // a task runs: refresh until it ends
+	Task      string // what the node is doing with the world, if anything
+	Failed    string // the last task's failure, without its cause
+	Notice    string // what the last action did
+	Error     string // why the last action failed, or why there is no list
+	CanBackUp bool
+	Owner     bool            // show Download, Restore and Delete
+	Confirm   *RestoreConfirm // a restore to confirm, if asked for
+	Rows      []BackupRow     // newest first
+}
+
+// BackupRow is one backup in the list.
+type BackupRow struct {
+	Label       string // when it was made
+	Kind        string // manual or scheduled
+	Size        string
+	DownloadURL string
+	RestoreURL  string // POST; asks to confirm without confirm=yes
+	DeleteURL   string // POST
+	CanRestore  bool   // no task runs, and no process uses the world
+}
+
+// RestoreConfirm asks whether to replace the world with a backup.
+type RestoreConfirm struct {
+	Label string // the backup, by when it was made
+	URL   string // POST confirm=yes to restore
 }
 
 // StatsView is a server's stats block. Every value is formatted in Go.
