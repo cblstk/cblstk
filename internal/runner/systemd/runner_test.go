@@ -245,7 +245,7 @@ func newTemplateSpec(t *testing.T, id int64) runner.Spec {
 	t.Helper()
 	template := t.TempDir()
 	writeFiles(t, template, map[string]string{jar: ""})
-	return runner.Spec{ID: id, Dir: template, JavaPath: fakemcPath, Jar: jar, MemLimitMB: 512}
+	return runner.Spec{ID: id, Dir: template, JavaPath: fakemcPath, Jar: jar, MemLimitMB: 512, Port: 25565}
 }
 
 // output collects an instance's Output.
@@ -459,6 +459,7 @@ func TestRunnerStartRefuses(t *testing.T) {
 		{name: "no ID", change: func(s *runner.Spec) { s.ID = 0 }, wantErr: runner.ErrInvalidSpec},
 		{name: "no memory", change: func(s *runner.Spec) { s.MemLimitMB = 0 }, wantErr: runner.ErrInvalidSpec},
 		{name: "no java", change: func(s *runner.Spec) { s.JavaPath = "" }, wantErr: runner.ErrInvalidSpec},
+		{name: "no port", change: func(s *runner.Spec) { s.Port = 0 }, wantErr: runner.ErrInvalidSpec},
 		{name: "no jar in the template", change: func(s *runner.Spec) { s.Jar = "other.jar" }, wantErr: runner.ErrInvalidSpec},
 		{name: "systemd refuses the memory limit", change: func(*runner.Spec) {}, failing: "set-property"},
 	}

@@ -60,6 +60,7 @@ func fakeSpec(dir string) Spec {
 		JavaArgs:    []string{"-XX:+UseG1GC"},
 		Jar:         "server.jar",
 		MemLimitMB:  512,
+		Port:        25565,
 		StopTimeout: 500 * time.Millisecond,
 	}
 }
@@ -160,7 +161,7 @@ func TestProcessLifecycle(t *testing.T) {
 	root, dir := newServerDir(t)
 	inst, out := start(t, fakeSpec(dir), root)
 
-	out.waitFor(t, "args: -XX:+UseG1GC -Xmx512M -jar server.jar nogui")
+	out.waitFor(t, "args: -XX:+UseG1GC -Xmx512M -jar server.jar --port 25565 nogui")
 	out.waitFor(t, "stderr is captured")
 	out.waitFor(t, `Done (0.050s)! For help`)
 
@@ -363,6 +364,8 @@ func TestProcessStartRefusesBadSpecs(t *testing.T) {
 		{name: "no memory limit", give: func(s *Spec) { s.MemLimitMB = 0 }},
 		{name: "negative memory limit", give: func(s *Spec) { s.MemLimitMB = -1 }},
 		{name: "no java path", give: func(s *Spec) { s.JavaPath = "" }},
+		{name: "no port", give: func(s *Spec) { s.Port = 0 }},
+		{name: "port too high", give: func(s *Spec) { s.Port = 65536 }},
 		{name: "java not found", give: func(s *Spec) { s.JavaPath = "cblstk-no-such-java" }},
 	}
 	for _, tt := range tests {

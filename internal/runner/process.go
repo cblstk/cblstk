@@ -43,7 +43,7 @@ func (p *Process) Start(ctx context.Context, s Spec) (Instance, error) {
 		return nil, err
 	}
 	args := append(slices.Clone(s.JavaArgs),
-		fmt.Sprintf("-Xmx%dM", s.MemLimitMB), "-jar", s.Jar, "nogui")
+		fmt.Sprintf("-Xmx%dM", s.MemLimitMB), "-jar", s.Jar, "--port", strconv.Itoa(s.Port), "nogui")
 	cmd := exec.Command(javaPath, args...)
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
@@ -88,6 +88,9 @@ func (p *Process) Start(ctx context.Context, s Spec) (Instance, error) {
 func (p *Process) check(s Spec) (dir, javaPath string, err error) {
 	if s.MemLimitMB <= 0 {
 		return "", "", fmt.Errorf("%w: memory limit %d MB", ErrInvalidSpec, s.MemLimitMB)
+	}
+	if err := CheckPort(s.Port); err != nil {
+		return "", "", err
 	}
 	dir, err = p.serverDir(s.Dir)
 	if err != nil {

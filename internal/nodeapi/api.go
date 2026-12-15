@@ -36,6 +36,7 @@ type Server struct {
 	JavaPath   string   // java binary
 	JavaArgs   []string // extra JVM arguments, before -Xmx and -jar
 	MemLimitMB int
+	Port       int // the server's port, passed as --port
 }
 
 // Status is a server's state as the node sees it.

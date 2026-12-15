@@ -97,6 +97,9 @@ func checkSpec(s runner.Spec) error {
 	case s.JavaPath == "":
 		return fmt.Errorf("%w: no java path", runner.ErrInvalidSpec)
 	}
+	if err := runner.CheckPort(s.Port); err != nil {
+		return err
+	}
 	return runner.CheckJar(s.Dir, s.Jar)
 }
 

@@ -24,7 +24,7 @@ const ProvisionName = "provision.sock"
 // the node answers with a spec line and the template as a tar stream, and
 // the supervisor says whether it set up its world. Every line is bounded.
 const (
-	provisionMagic = "cblstk-provision 1 " // and the version, which both sides must share
+	provisionMagic = "cblstk-provision 2 " // and the version, which both sides must share
 	maxRequestLine = 64
 	maxResultLine  = 8
 	resultOK       = "ok\n"

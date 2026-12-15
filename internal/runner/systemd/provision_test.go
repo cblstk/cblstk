@@ -41,8 +41,8 @@ func TestParseRequestTakesTheLinesAsWritten(t *testing.T) {
 	// The request lines are the protocol between cblstk and its server
 	// units, which may come from different versions: they never change.
 	for line, want := range map[string]need{
-		"cblstk-provision 1 full\n": needAll,
-		"cblstk-provision 1 jar\n":  needJar,
+		"cblstk-provision 2 full\n": needAll,
+		"cblstk-provision 2 jar\n":  needJar,
 	} {
 		if got, err := parseRequest(line); got != want || err != nil {
 			t.Errorf("parseRequest(%q) = %v, %v; want %v", line, got, err, want)
@@ -74,8 +74,9 @@ func TestReadLine(t *testing.T) {
 func TestProvisionRefusesARequestItDoesNotKnow(t *testing.T) {
 	tests := []struct{ name, request string }{
 		{name: "another version", request: "cblstk-provision 2 full\n"},
-		{name: "another need", request: "cblstk-provision 1 world\n"},
-		{name: "no newline", request: "cblstk-provision 1 full"},
+		{name: "another need", request: "cblstk-provision 2 world\n"},
+		{name: "an older version", request: "cblstk-provision 1 full\n"},
+		{name: "no newline", request: "cblstk-provision 2 full"},
 		{name: "too long", request: strings.Repeat("a", maxRequestLine) + "\n"},
 	}
 	for _, tt := range tests {
@@ -139,7 +140,7 @@ func fakeNode(conn net.Conn, sent []byte) {
 }
 
 func TestExchangeRefusesWhatTheNodeNeverSends(t *testing.T) {
-	spec, err := encodeSpec(runner.Spec{JavaPath: "java", Jar: jar, MemLimitMB: 512})
+	spec, err := encodeSpec(runner.Spec{JavaPath: "java", Jar: jar, MemLimitMB: 512, Port: 25565})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +177,7 @@ func TestExchangeRefusesWhatTheNodeNeverSends(t *testing.T) {
 
 func TestExchangeGetsTheSpecAndTheTemplate(t *testing.T) {
 	template, world := newTemplate(t, map[string]string{jar: "jar", "eula.txt": "eula=true\n"})
-	want := runner.Spec{ID: 6, Dir: template, JavaPath: "/usr/bin/java", JavaArgs: []string{"-Xss1M"}, Jar: jar, MemLimitMB: 1024}
+	want := runner.Spec{ID: 6, Dir: template, JavaPath: "/usr/bin/java", JavaArgs: []string{"-Xss1M"}, Jar: jar, MemLimitMB: 1024, Port: 25566}
 	sup, node := net.Pipe()
 	provisioned := make(chan error, 1)
 	go func() { provisioned <- Provision(node, want) }()

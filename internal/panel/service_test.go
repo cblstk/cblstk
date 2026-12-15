@@ -354,7 +354,7 @@ func TestActions(t *testing.T) {
 	}
 	want := nodeapi.Server{
 		ID: 1, Dir: "/srv/demo", Jar: "server.jar", JavaPath: "java",
-		JavaArgs: []string{"-XX:+UseG1GC", "-Dname=a b"}, MemLimitMB: 2048,
+		JavaArgs: []string{"-XX:+UseG1GC", "-Dname=a b"}, MemLimitMB: 2048, Port: 25565,
 	}
 	if !reflect.DeepEqual(f.node.started, []nodeapi.Server{want}) {
 		t.Errorf("node started %+v, want %+v", f.node.started, want)

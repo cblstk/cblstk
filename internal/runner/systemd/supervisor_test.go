@@ -80,7 +80,7 @@ func newSupervisor(t *testing.T) *testSup {
 			NodeUID: os.Getuid(),
 			Log:     slog.New(slog.DiscardHandler),
 		},
-		spec: runner.Spec{ID: 1, Dir: template, JavaPath: fakemcPath, Jar: jar, MemLimitMB: 512},
+		spec: runner.Spec{ID: 1, Dir: template, JavaPath: fakemcPath, Jar: jar, MemLimitMB: 512, Port: 25565},
 	}
 }
 

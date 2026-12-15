@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -78,7 +79,16 @@ type Spec struct {
 	JavaArgs    []string // extra JVM arguments, before -Xmx and -jar
 	Jar         string   // plain file name of the jar inside Dir
 	MemLimitMB  int      // passed as -Xmx
+	Port        int      // passed as --port: server.properties' server-port is not used
 	StopTimeout time.Duration
+}
+
+// CheckPort refuses a port outside 1 to 65535.
+func CheckPort(port int) error {
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("%w: port %d", ErrInvalidSpec, port)
+	}
+	return nil
 }
 
 // Stats is the resource usage of a server process.

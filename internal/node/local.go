@@ -98,6 +98,7 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 		JavaArgs:   s.JavaArgs,
 		Jar:        s.Jar,
 		MemLimitMB: s.MemLimitMB,
+		Port:       s.Port,
 	})
 	if err != nil {
 		return fmt.Errorf("start server %d: %w", s.ID, err)

@@ -48,7 +48,7 @@ type Server struct {
 func (s Server) spec() nodeapi.Server {
 	return nodeapi.Server{
 		ID: s.ID, Dir: s.Dir, Jar: s.Jar, JavaPath: s.JavaPath,
-		JavaArgs: s.JavaArgs, MemLimitMB: s.MemLimitMB,
+		JavaArgs: s.JavaArgs, MemLimitMB: s.MemLimitMB, Port: s.Port,
 	}
 }
 

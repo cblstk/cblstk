@@ -48,7 +48,7 @@ func TestRunServerRunsUntilCanceled(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(template, "server.jar"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	spec := runner.Spec{ID: 4, Dir: template, JavaPath: fakemc, Jar: "server.jar", MemLimitMB: 512}
+	spec := runner.Spec{ID: 4, Dir: template, JavaPath: fakemc, Jar: "server.jar", MemLimitMB: 512, Port: 25565}
 	runtime, err := os.MkdirTemp("", "cblstk-run-") // short: a socket path has at most 108 bytes
 	if err != nil {
 		t.Fatal(err)
