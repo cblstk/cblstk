@@ -187,6 +187,46 @@ table.servers th {
 	margin: 0;
 }
 
+/* Stats: the last hour of memory (ember) and players (foam). */
+.sparklines {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem;
+	margin-top: 0.75rem;
+}
+
+.sparkline-box {
+	flex: 1 1 16rem;
+	margin: 0;
+}
+
+.sparkline-box figcaption {
+	color: var(--subtle);
+	font-size: 0.85em;
+}
+
+.sparkline {
+	display: block;
+	width: 100%;
+	height: 3rem;
+	background: var(--surface);
+}
+
+.sparkline polyline {
+	fill: none;
+	stroke-width: 1.5;
+	stroke-linejoin: round;
+	vector-effect: non-scaling-stroke;
+}
+
+.sparkline-memory polyline {
+	stroke: var(--accent);
+}
+
+.sparkline-players polyline {
+	stroke: var(--state-running);
+}
+
 .server-state {
 	display: flex;
 	align-items: center;

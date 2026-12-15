@@ -20,12 +20,14 @@ import (
 // fakePanel serves fixed servers and records actions and who asked. It
 // decides nothing: tests set the panel's answers.
 type fakePanel struct {
-	servers []panel.Server
-	listErr error       // returned by Servers and Server when set
-	actErr  error       // returned by Start and Stop when set
-	gone    atomic.Bool // Server finds no server, as after a revoke
-	started []int64
-	stopped []int64
+	servers  []panel.Server
+	listErr  error       // returned by Servers and Server when set
+	actErr   error       // returned by Start and Stop when set
+	gone     atomic.Bool // Server finds no server, as after a revoke
+	started  []int64
+	stopped  []int64
+	stats    panel.ServerStats
+	statsErr error // returned by Stats when set
 
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
@@ -425,4 +427,11 @@ func (f *fakePanel) Console(context.Context, panel.Actor, int64) ([]byte, <-chan
 	closed := make(chan []byte)
 	close(closed)
 	return nil, closed, nil
+}
+
+func (f *fakePanel) Stats(ctx context.Context, by panel.Actor, id int64) (panel.ServerStats, error) {
+	if _, err := f.Server(ctx, by, id); err != nil {
+		return panel.ServerStats{}, err
+	}
+	return f.stats, f.statsErr
 }

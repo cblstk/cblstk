@@ -32,6 +32,8 @@ type fakeNode struct {
 	live     []nodeapi.Status
 	listErr  error
 	calls    []string // ListServers and Watch, in order
+	stats    nodeapi.Stats
+	statsErr error
 }
 
 func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {
@@ -74,7 +76,9 @@ func (f *fakeNode) StreamConsole(context.Context, int64) ([]byte, <-chan []byte,
 }
 
 func (f *fakeNode) Stats(context.Context, int64) (nodeapi.Stats, error) {
-	return nodeapi.Stats{}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.stats, f.statsErr
 }
 
 func (f *fakeNode) Watch(context.Context) <-chan nodeapi.StateEvent {

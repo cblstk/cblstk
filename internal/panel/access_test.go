@@ -46,6 +46,10 @@ func TestServerAccess(t *testing.T) {
 			_, _, err := s.Console(ctx, by, 1)
 			return err
 		}},
+		{name: "Stats", want: view, do: func(ctx context.Context, s *Service, by Actor) error {
+			_, err := s.Stats(ctx, by, 1)
+			return err
+		}},
 		{name: "Start", want: control, do: func(ctx context.Context, s *Service, by Actor) error { return s.Start(ctx, by, 1) }},
 		{name: "Stop", want: control, do: func(ctx context.Context, s *Service, by Actor) error { return s.Stop(ctx, by, 1) }},
 		{name: "SendCommand", want: control, do: func(ctx context.Context, s *Service, by Actor) error {

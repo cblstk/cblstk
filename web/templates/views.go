@@ -35,9 +35,26 @@ type ServerPage struct {
 	MemMB      int
 	Port       int
 	State      StateView
+	Stats      StatsView
 	ConsoleURL string      // the console WebSocket, relative to the page's origin
 	CanCommand bool        // the user may send console commands: show the input
 	Access     *AccessView // nil unless the user may manage the server's roles
+}
+
+// StatsView is a server's stats block. Every value is formatted in Go.
+type StatsView struct {
+	URL        string // polled for a fresh StatsView
+	Running    bool   // the server has a process: show its numbers and graphs
+	Memory     string
+	CPU        string // of the whole machine
+	Players    string
+	Uptime     string
+	MonthHours string
+	// The last hour, as SVG polyline points in a 360 by 40 box: memory, and
+	// the players while their count was known.
+	MemoryPoints  string
+	PlayersPoints string
+	Error         string // the stats could not be read
 }
 
 // AccessView is who has which role on a server, for its owners and admins.

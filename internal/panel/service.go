@@ -26,6 +26,7 @@ type Service struct {
 	node nodeapi.API
 	log  *slog.Logger
 	done chan struct{}
+	now  func() time.Time // the clock, for this month's hours
 }
 
 // New reconciles the stored state with a node that has just started, then
@@ -35,7 +36,7 @@ type Service struct {
 // as a server it took back becoming running, waits in the watch and is
 // recorded after the reconcile.
 func New(ctx context.Context, db *sql.DB, node nodeapi.API, log *slog.Logger) (*Service, error) {
-	s := &Service{Store: NewStore(db), db: db, node: node, log: log, done: make(chan struct{})}
+	s := &Service{Store: NewStore(db), db: db, node: node, log: log, done: make(chan struct{}), now: time.Now}
 	watchCtx, cancel := context.WithCancel(ctx)
 	events := node.Watch(watchCtx)
 	if err := s.reconcile(ctx); err != nil {

@@ -47,6 +47,7 @@ templ Server(page ServerPage) {
 			}
 		</dl>
 		@State(page.State)
+		@Stats(page.Stats)
 		@console(page.ConsoleURL, page.CanCommand)
 		if page.Access != nil {
 			@access(*page.Access)
@@ -158,6 +159,58 @@ templ State(s StateView) {
 			<p class="error" role="alert" data-testid="action-error">{ s.Error }</p>
 		}
 	</div>
+}
+
+// Stats is a server's stats, and its memory and players over the last
+// hour. It replaces itself with a fresh copy every 10 s, as often as the
+// node samples.
+templ Stats(v StatsView) {
+	<section
+		id="server-stats"
+		class="stats"
+		data-testid="stats"
+		hx-get={ templ.URL(v.URL) }
+		hx-trigger="every 10s"
+		hx-swap="outerHTML"
+	>
+		<h2>Stats</h2>
+		if v.Error != "" {
+			<p class="error" role="alert" data-testid="stats-error">{ v.Error }</p>
+		}
+		if !v.Running {
+			<p data-testid="stats-idle">Not running.</p>
+		}
+		<dl class="details">
+			if v.Running {
+				<dt>Memory</dt>
+				<dd data-testid="stats-memory">{ v.Memory }</dd>
+				<dt>CPU</dt>
+				<dd data-testid="stats-cpu">{ v.CPU }</dd>
+				<dt>Players</dt>
+				<dd data-testid="stats-players">{ v.Players }</dd>
+				<dt>Uptime</dt>
+				<dd data-testid="stats-uptime">{ v.Uptime }</dd>
+			}
+			<dt>This month</dt>
+			<dd data-testid="stats-month">{ v.MonthHours }</dd>
+		</dl>
+		if v.Running {
+			<div class="sparklines">
+				@sparkline("Memory", "sparkline-memory", v.MemoryPoints)
+				@sparkline("Players", "sparkline-players", v.PlayersPoints)
+			</div>
+		}
+	</section>
+}
+
+// sparkline draws one series of the last hour, named by its caption.
+templ sparkline(label, class, points string) {
+	<figure class="sparkline-box">
+		<figcaption>{ label }, last hour</figcaption>
+		<svg class={ "sparkline", class } viewBox="0 0 360 40" preserveAspectRatio="none" role="img" aria-label={ label + ", last hour" }>
+			<polyline points={ points }></polyline>
+		</svg>
+	</figure>
 }
 
 // badge shows a state by name, coloured by class: never by colour alone.

@@ -27,6 +27,7 @@ type Panel interface {
 	Stop(ctx context.Context, by panel.Actor, id int64) error
 	SendCommand(ctx context.Context, by panel.Actor, id int64, cmd string) error
 	Console(ctx context.Context, by panel.Actor, id int64) (history []byte, live <-chan []byte, err error)
+	Stats(ctx context.Context, by panel.Actor, id int64) (panel.ServerStats, error)
 }
 
 // pages serves the server list, server pages, state fragments, actions,
@@ -43,6 +44,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", p.serverList)
 	mux.HandleFunc("GET /servers/{id}", p.serverPage)
 	mux.HandleFunc("GET /servers/{id}/state", p.serverState)
+	mux.HandleFunc("GET /servers/{id}/stats", p.serverStats)
 	mux.HandleFunc("POST /servers/{id}/start", p.action("start", p.panel.Start))
 	mux.HandleFunc("POST /servers/{id}/stop", p.action("stop", p.panel.Stop))
 	mux.HandleFunc("GET /servers/{id}/console", p.console)
@@ -78,7 +80,7 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	by := actor(r)
 	page := templates.ServerPage{
 		Name: srv.Name, MemMB: srv.MemLimitMB, Port: srv.Port,
-		State: stateView(by, srv, ""), ConsoleURL: serverURL(srv.ID) + "/console",
+		State: stateView(by, srv, ""), Stats: p.stats(r, srv), ConsoleURL: serverURL(srv.ID) + "/console",
 		CanCommand: panel.Can(by, srv.Role, panel.RoleOperator),
 	}
 	if by.Admin {
