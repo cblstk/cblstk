@@ -33,6 +33,9 @@ type fakeSystemd struct {
 	fail  map[string]error // a verb that fails, with its error
 	mem   string           // MemoryCurrent for active units
 	pid   int              // MainPID of units that run; 0 means this process, where the supervisors run
+	// startedEarlier has show report a starting unit as active, as for a
+	// start that hit a unit whose old java still runs.
+	startedEarlier bool
 
 	logs logs // what its runners log
 }
@@ -186,7 +189,11 @@ func (f *fakeSystemd) show(unit string) string {
 	case "activating":
 		pid = cmp.Or(f.pid, os.Getpid())
 	}
-	return fmt.Sprintf("ActiveState=%s\nExecMainCode=%s\nExecMainStatus=%d\nMemoryCurrent=%s\nMainPID=%d\n", u.active, orZero(u.code), u.status, mem, pid)
+	active := u.active
+	if active == "activating" && f.startedEarlier {
+		active = "active"
+	}
+	return fmt.Sprintf("ActiveState=%s\nExecMainCode=%s\nExecMainStatus=%d\nMemoryCurrent=%s\nMainPID=%d\n", active, orZero(u.code), u.status, mem, pid)
 }
 
 func orZero(s string) string {
@@ -720,6 +727,23 @@ func TestRunnerRefusesAProvisionSocketNotFromTheUnit(t *testing.T) {
 		t.Errorf("Wait = %v, want the refusal", err)
 	}
 	wantTree(t, f.unit("cblstk-server@11.service").world, map[string]string{})
+}
+
+func TestRunnerProvisionsOnlyAUnitThatIsStarting(t *testing.T) {
+	// A start that hits a unit that already runs finds its supervisor, the
+	// main process, but what answers may be its java: the template must not
+	// be sent into a server's console.
+	f := newFakeSystemd(t)
+	f.startedEarlier = true
+	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 12))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	collect(inst).waitClosed(t)
+	if _, err := waitExit(t, inst); err == nil || !strings.Contains(err.Error(), "not starting") {
+		t.Errorf("Wait = %v, want the refusal", err)
+	}
+	wantTree(t, f.unit("cblstk-server@12.service").world, map[string]string{})
 }
 
 func TestRunnerRefusesAConsoleNotFromTheUnit(t *testing.T) {

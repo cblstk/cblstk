@@ -202,7 +202,7 @@ func (i *instance) handOver(s runner.Spec, started <-chan struct{}) error {
 		return nil
 	}
 	defer func() { _ = conn.Close() }()
-	if err := i.checkPeer(conn); err != nil {
+	if err := i.checkPeer(conn, "activating"); err != nil {
 		i.r.log().Warn("server unit refused the template", "unit", i.unit, "err", err)
 		return fmt.Errorf("server %d: %w", i.id, err)
 	}
@@ -241,7 +241,7 @@ func (i *instance) connect() (net.Conn, bool) {
 	if !ok {
 		return nil, false
 	}
-	if err := i.checkPeer(conn); err != nil {
+	if err := i.checkPeer(conn, ""); err != nil {
 		_ = conn.Close()
 		i.r.log().Warn("server console refused", "unit", i.unit, "err", err)
 		return nil, false
@@ -271,19 +271,26 @@ func (i *instance) dial(path string, keepTrying func() bool, wake <-chan struct{
 }
 
 // checkPeer makes sure the unit's main process, its supervisor, serves
-// conn. The socket's directory belongs to the server's user, who could put
-// a link to another server's socket there, or a socket of its own.
-func (i *instance) checkPeer(conn *net.UnixConn) error {
+// conn, and that the unit is in state, unless state is empty. The socket's
+// directory belongs to the server's user, who could put a link to another
+// server's socket there, or a socket of its own. The supervisor serves its
+// provision socket only while its unit is activating: a unit that is
+// already active may run java, so the peer check alone can't tell which of
+// its sockets answered.
+func (i *instance) checkPeer(conn *net.UnixConn, state string) error {
 	cred, err := peerCred(conn)
 	if err != nil {
 		return fmt.Errorf("console peer: %w", err)
 	}
-	props, err := i.show("MainPID")
+	props, err := i.show("MainPID", "ActiveState")
 	if err != nil {
 		return err
 	}
 	if main := props["MainPID"]; main == "0" || main != strconv.Itoa(int(cred.Pid)) {
 		return fmt.Errorf("console served by process %d, not the unit's main process %s", cred.Pid, main)
+	}
+	if active := props["ActiveState"]; state != "" && active != state {
+		return fmt.Errorf("unit is %s, not starting: it may run an old java", active)
 	}
 	return nil
 }
