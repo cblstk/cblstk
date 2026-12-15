@@ -301,3 +301,64 @@ func TestOpenTightensLooseFiles(t *testing.T) {
 		}
 	}
 }
+
+// keysDB opens a database the way Open does, foreign keys on, on one
+// connection, so a test sees the connection a migration used.
+func keysDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", dsn(filepath.Join(t.TempDir(), "k.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func TestMigrateRebuildsWithForeignKeysOff(t *testing.T) {
+	const schema = `CREATE TABLE p (id INTEGER PRIMARY KEY);
+		CREATE TABLE c (p_id INTEGER NOT NULL REFERENCES p (id) ON DELETE CASCADE);
+		INSERT INTO p VALUES (1), (2); INSERT INTO c VALUES (1), (2);`
+	const rebuild = `CREATE TABLE p_new (id INTEGER PRIMARY KEY AUTOINCREMENT);
+		INSERT INTO p_new SELECT id FROM p;
+		DROP TABLE p;
+		ALTER TABLE p_new RENAME TO p;`
+	tests := []struct {
+		name      string
+		second    string
+		wantErr   string
+		wantChild string // rows in c afterwards
+		wantVer   string
+	}{
+		{name: "the header keeps the children", second: "-- cblstk: foreign keys off\n" + rebuild, wantChild: "2", wantVer: "2"},
+		{name: "without it the drop cascades", second: rebuild, wantChild: "0", wantVer: "2"},
+		{
+			name:    "a dangling key fails the check",
+			second:  "-- cblstk: foreign keys off\n" + rebuild + "\nDELETE FROM p WHERE id = 2;",
+			wantErr: "foreign key check", wantChild: "2", wantVer: "1",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			db := keysDB(t)
+			fsys := fstest.MapFS{
+				"0001_a.sql": {Data: []byte(schema)},
+				"0002_b.sql": {Data: []byte(tt.second)},
+			}
+			err := migrate(ctx, db, fsys)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("migrate = %v, want error %q", err, tt.wantErr)
+			}
+			if got := queryString(t, db, "SELECT count(*) FROM c"); got != tt.wantChild {
+				t.Errorf("rows in c = %s, want %s", got, tt.wantChild)
+			}
+			if got := queryString(t, db, "PRAGMA user_version"); got != tt.wantVer {
+				t.Errorf("user_version = %s, want %s", got, tt.wantVer)
+			}
+			if got := queryString(t, db, "PRAGMA foreign_keys"); got != "1" {
+				t.Errorf("foreign_keys = %s afterwards, want 1", got)
+			}
+		})
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/db/migrations"
 )
@@ -77,6 +78,15 @@ type migration struct {
 	sql     string
 }
 
+// keysOffHeader starts a migration that rebuilds a table: it runs with
+// foreign keys off, or dropping the old table would cascade into the tables
+// that refer to it. SQLite ignores the pragma inside a transaction, so it is
+// switched on the migration's own connection, around it.
+const keysOffHeader = "-- cblstk: foreign keys off\n"
+
+// keysOff reports whether m runs with foreign keys off.
+func (m migration) keysOff() bool { return strings.HasPrefix(m.sql, keysOffHeader) }
+
 var migrationName = regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)
 
 // loadMigrations reads NNNN_name.sql files numbered 1, 2, 3... with no gaps.
@@ -125,10 +135,33 @@ func migrate(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 	return nil
 }
 
-// apply runs one migration unless another process applied it first: the
-// version is read again inside the (immediate) transaction.
+// apply runs one migration on a connection of its own, with foreign keys
+// off if it asks for that, and on again before the connection returns to
+// the pool.
 func apply(ctx context.Context, db *sql.DB, m migration) error {
-	tx, err := db.BeginTx(ctx, nil)
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	if !m.keysOff() {
+		return applyTx(ctx, conn, m)
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return err
+	}
+	err = applyTx(ctx, conn, m)
+	// If this fails, so does Open, which closes every connection.
+	_, onErr := conn.ExecContext(ctx, "PRAGMA foreign_keys = ON")
+	return errors.Join(err, onErr)
+}
+
+// applyTx runs one migration unless another process applied it first: the
+// version is read again inside the (immediate) transaction. Before it
+// commits, every foreign key must hold, which a migration run with keys off
+// could have broken.
+func applyTx(ctx context.Context, conn *sql.Conn, m migration) error {
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -143,8 +176,27 @@ func apply(ctx context.Context, db *sql.DB, m migration) error {
 	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 		return err
 	}
+	if err := checkKeys(ctx, tx); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", m.version)); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// checkKeys fails if any foreign key does not hold.
+func checkKeys(ctx context.Context, tx *sql.Tx) error {
+	var table string
+	var rowid sql.NullInt64
+	var parent string
+	var fk int
+	err := tx.QueryRowContext(ctx, "PRAGMA foreign_key_check").Scan(&table, &rowid, &parent, &fk)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return fmt.Errorf("foreign key check: %w", err)
+	}
+	return fmt.Errorf("foreign key check: a row of %s refers to a missing %s", table, parent)
 }
