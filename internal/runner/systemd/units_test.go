@@ -50,7 +50,7 @@ func TestUnitsSystem(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"50-cblstk.rules", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
+	if want := []string{"50-cblstk.rules", "cblstk-files@.service", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
 		t.Errorf("files = %q, want %q", names, want)
 	}
 
@@ -79,7 +79,40 @@ func TestUnitsSystem(t *testing.T) {
 		"CapabilityBoundingSet=",
 		"InaccessiblePaths=-/run/cblstk",
 		"InaccessiblePaths=-/var/lib/cblstk",
+		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
 	}, []string{"MemoryDenyWriteExecute=yes", "WantedBy=multi-user.target"})
+
+	// The files unit runs as the server's own user, on the same world, with
+	// the same hardening and no network; its sockets are its own, so
+	// stopping it never removes the server's.
+	wantLines(t, "cblstk-files@.service", files["cblstk-files@.service"], []string{
+		"Type=notify",
+		"NotifyAccess=main",
+		"ExecStart=/usr/local/bin/cblstk run-files -id %i",
+		"RuntimeMaxSec=6h",
+		"MemoryMax=512M",
+		"Environment=GOMEMLIMIT=384MiB",
+		"Environment=CBLSTK_NODE_USER=cblstk",
+		"DynamicUser=yes",
+		"User=cblstk-s%i",
+		"StateDirectory=cblstk-servers/%i",
+		"StateDirectoryMode=0700",
+		"RuntimeDirectory=cblstk-files/%i",
+		"RuntimeDirectoryMode=0755",
+		"WorkingDirectory=%S/cblstk-servers/%i",
+		"Restart=no",
+		"NoNewPrivileges=yes",
+		"ProtectSystem=strict",
+		"ProtectHome=yes",
+		"PrivateTmp=yes",
+		"PrivateDevices=yes",
+		"CapabilityBoundingSet=",
+		"InaccessiblePaths=-/run/cblstk",
+		"InaccessiblePaths=-/var/lib/cblstk",
+		"MemoryDenyWriteExecute=yes",
+		"PrivateNetwork=yes",
+		"RestrictAddressFamilies=AF_UNIX",
+	}, []string{"RuntimeDirectory=cblstk-servers/%i", "WantedBy=multi-user.target"})
 
 	wantLines(t, "cblstk.service", files["cblstk.service"], []string{
 		"User=cblstk",
@@ -101,6 +134,9 @@ func TestUnitsSystem(t *testing.T) {
 		`subject.user !== "cblstk"`,
 		`/^cblstk-server@[0-9]+\.service$/`,
 		`["start", "stop", "reset-failed", "set-property"]`,
+		// The files unit gets no set-property: its limits are its own.
+		`/^cblstk-files@[0-9]+\.service$/`,
+		`["start", "stop", "reset-failed"]`,
 	} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("polkit rule lacks %q:\n%s", want, rule)
@@ -114,6 +150,10 @@ func TestUnitsOtherDataDirectory(t *testing.T) {
 		"ExecStart=/opt/cblstk/cblstk run-server -id %i",
 		"InaccessiblePaths=-/var/lib/games/cblstk",
 	}, nil)
+	wantLines(t, "cblstk-files@.service", files["cblstk-files@.service"], []string{
+		"ExecStart=/opt/cblstk/cblstk run-files -id %i",
+		"InaccessiblePaths=-/var/lib/games/cblstk",
+	}, nil)
 	wantLines(t, "cblstk.service", files["cblstk.service"], []string{"StateDirectory=games/cblstk"}, nil)
 	wantLines(t, "cblstk.conf", files["cblstk.conf"], []string{`u cblstk - "cblstk panel and node" /var/lib/games/cblstk`}, nil)
 }
@@ -121,9 +161,20 @@ func TestUnitsOtherDataDirectory(t *testing.T) {
 func TestUnitsUser(t *testing.T) {
 	files := unitFiles(t, ModeUser, "/home/dev/cblstk/dist/cblstk", "/home/dev/cblstk/dev-data")
 
-	if len(files) != 1 {
-		t.Errorf("user mode makes %d files, want only the server unit", len(files))
+	if len(files) != 2 {
+		t.Errorf("user mode makes %d files, want the server and files units", len(files))
 	}
+	wantLines(t, "cblstk-files@.service", files["cblstk-files@.service"], []string{
+		"Type=notify",
+		"ExecStart=/home/dev/cblstk/dist/cblstk run-files -id %i",
+		"StateDirectory=cblstk-servers/%i",
+		"RuntimeDirectory=cblstk-files/%i",
+	}, []string{
+		"DynamicUser=yes",
+		"User=cblstk-s%i",
+		"Environment=CBLSTK_NODE_USER=cblstk",
+		"PrivateNetwork=yes",
+	})
 	wantLines(t, "cblstk-server@.service", files["cblstk-server@.service"], []string{
 		"Type=notify",
 		"ExecStart=/home/dev/cblstk/dist/cblstk run-server -id %i",

@@ -46,6 +46,12 @@ const (
 	NodeUser = "cblstk"
 	// unitPrefix starts every server unit's name: cblstk-server@<id>.service.
 	unitPrefix = "cblstk-server@"
+	// filesUnitPrefix starts every files unit's name:
+	// cblstk-files@<id>.service.
+	filesUnitPrefix = "cblstk-files@"
+	// filesRuntime names the files units' runtime directories:
+	// <dir>/cblstk-files/<id>.
+	filesRuntime = "cblstk-files"
 	// serversState names the servers' state and runtime directories:
 	// <dir>/cblstk-servers/<id>.
 	serversState = "cblstk-servers"
@@ -80,9 +86,9 @@ type File struct {
 var unitPath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 
 // Units returns the files that run cblstk with binary and data under the
-// manager mode. ModeSystem: the server unit, cblstk.service, the polkit
-// rule and the sysusers file, with data inside /var/lib. ModeUser: the
-// server unit only.
+// manager mode. ModeSystem: the server and files units, cblstk.service,
+// the polkit rule and the sysusers file, with data inside /var/lib.
+// ModeUser: the server and files units only.
 func Units(mode Mode, binary, data string) ([]File, error) {
 	if err := checkUnitPath("binary", binary); err != nil {
 		return nil, err
@@ -96,20 +102,21 @@ func Units(mode Mode, binary, data string) ([]File, error) {
 		Data:        data,
 		NodeUser:    NodeUser,
 		Servers:     serversState,
+		Files:       filesRuntime,
 		Panel:       panelRuntime,
 		PanelName:   panelRuntimeName,
 		StopSeconds: int(stopTimeout / time.Second),
 	}
 	switch mode {
 	case ModeUser:
-		return render(v, serverFile)
+		return render(v, serverFile, filesFile)
 	case ModeSystem:
 		state, ok := strings.CutPrefix(data, systemState)
 		if !ok || state == "" {
 			return nil, fmt.Errorf("data directory %s: under the system manager it must be inside %s", data, systemState)
 		}
 		v.System, v.State = true, state
-		return render(v, serverFile, panelFile, polkitFile, sysusersFile)
+		return render(v, serverFile, filesFile, panelFile, polkitFile, sysusersFile)
 	default:
 		return nil, errors.New("unknown systemd mode")
 	}
@@ -131,6 +138,7 @@ type unitValues struct {
 	State       string // Data relative to /var/lib, for StateDirectory=
 	NodeUser    string
 	Servers     string
+	Files       string // the files units' runtime directories, relative to /run
 	Panel       string // the panel's runtime directory
 	PanelName   string // the same, relative to /run
 	StopSeconds int
@@ -153,9 +161,40 @@ func render(v unitValues, files ...fileTemplate) ([]File, error) {
 	return out, nil
 }
 
+// newFile parses a file's template, which may use the hardening block.
 func newFile(name, text string) fileTemplate {
-	return fileTemplate{name: name, tmpl: template.Must(template.New(name).Parse(text))}
+	t := template.Must(template.New(name).Parse(text))
+	template.Must(t.New("hardening").Parse(hardening))
+	template.Must(t.New("private").Parse(private))
+	return fileTemplate{name: name, tmpl: t}
 }
+
+// private is what a server's units can't reach.
+const private = `# The panel's socket: a server can't log in as if it were the proxy.
+InaccessiblePaths=-{{.Panel}}
+# cblstk's own data, private to it already: templates, the database.
+InaccessiblePaths=-{{.Data}}`
+
+// hardening is what every service cblstk installs denies itself. Each adds
+// its own MemoryDenyWriteExecute=, network and path settings.
+const hardening = `NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=`
 
 var serverFile = newFile(unitPrefix+".service", `# {{.Marker}}; do not edit
 [Unit]
@@ -192,29 +231,47 @@ MemorySwapMax=0
 
 # Hardening. The JVM's JIT writes code at run time, so there is no
 # MemoryDenyWriteExecute.
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectControlGroups=yes
-ProtectClock=yes
-ProtectHostname=yes
-RestrictSUIDSGID=yes
-RestrictNamespaces=yes
-RestrictRealtime=yes
-LockPersonality=yes
-SystemCallArchitectures=native
-CapabilityBoundingSet=
-AmbientCapabilities=
+{{template "hardening" .}}
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-# The panel's socket: a server can't log in as if it were the proxy.
-InaccessiblePaths=-{{.Panel}}
-# cblstk's own data, private to it already: templates, the database.
-InaccessiblePaths=-{{.Data}}
+{{template "private" .}}
+{{- end}}
+`)
+
+var filesFile = newFile(filesUnitPrefix+".service", `# {{.Marker}}; do not edit
+[Unit]
+Description=cblstk files of Minecraft server %i
+Documentation=https://git.h0stb3rry.org/cblstk/cblstk
+
+[Service]
+# cblstk run-files serves cblstk one request on files.sock, as the server's
+# own user, on the server's world: pack it into a backup, or restore one.
+# It may run beside the server, for a live backup. Its runtime directory is
+# its own, so stopping it never removes the server's sockets.
+Type=notify
+NotifyAccess=main
+ExecStart={{.Binary}} run-files -id %i
+RuntimeMaxSec=6h
+MemoryMax=512M
+Environment=GOMEMLIMIT=384MiB
+{{- if .System}}
+Environment=CBLSTK_NODE_USER={{.NodeUser}}
+DynamicUser=yes
+User=cblstk-s%i
+{{- end}}
+StateDirectory={{.Servers}}/%i
+StateDirectoryMode=0700
+RuntimeDirectory={{.Files}}/%i
+RuntimeDirectoryMode=0755
+WorkingDirectory=%S/{{.Servers}}/%i
+Restart=no
+{{- if .System}}
+
+{{template "hardening" .}}
+MemoryDenyWriteExecute=yes
+# It talks to cblstk on files.sock only.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+{{template "private" .}}
 {{- end}}
 `)
 
@@ -242,25 +299,8 @@ Restart=on-failure
 # Servers are units of their own: stopping or restarting cblstk leaves them
 # running, and it takes them back when it starts.
 
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectControlGroups=yes
-ProtectClock=yes
-ProtectHostname=yes
-RestrictSUIDSGID=yes
-RestrictNamespaces=yes
-RestrictRealtime=yes
-LockPersonality=yes
+{{template "hardening" .}}
 MemoryDenyWriteExecute=yes
-SystemCallArchitectures=native
-CapabilityBoundingSet=
-AmbientCapabilities=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
 [Install]
@@ -269,7 +309,8 @@ WantedBy=multi-user.target
 
 var polkitFile = newFile("50-cblstk.rules", `// {{.Marker}}; do not edit
 // The {{.NodeUser}} user may start, stop, reset and set the memory limit of its own
-// server units, cblstk-server@<id>.service, and manage no other unit.
+// server units, cblstk-server@<id>.service; start, stop and reset its files
+// units, cblstk-files@<id>.service; and manage no other unit.
 polkit.addRule(function (action, subject) {
 	if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "{{.NodeUser}}") {
 		return polkit.Result.NOT_HANDLED;
@@ -278,6 +319,10 @@ polkit.addRule(function (action, subject) {
 	var verb = action.lookup("verb");
 	if (/^cblstk-server@[0-9]+\.service$/.test(unit) &&
 		["start", "stop", "reset-failed", "set-property"].indexOf(verb) >= 0) {
+		return polkit.Result.YES;
+	}
+	if (/^cblstk-files@[0-9]+\.service$/.test(unit) &&
+		["start", "stop", "reset-failed"].indexOf(verb) >= 0) {
 		return polkit.Result.YES;
 	}
 	return polkit.Result.NO;
