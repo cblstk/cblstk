@@ -85,3 +85,32 @@ func TestSupervisorFromEnvRefuses(t *testing.T) {
 		})
 	}
 }
+
+func TestFilesHelperFromEnv(t *testing.T) {
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{
+		"STATE_DIRECTORY":   "/var/lib/cblstk-servers/3",
+		"RUNTIME_DIRECTORY": "/run/cblstk-files/3",
+		"CBLSTK_NODE_USER":  me.Username,
+		"NOTIFY_SOCKET":     "/run/systemd/notify",
+	}
+
+	h, err := FilesHelperFromEnv(3, func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatalf("FilesHelperFromEnv: %v", err)
+	}
+	want := FilesHelper{ID: 3, World: "/var/lib/cblstk-servers/3", Runtime: "/run/cblstk-files/3", NodeUID: os.Getuid(), Notify: "/run/systemd/notify"}
+	if *h != want {
+		t.Errorf("FilesHelperFromEnv = %+v, want %+v", *h, want)
+	}
+}
+
+func TestFilesHelperFromEnvRefusesWhatTheSupervisorDoes(t *testing.T) {
+	env := map[string]string{"STATE_DIRECTORY": "/s", "RUNTIME_DIRECTORY": "r"}
+	if _, err := FilesHelperFromEnv(1, func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), "RUNTIME_DIRECTORY") {
+		t.Errorf("FilesHelperFromEnv = %v, want an error naming RUNTIME_DIRECTORY", err)
+	}
+}

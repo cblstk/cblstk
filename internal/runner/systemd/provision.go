@@ -105,7 +105,7 @@ func provision(conn net.Conn, s runner.Spec) error {
 	if err != nil {
 		return err
 	}
-	w := bufio.NewWriterSize(deadlineWriter{conn}, 64<<10)
+	w := bufio.NewWriterSize(deadlineWriter{conn, writeTimeout}, 64<<10)
 	if _, err := w.Write(spec); err != nil {
 		return err
 	}
@@ -126,20 +126,26 @@ func provision(conn net.Conn, s runner.Spec) error {
 	return nil
 }
 
-// deadlineWriter gives every write to conn writeTimeout: a supervisor that
-// stops reading is dropped.
-type deadlineWriter struct{ conn net.Conn }
+// deadlineWriter gives every write to conn the time d: a peer that stops
+// reading is dropped.
+type deadlineWriter struct {
+	conn net.Conn
+	d    time.Duration
+}
 
 func (w deadlineWriter) Write(p []byte) (int, error) {
-	_ = w.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	_ = w.conn.SetWriteDeadline(time.Now().Add(w.d))
 	return w.conn.Write(p)
 }
 
-// idleReader gives every read from conn provisionIdle.
-type idleReader struct{ conn net.Conn }
+// idleReader gives every read from conn the time d.
+type idleReader struct {
+	conn net.Conn
+	d    time.Duration
+}
 
 func (r idleReader) Read(p []byte) (int, error) {
-	_ = r.conn.SetReadDeadline(time.Now().Add(provisionIdle))
+	_ = r.conn.SetReadDeadline(time.Now().Add(r.d))
 	return r.conn.Read(p)
 }
 
@@ -186,7 +192,7 @@ func acceptNode(ln *net.UnixListener, nodeUID int, log *slog.Logger) (*net.UnixC
 			return nil, err
 		}
 		if err := checkNode(conn, nodeUID); err != nil {
-			log.Warn("provision: refused a connection", "err", err)
+			log.Warn("refused a connection", "socket", ln.Addr().String(), "err", err)
 			_ = conn.Close()
 			continue
 		}
@@ -200,7 +206,7 @@ func exchange(conn net.Conn, world *os.Root, id int64, n need) (runner.Spec, err
 	if _, err := io.WriteString(conn, requestLine(n)); err != nil {
 		return runner.Spec{}, err
 	}
-	r := bufio.NewReader(idleReader{conn})
+	r := bufio.NewReader(idleReader{conn, provisionIdle})
 	line, err := readLine(r, maxSpecSize)
 	if err != nil {
 		return runner.Spec{}, fmt.Errorf("spec: %w", err)

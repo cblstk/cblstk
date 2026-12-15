@@ -9,7 +9,8 @@ import (
 	"strings"
 )
 
-// The environment the server's unit gives its supervisor. systemd sets the
+// The environment a server's units give cblstk run-server and run-files.
+// systemd sets the
 // directories from StateDirectory= and RuntimeDirectory=, and NOTIFY_SOCKET
 // for Type=notify; the unit sets CBLSTK_NODE_USER.
 const (
@@ -24,25 +25,44 @@ const (
 // CBLSTK_NODE_USER; without it, only the supervisor's own user, which is the
 // node's under systemctl --user.
 func SupervisorFromEnv(id int64, getenv func(string) string) (*Supervisor, error) {
-	world, err := dirFromEnv(getenv, envWorld)
+	env, err := readUnitEnv(getenv)
 	if err != nil {
 		return nil, err
+	}
+	return &Supervisor{ID: id, World: env.world, Runtime: env.runtime, NodeUID: env.nodeUID, Notify: env.notify}, nil
+}
+
+// FilesHelperFromEnv builds the files helper for server id from its unit's
+// environment, read with getenv, as SupervisorFromEnv does.
+func FilesHelperFromEnv(id int64, getenv func(string) string) (*FilesHelper, error) {
+	env, err := readUnitEnv(getenv)
+	if err != nil {
+		return nil, err
+	}
+	return &FilesHelper{ID: id, World: env.world, Runtime: env.runtime, NodeUID: env.nodeUID, Notify: env.notify}, nil
+}
+
+// unitEnv is what a server's units tell the cblstk process they run.
+type unitEnv struct {
+	world, runtime string
+	nodeUID        int
+	notify         string
+}
+
+func readUnitEnv(getenv func(string) string) (unitEnv, error) {
+	world, err := dirFromEnv(getenv, envWorld)
+	if err != nil {
+		return unitEnv{}, err
 	}
 	runtime, err := dirFromEnv(getenv, envRuntime)
 	if err != nil {
-		return nil, err
+		return unitEnv{}, err
 	}
 	uid, err := nodeUID(getenv(envNodeUser))
 	if err != nil {
-		return nil, err
+		return unitEnv{}, err
 	}
-	return &Supervisor{
-		ID:      id,
-		World:   world,
-		Runtime: runtime,
-		NodeUID: uid,
-		Notify:  getenv(EnvNotify),
-	}, nil
+	return unitEnv{world: world, runtime: runtime, nodeUID: uid, notify: getenv(EnvNotify)}, nil
 }
 
 // dirFromEnv reads one absolute directory from the variable name. systemd
