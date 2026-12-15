@@ -14,10 +14,17 @@ import (
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
 )
 
-// jar is the jar file name every test template holds.
-const jar = "server.jar"
+const (
+	// jar is the jar file name every test template holds.
+	jar = "server.jar"
+	// templateMarker and partSuffix are short names for the tests, where
+	// world is a directory.
+	templateMarker = world.TemplateMarker
+	partSuffix     = world.PartSuffix
+)
 
 // writeFiles creates files (path relative to dir: content) with mode 0644,
 // and the directories they need.

@@ -8,19 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"strings"
-	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
-)
-
-const (
-	// templateMarker, in a world directory, records that the template has
-	// been copied into it.
-	templateMarker = ".cblstk-template-copied"
-	// partSuffix marks a file still being copied. It is renamed into place
-	// once complete, so a copy cut short never leaves half a file.
-	partSuffix = ".cblstk-part"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
 )
 
 // need is what a world asks of its template when its server starts.
@@ -35,9 +25,9 @@ const (
 	needJar
 )
 
-// worldNeed reads what world needs from its marker.
-func worldNeed(world *os.Root) (need, error) {
-	_, err := world.Lstat(templateMarker)
+// worldNeed reads what the world dst needs from its marker.
+func worldNeed(dst *os.Root) (need, error) {
+	_, err := dst.Lstat(world.TemplateMarker)
 	switch {
 	case err == nil:
 		return needJar, nil
@@ -45,13 +35,6 @@ func worldNeed(world *os.Root) (need, error) {
 		return needAll, nil
 	}
 	return 0, fmt.Errorf("world: %w", err)
-}
-
-// reserved reports whether a template entry's base name is one the copy
-// itself uses: the marker and part files are never sent or received.
-func reserved(name string) bool {
-	base := path.Base(name)
-	return base == templateMarker || strings.HasSuffix(base, partSuffix)
 }
 
 // packTemplate writes template as a tar stream for a world that needs n:
@@ -89,7 +72,8 @@ func (p packer) addJar(jar string) error {
 	if err != nil {
 		return err
 	}
-	return p.add(jar, info)
+	_, err = world.Add(p.tw, p.src, jar, info)
+	return err
 }
 
 // walk adds one template entry; fs.WalkDir calls it for every entry.
@@ -97,48 +81,22 @@ func (p packer) walk(name string, d fs.DirEntry, err error) error {
 	switch {
 	case err != nil || name == ".":
 		return err
-	case reserved(name) && d.IsDir():
+	case world.Reserved(name) && d.IsDir():
 		return fs.SkipDir
-	case reserved(name):
+	case world.Reserved(name):
 		return nil
 	}
 	info, err := d.Info()
 	if err != nil {
 		return err
 	}
-	return p.add(name, info)
-}
-
-// add writes the entry name, described by info, if it is a directory or a
-// regular file. Only its permission bits go with it; the owner never does.
-func (p packer) add(name string, info fs.FileInfo) error {
-	hdr := &tar.Header{Name: name, Mode: int64(info.Mode().Perm()), ModTime: info.ModTime(), Format: tar.FormatPAX}
-	switch {
-	case info.IsDir():
-		hdr.Typeflag, hdr.Name = tar.TypeDir, name+"/"
-	case info.Mode().IsRegular():
-		hdr.Typeflag, hdr.Size = tar.TypeReg, info.Size()
-	default: // symlinks, FIFOs, devices and sockets are never sent
-		return nil
-	}
-	if err := p.tw.WriteHeader(hdr); err != nil {
-		return err
-	}
-	if hdr.Typeflag == tar.TypeDir {
-		return nil
-	}
-	f, err := p.src.Open(name)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	_, err = io.CopyN(p.tw, f, hdr.Size)
+	_, err = world.Add(p.tw, p.src, name, info)
 	return err
 }
 
-// unpackTemplate writes the template stream r into world, which needs n:
-// it brings a server's world directory up to date with its template
-// directory, which holds the jar and the starting files.
+// unpackTemplate writes the template stream r into the world dst, which
+// needs n: it brings a server's world directory up to date with its
+// template directory, which holds the jar and the starting files.
 //
 // Until the world holds the marker, every file and directory of the
 // template the world lacks is written, and nothing in the world is
@@ -148,8 +106,8 @@ func (p packer) add(name string, info fs.FileInfo) error {
 // directories and regular files only, with names inside the world that
 // are not reserved, and exactly one jar; for needJar, nothing but the jar.
 // Nothing is written outside the world directory.
-func unpackTemplate(r io.Reader, world *os.Root, jar string, n need) error {
-	u := unpacker{dst: world, jar: jar, need: n, skipped: map[string]bool{}}
+func unpackTemplate(r io.Reader, dst *os.Root, jar string, n need) error {
+	u := unpacker{dst: dst, jar: jar, need: n, skipped: map[string]bool{}}
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -169,7 +127,7 @@ func unpackTemplate(r io.Reader, world *os.Root, jar string, n need) error {
 	if n == needJar {
 		return nil
 	}
-	return world.WriteFile(templateMarker, nil, 0o644)
+	return world.MarkTemplateCopied(dst)
 }
 
 // unpacker writes a template stream into a world, confined to it.
@@ -183,7 +141,7 @@ type unpacker struct {
 
 // entry writes one template entry, whose content r holds.
 func (u *unpacker) entry(hdr *tar.Header, r io.Reader) error {
-	name, err := entryName(hdr)
+	name, err := world.EntryName(hdr)
 	if err != nil {
 		return err
 	}
@@ -217,22 +175,9 @@ func (u *unpacker) copyMissing(name string, hdr *tar.Header, r io.Reader) error 
 	}
 	perm := fs.FileMode(hdr.Mode).Perm()
 	if isDir {
-		return u.mkdir(name, perm)
+		return world.Mkdir(u.dst, name, perm)
 	}
-	return u.copyFile(name, perm, hdr.ModTime, r)
-}
-
-// entryName checks an entry's type and name: a directory or a regular file,
-// a relative slash path inside the world, not reserved.
-func entryName(hdr *tar.Header) (string, error) {
-	if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg {
-		return "", fmt.Errorf("type %q: only directories and regular files", hdr.Typeflag)
-	}
-	name := strings.TrimSuffix(hdr.Name, "/")
-	if !fs.ValidPath(name) || name == "." || reserved(name) {
-		return "", errors.New("not a name a template entry may have")
-	}
-	return name, nil
+	return world.CopyFile(u.dst, name, perm, hdr.ModTime, r)
 }
 
 // underSkipped reports whether name is inside a skipped directory.
@@ -259,46 +204,5 @@ func (u *unpacker) updateJar(hdr *tar.Header, r io.Reader) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return u.copyFile(u.jar, fs.FileMode(hdr.Mode).Perm(), hdr.ModTime, r)
-}
-
-// mkdir makes a world directory with exactly perm, whatever the umask.
-func (u *unpacker) mkdir(name string, perm fs.FileMode) error {
-	if err := u.dst.Mkdir(name, perm); err != nil {
-		return err
-	}
-	return u.dst.Chmod(name, perm)
-}
-
-// copyFile writes content into the world file name with perm and mtime. It
-// writes a part file first and renames it over name, which replaces
-// whatever name was, a symlink included, without following it.
-func (u *unpacker) copyFile(name string, perm fs.FileMode, mtime time.Time, content io.Reader) error {
-	part := name + partSuffix
-	if err := u.dst.Remove(part); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err := u.writePart(part, perm, content); err != nil {
-		return err
-	}
-	if err := u.dst.Chtimes(part, mtime, mtime); err != nil {
-		return err
-	}
-	return u.dst.Rename(part, name)
-}
-
-// writePart writes content into the new world file part, with exactly perm.
-func (u *unpacker) writePart(part string, perm fs.FileMode, content io.Reader) error {
-	out, err := u.dst.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, content); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	return u.dst.Chmod(part, perm)
+	return world.CopyFile(u.dst, u.jar, fs.FileMode(hdr.Mode).Perm(), hdr.ModTime, r)
 }

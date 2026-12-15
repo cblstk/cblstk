@@ -1,0 +1,119 @@
+package world
+
+import (
+	"archive/tar"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"strings"
+	"time"
+)
+
+const (
+	// TemplateMarker, in a world directory, records that the template has
+	// been copied into it: a start then asks the template only for the jar.
+	TemplateMarker = ".cblstk-template-copied"
+	// PartSuffix marks a file still being written. It is renamed into place
+	// once complete, so a write cut short never leaves half a file.
+	PartSuffix = ".cblstk-part"
+)
+
+// Reserved reports whether an entry's base name is one the archives
+// themselves use: the marker and part files are never sent or received.
+func Reserved(name string) bool {
+	base := path.Base(name)
+	return base == TemplateMarker || strings.HasSuffix(base, PartSuffix)
+}
+
+// MarkTemplateCopied writes the template marker into world.
+func MarkTemplateCopied(world *os.Root) error {
+	return world.WriteFile(TemplateMarker, nil, 0o644)
+}
+
+// EntryName checks an archive entry's type and name: a directory or a
+// regular file, a relative slash path inside the world, not reserved. It
+// returns the name without a trailing slash.
+func EntryName(hdr *tar.Header) (string, error) {
+	if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg {
+		return "", fmt.Errorf("type %q: only directories and regular files", hdr.Typeflag)
+	}
+	name := strings.TrimSuffix(hdr.Name, "/")
+	if !fs.ValidPath(name) || name == "." || Reserved(name) {
+		return "", errors.New("not a name an archive entry may have")
+	}
+	return name, nil
+}
+
+// Add writes the entry name of src, described by info, to tw if it is a
+// directory or a regular file, and reports whether it did: symlinks, FIFOs,
+// devices and sockets are never written, and no link is followed. Only the
+// permission bits go with an entry; the owner never does.
+func Add(tw *tar.Writer, src *os.Root, name string, info fs.FileInfo) (bool, error) {
+	hdr := &tar.Header{Name: name, Mode: int64(info.Mode().Perm()), ModTime: info.ModTime(), Format: tar.FormatPAX}
+	switch {
+	case info.IsDir():
+		hdr.Typeflag, hdr.Name = tar.TypeDir, name+"/"
+	case info.Mode().IsRegular():
+		hdr.Typeflag, hdr.Size = tar.TypeReg, info.Size()
+	default:
+		return false, nil
+	}
+	if err := tw.WriteHeader(hdr); err != nil {
+		return false, err
+	}
+	if hdr.Typeflag == tar.TypeDir {
+		return true, nil
+	}
+	f, err := src.Open(name)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	_, err = io.CopyN(tw, f, hdr.Size)
+	return err == nil, err
+}
+
+// Mkdir makes the directory name in world with exactly perm, whatever the
+// umask.
+func Mkdir(world *os.Root, name string, perm fs.FileMode) error {
+	if err := world.Mkdir(name, perm); err != nil {
+		return err
+	}
+	return world.Chmod(name, perm)
+}
+
+// CopyFile writes content into the file name in world with exactly perm and
+// mtime. It writes a part file first and renames it over name, which
+// replaces whatever name was, a symlink included, without following it.
+func CopyFile(world *os.Root, name string, perm fs.FileMode, mtime time.Time, content io.Reader) error {
+	part := name + PartSuffix
+	if err := world.Remove(part); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := writePart(world, part, perm, content); err != nil {
+		return err
+	}
+	if err := world.Chtimes(part, mtime, mtime); err != nil {
+		return err
+	}
+	return world.Rename(part, name)
+}
+
+// writePart writes content into the new file part, with exactly perm.
+func writePart(world *os.Root, part string, perm fs.FileMode, content io.Reader) error {
+	out, err := world.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, content); err != nil {
+		_ = out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return world.Chmod(part, perm)
+}
