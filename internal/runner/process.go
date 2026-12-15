@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,8 @@ type Process struct {
 	Root string
 	// KillGrace overrides DefaultKillGrace when set.
 	KillGrace time.Duration
+	// Log receives what a backup leaves out; slog's default logger if nil.
+	Log *slog.Logger
 }
 
 var _ Runner = (*Process)(nil)

@@ -1,0 +1,89 @@
+package runner
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
+)
+
+// Worlds is a runner that can pack its servers' worlds into backups and
+// restore them. Both stop when ctx ends.
+type Worlds interface {
+	// Pack writes the world of s to w, as world.Pack does.
+	Pack(ctx context.Context, s Spec, w io.Writer) error
+	// Restore replaces the world of s with the backup r holds, as
+	// world.Restore does. The server must not be running.
+	Restore(ctx context.Context, s Spec, r io.Reader) error
+}
+
+var _ Worlds = (*Process)(nil)
+
+// Pack writes the world in s.Dir, which must be inside the root, to w.
+func (p *Process) Pack(ctx context.Context, s Spec, w io.Writer) error {
+	return p.inWorld(ctx, s, func(dir *os.Root) error {
+		return world.Pack(dir, ctxWriter{ctx: ctx, w: w}, p.log())
+	})
+}
+
+// Restore replaces the world in s.Dir, which must be inside the root, with
+// the backup r holds. The caller makes sure the server is not running: the
+// process runner does not track its servers.
+func (p *Process) Restore(ctx context.Context, s Spec, r io.Reader) error {
+	return p.inWorld(ctx, s, func(dir *os.Root) error {
+		return world.Restore(ctxReader{ctx: ctx, r: r}, dir)
+	})
+}
+
+// inWorld calls f with the world of s, once s.Dir is checked.
+func (p *Process) inWorld(ctx context.Context, s Spec, f func(*os.Root) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dir, err := p.serverDir(s.Dir)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("world: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	return f(root)
+}
+
+func (p *Process) log() *slog.Logger {
+	if p.Log == nil {
+		return slog.Default()
+	}
+	return p.Log
+}
+
+// ctxWriter writes to w until ctx ends. It lives for one Pack call.
+type ctxWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (c ctxWriter) Write(b []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.w.Write(b)
+}
+
+// ctxReader reads from r until ctx ends. It lives for one Restore call.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(b []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(b)
+}

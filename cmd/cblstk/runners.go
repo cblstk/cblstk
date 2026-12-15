@@ -75,7 +75,7 @@ func newRunner(ctx context.Context, kind runnerKind, data string, log *slog.Logg
 	r := &systemd.Runner{Mode: systemd.ModeSystem, Runtime: "/run", Log: log}
 	switch kind {
 	case runProcess:
-		return &runner.Process{Root: filepath.Join(data, "servers")}, nil
+		return &runner.Process{Root: filepath.Join(data, "servers"), Log: log}, nil
 	case runSystemdUser:
 		r.Mode, r.Runtime = systemd.ModeUser, os.Getenv("XDG_RUNTIME_DIR")
 		if !filepath.IsAbs(r.Runtime) {
