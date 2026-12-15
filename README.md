@@ -289,7 +289,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M1](docs/plans/M1.md) | Start and stop a server, live console in the browser | done, released as v0.1.0 and v0.1.1 |
 | [M2](docs/plans/M2.md) | Accounts, two-factor login, sessions, per-server roles, admin pages, running behind a reverse proxy | done, released as v0.2.0 |
 | [M3](docs/plans/M3.md) | The systemd runner (memory limit and a dedicated user per server), servers that outlive cblstk, the panel on a Unix socket, install.sh and update.sh | done, released as v0.3.0; v0.3.1 fixes what the first install on a Pi found |
-| [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | planned, next |
+| [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | in progress |
 | M5 | Creating (with the server jar downloaded), editing and deleting servers in the panel, Modrinth, OIDC login (Forgejo), a Docker image | planned |
 
 ## Contributing
