@@ -1,4 +1,4 @@
-# Design - M0 to M3
+# Design - M0 to M4
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -8,13 +8,16 @@
 	TLS reverse proxy
 - M3: the systemd runner (a memory limit and a dedicated user per server, servers that
 	outlive cblstk) and installing on a Raspberry Pi; details in docs/plans/M3.md
+- M4: server stats, backups (by hand or scheduled; download, restore, delete) and servers
+	that sleep when empty and wake when a player joins; details in docs/plans/M4.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
 	disabled, created_at)  -- users are disabled, never deleted
 - sessions(token_hash, user_id, created_at, last_seen_at, expires_at)  -- SHA-256 of the token
 - servers(id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb,
-	state, created_at)
+	state, sleep_after_min, backup_every_h, backup_keep, created_at)  -- AUTOINCREMENT ids
+	(M4): an id is never reused, so a new server never inherits another's world or backups
 - server_roles(user_id, server_id, role)  -- owner | operator | viewer
 - nodes(id, name, api_url, token_hash)    -- one row "local" in v1
 - usage(server_id, started_at, stopped_at, mem_limit_mb)  -- for quotas/billing later
@@ -38,6 +41,10 @@
 | start, stop, send console commands | | yes | yes | yes |
 | grant and revoke viewer and operator on the server | | | yes | yes |
 | grant and revoke owner | | | | yes |
+| see stats | yes | yes | yes | yes |
+| see backups, back up now | | yes | yes | yes |
+| download, restore, delete a backup | | | yes | yes |
+| change sleep and backup settings | | | yes | yes |
 | manage users | | | | yes |
 
 - Exposure: loopback only by default. With `-public-url https://...` cblstk listens on any
@@ -92,12 +99,38 @@
 - Servers outlive cblstk: on start the node lists the running units, reconnects to their
 	consoles and gets the history back; the panel's reconcile keeps their state and usage rows
 
+## Backups (M4, details in docs/plans/M4.md)
+- Files on the node: `<data>/backups/<id>/<UTC time>-<manual|auto>.tar.gz`, a gzip tar of the
+	world (directories and regular files only), written to `.part` and renamed when complete;
+	capped by `-backup-max-mb` and a 1 GiB free-space floor
+- A running server is flushed first through its console: `save-off`, `save-all flush`, wait
+	for `Saved the game`, pack, `save-on`
+- Runners pack and restore worlds (`runner.Worlds`). The process runner does it itself; under
+	systemd a second unit per server, `cblstk-files@<id>.service`, runs `cblstk run-files` as the
+	server's own dynamic user and serves one pack or restore on `files.sock`, with the same peer
+	checks as provision.sock. cblstk never reads a world
+- Per server, owners set "back up every N hours" and "keep the last K"; the panel runs the
+	schedule and prunes only scheduled backups. A server that has not run since its last backup
+	is not backed up again
+
+## Stats (M4)
+- The node samples every server with a process every 10 s: memory (cgroup memory.current, or
+	the RSS of its processes without a memory controller), CPU, and players by a Server List
+	Ping to `127.0.0.1:<port>`. It keeps the last hour in memory
+- The panel adds hours run this month from the usage table
+
 ## Server lifecycle
-- States: stopped -> starting -> running -> stopping -> stopped; crashed on bad exit
+- States: stopped -> starting -> running -> stopping -> stopped; crashed on bad exit;
+	sleeping (M4) for a server stopped because nobody played on it
 - "running" when log line matches `Done (...)! For help`
 - In the UI each state shows its name as text, coloured from brand.md:
-	running = foam, starting and stopping = gold, crashed = love, stopped = muted.
-	"waking" and "sleeping" are reserved for wake-on-join (M4)
+	running = foam, starting and stopping = gold, crashed = love, stopped and sleeping = muted.
+	A wake is an ordinary start, so there is no "waking" state
+- Sleep (M4): an owner sets "sleep after N minutes empty". The node stops a server whose
+	player count has been 0 that long (never when the count is unknown), then listens on its
+	port: a status ping gets a "sleeping" message, a login attempt starts the server and tells
+	the player to join again. Stop on a sleeping server lets the port go. The panel's port is the
+	server's real one: the runner passes `--port`
 - Each start/stop writes a usage row
 
 ## Console transport
@@ -106,12 +139,13 @@
 - Commands are written to stdin with a trailing newline; multiple viewers share one Instance
 
 ## Node API (v1: in-process, but defined as an interface)
-- ListServers, StartServer, StopServer, SendCommand, StreamConsole, Stats
+- ListServers, StartServer, StopServer, SendCommand, StreamConsole, Stats, Watch
+- M4: UpdateServer, SleepServer, Backup, Backups, OpenBackup, RestoreBackup, DeleteBackup; a
+	server's spec carries its port and sleep setting, and its status the task running
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
-- M4 backups/stats/wake-on-join
 - M5 the server's whole lifecycle in the panel: create (the jar downloaded for the chosen
 	version and loader), edit and delete; Modrinth, OIDC, Docker image. Deleting needs the node
-	to remove the server's files (a node API change) and ids that are never reused (a
-	migration), so a new server can never inherit a deleted one's world
+	to remove the server's files (a node API change; under systemd through the files unit);
+	ids are never reused since M4
