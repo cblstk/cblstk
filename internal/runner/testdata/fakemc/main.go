@@ -12,19 +12,27 @@
 //	FAKEMC_IGNORE_TERM  "1": ignore SIGTERM (otherwise it exits 143 on SIGTERM)
 //	FAKEMC_CHILD        "1": start a child process that shares the output and
 //	                    only dies with the whole process group
+//	FAKEMC_PLAYERS      answer status pings on 127.0.0.1 at the --port
+//	                    argument, with this many players online of 20
 //
 // The console command "hash" prints a single "#" byte with no newline.
 package main
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/mcproto"
 )
 
 func main() {
@@ -54,6 +62,9 @@ func main() {
 		startChild()
 	}
 
+	if players := os.Getenv("FAKEMC_PLAYERS"); players != "" {
+		serveStatus(players)
+	}
 	if d := envDuration("FAKEMC_CRASH_AFTER", 0); d > 0 {
 		time.AfterFunc(d, func() {
 			fmt.Println("[fakemc] crashing")
@@ -106,4 +117,50 @@ func envDuration(name string, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+// serveStatus answers status pings on the --port argument, as a server
+// does once it is up, with players online of 20.
+func serveStatus(players string) {
+	online, err := strconv.Atoi(players)
+	i := slices.Index(os.Args, "--port")
+	if err != nil || i < 0 || i+1 >= len(os.Args) {
+		fmt.Println("[fakemc] FAKEMC_PLAYERS needs a number and --port")
+		os.Exit(2)
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", os.Args[i+1]))
+	if err != nil {
+		fmt.Println("[fakemc] listen:", err)
+		os.Exit(2)
+	}
+	status := fmt.Sprintf(`{"version":{"name":"fake","protocol":769},"players":{"max":20,"online":%d},"description":"fakemc"}`, online)
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go answerStatus(conn, status)
+		}
+	}()
+}
+
+// answerStatus reads a handshake and a status request on conn, and answers
+// with status, then a ping with its pong.
+func answerStatus(conn net.Conn, status string) {
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	for range 2 {
+		if _, err := mcproto.ReadPacket(conn, 512); err != nil {
+			return
+		}
+	}
+	var out bytes.Buffer
+	out.Write(mcproto.AppendPacket(nil, mcproto.Packet{ID: 0, Data: mcproto.AppendString(nil, status)}))
+	if _, err := conn.Write(out.Bytes()); err != nil {
+		return
+	}
+	if p, err := mcproto.ReadPacket(conn, 512); err == nil && p.ID == 1 {
+		_, _ = conn.Write(mcproto.AppendPacket(nil, p))
+	}
 }

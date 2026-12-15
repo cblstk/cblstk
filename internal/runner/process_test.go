@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/mcproto"
 )
 
 // fakemcPath is the fakemc binary built once by TestMain.
@@ -443,5 +447,31 @@ func TestParseVmRSS(t *testing.T) {
 				t.Errorf("parseVmRSS() = %d, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+// freePort returns a TCP port on loopback that nothing listens on.
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func TestProcessServesOnItsPort(t *testing.T) {
+	// The port the runner passes is the one the server listens on: a status
+	// ping there counts its players.
+	t.Setenv("FAKEMC_PLAYERS", "3")
+	root, dir := newServerDir(t)
+	spec := fakeSpec(dir)
+	spec.Port = freePort(t)
+	_, out := start(t, spec, root)
+	out.waitFor(t, "Done (")
+	players, err := mcproto.Ping(t.Context(), net.JoinHostPort("127.0.0.1", strconv.Itoa(spec.Port)))
+	if err != nil || players != (mcproto.Players{Online: 3, Max: 20}) {
+		t.Errorf("Ping = %+v, %v; want 3 of 20", players, err)
 	}
 }

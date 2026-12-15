@@ -22,7 +22,8 @@ type API interface {
 	// output. The channel closes when ctx ends, the server exits, or the
 	// reader falls too far behind.
 	StreamConsole(ctx context.Context, id int64) (history []byte, live <-chan []byte, err error)
-	// Stats returns resource usage of a server with a running process.
+	// Stats returns the latest sample of a server with a running process,
+	// and its samples of the last hour.
 	Stats(ctx context.Context, id int64) (Stats, error)
 	// Watch returns every state change from now on, until ctx ends.
 	Watch(ctx context.Context) <-chan StateEvent
@@ -45,9 +46,27 @@ type Status struct {
 	State    State
 }
 
-// Stats is the resource usage of a running server.
+// Stats is a running server's latest sample, when its process started, and
+// the samples of the last hour of this run, oldest first.
 type Stats struct {
-	RSSBytes int64
+	Sample
+	StartedAt time.Time
+	History   []Sample
+}
+
+// Sample is one reading of a running server, taken every 10 s.
+type Sample struct {
+	At         time.Time
+	RSSBytes   int64
+	CPUPercent float64 // of the whole machine, since the sample before
+	Players    Players
+}
+
+// Players is a server's player count. Known is false when it could not be
+// read, such as when the server did not answer a status ping.
+type Players struct {
+	Online, Max int
+	Known       bool
 }
 
 // StateEvent records one state change.

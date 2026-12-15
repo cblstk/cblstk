@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/console"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/mcproto"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 )
@@ -28,11 +29,12 @@ type fakeInstance struct {
 
 	mu       sync.Mutex
 	commands []string
-	failWith error // returned by SendCommand and Stats when set
+	failWith error        // returned by SendCommand and Stats when set
+	stats    runner.Stats // returned by Stats
 }
 
 func newFakeInstance() *fakeInstance {
-	return &fakeInstance{out: make(chan []byte), done: make(chan struct{}), stopped: make(chan struct{})}
+	return &fakeInstance{out: make(chan []byte), done: make(chan struct{}), stopped: make(chan struct{}), stats: runner.Stats{RSSBytes: 42}}
 }
 
 // emit sends console output; it returns once the node has taken it.
@@ -84,7 +86,13 @@ func (f *fakeInstance) Stats() (runner.Stats, error) {
 	if f.failWith != nil {
 		return runner.Stats{}, f.failWith
 	}
-	return runner.Stats{RSSBytes: 42}, nil
+	return f.stats, nil
+}
+
+func (f *fakeInstance) setStats(st runner.Stats) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stats = st
 }
 
 func (f *fakeInstance) fail(err error) {
@@ -128,8 +136,20 @@ func (r *fakeRunner) last() *fakeInstance {
 // Cleanup ends every fake process so no supervisor outlives the test.
 func newTestNode(t *testing.T) (*Local, *fakeRunner, <-chan nodeapi.StateEvent) {
 	t.Helper()
+	return newTestNodeWith(t, config{numCPU: 1, ping: noPing})
+}
+
+// noPing is a ping that never reaches a server.
+func noPing(context.Context, string) (mcproto.Players, error) {
+	return mcproto.Players{}, errors.New("no server")
+}
+
+// newTestNodeWith is newTestNode with cfg, which samples only when the
+// test says unless it sets sampleEvery.
+func newTestNodeWith(t *testing.T, cfg config) (*Local, *fakeRunner, <-chan nodeapi.StateEvent) {
+	t.Helper()
 	r := &fakeRunner{}
-	n, err := Open(context.Background(), r)
+	n, err := open(context.Background(), r, cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

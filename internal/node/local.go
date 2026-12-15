@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/console"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/mcproto"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 )
@@ -22,7 +24,9 @@ var ErrClosed = errors.New("node is shut down")
 // watchers see it.
 type Local struct {
 	runner      runner.Runner
-	supervisors sync.WaitGroup
+	cfg         config
+	supervisors sync.WaitGroup // and the sampler
+	stopSampler context.CancelFunc
 
 	mu       sync.Mutex
 	closed   bool
@@ -32,27 +36,57 @@ type Local struct {
 
 var _ nodeapi.API = (*Local)(nil)
 
+// config is how a node samples its servers. Tests set their own.
+type config struct {
+	sampleEvery time.Duration // 0: only when the test calls sample
+	ping        pingFunc
+	numCPU      int
+}
+
 // server is what the node knows about one server.
 type server struct {
 	id      int64
 	state   nodeapi.State
 	console *console.Buffer
 	inst    runner.Instance // nil while no process exists
+	port    int             // 0 until the panel hands the node its spec
+	history history         // the samples of inst's run
 }
 
 // Open returns a node that starts servers with r. When r's servers outlive
 // the node (runner.Persistent), it takes back the ones still running: each
 // comes back starting, and its console's history, which holds the Done line
 // of a server that is up, moves it to running.
+//
+// Every 10 s the node samples each server with a process: its memory, its
+// CPU share of the whole machine, and its players, by a status ping to
+// 127.0.0.1 on its port.
 func Open(ctx context.Context, r runner.Runner) (*Local, error) {
-	n := &Local{runner: r, servers: make(map[int64]*server), watchers: make(map[*watcher]struct{})}
-	p, ok := r.(runner.Persistent)
+	return open(ctx, r, config{sampleEvery: sampleEvery, ping: mcproto.Ping, numCPU: runtime.NumCPU()})
+}
+
+func open(ctx context.Context, r runner.Runner, cfg config) (*Local, error) {
+	n := &Local{runner: r, cfg: cfg, servers: make(map[int64]*server), watchers: make(map[*watcher]struct{})}
+	if err := n.adopt(ctx); err != nil {
+		return nil, err
+	}
+	sampleCtx, stop := context.WithCancel(context.Background())
+	n.stopSampler = stop
+	if cfg.sampleEvery > 0 {
+		n.supervisors.Go(func() { n.sampleLoop(sampleCtx, cfg.sampleEvery) })
+	}
+	return n, nil
+}
+
+// adopt takes back the servers of a persistent runner that still run.
+func (n *Local) adopt(ctx context.Context) error {
+	p, ok := n.runner.(runner.Persistent)
 	if !ok {
-		return n, nil
+		return nil
 	}
 	adopted, err := p.Running(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("open node: %w", err)
+		return fmt.Errorf("open node: %w", err)
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -61,7 +95,7 @@ func Open(ctx context.Context, r runner.Runner) (*Local, error) {
 		n.servers[a.ID] = srv
 		n.run(srv, a.Inst)
 	}
-	return n, nil
+	return nil
 }
 
 // ListServers returns every server this node has run, by id.
@@ -104,6 +138,7 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 		return fmt.Errorf("start server %d: %w", s.ID, err)
 	}
 	n.servers[s.ID] = srv
+	srv.port = s.Port
 	n.run(srv, inst)
 	return nil
 }
@@ -112,6 +147,7 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 // n.mu must be held.
 func (n *Local) run(srv *server, inst runner.Instance) {
 	srv.inst = inst
+	srv.history = history{}
 	srv.console.Begin()
 	n.fire(srv, nodeapi.EventStart, 0)
 	n.supervisors.Go(func() { n.supervise(srv, inst) })
@@ -189,6 +225,7 @@ func stopInBackground(inst runner.Instance) {
 // every watch channel once what was queued has been delivered. The node
 // starts nothing afterwards.
 func (n *Local) Shutdown(ctx context.Context) error {
+	n.stopSampler()
 	n.mu.Lock()
 	n.closed = true
 	for _, srv := range n.servers {
@@ -258,19 +295,6 @@ func (n *Local) StreamConsole(ctx context.Context, id int64) (history []byte, li
 	history, live, cancel := srv.console.Subscribe()
 	context.AfterFunc(ctx, cancel)
 	return history, live, nil
-}
-
-// Stats returns the resource usage of a server with a process.
-func (n *Local) Stats(_ context.Context, id int64) (nodeapi.Stats, error) {
-	inst, err := n.instance(id)
-	if err != nil {
-		return nodeapi.Stats{}, fmt.Errorf("stats of server %d: %w", id, err)
-	}
-	st, err := inst.Stats()
-	if err != nil {
-		return nodeapi.Stats{}, fmt.Errorf("stats of server %d: %w", id, err)
-	}
-	return nodeapi.Stats{RSSBytes: st.RSSBytes}, nil
 }
 
 // instance returns the process of server id.
