@@ -45,7 +45,7 @@ func TestStoreAdd(t *testing.T) {
 	want := Server{
 		ID: got.ID, Name: "demo", Dir: serversDir + "/demo", Jar: "server.jar", JavaPath: "java",
 		JavaArgs: []string{"-Dmotd=hello world"}, Port: 25565, MemLimitMB: 2048,
-		State: nodeapi.StateStopped,
+		State: nodeapi.StateStopped, Settings: ServerSettings{BackupKeep: 7},
 	}
 	if got.ID == 0 || !reflect.DeepEqual(got, want) {
 		t.Errorf("Add = %+v, want %+v", got, want)

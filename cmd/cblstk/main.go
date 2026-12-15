@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/node"
@@ -189,11 +190,17 @@ func serveAll(ctx context.Context, ln net.Listener, st *stack, cfg allConfig, st
 	if has, err := st.accounts.HasUsers(context.WithoutCancel(ctx)); err == nil && !has {
 		fmt.Fprintln(stdout, "cblstk: no users yet: create the first admin with cblstk user add -name <name> -admin")
 	}
+	// The backup schedule ends with serving, before the node shuts down.
+	scheduleCtx, endSchedule := context.WithCancel(ctx)
+	var schedule sync.WaitGroup
+	schedule.Go(func() { st.panel.Schedule(scheduleCtx) })
 	code := exitOK
 	if err := web.Serve(ctx, ln, cfg.public, st.panel, st.accounts, log); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		code = exitError
 	}
+	endSchedule()
+	schedule.Wait()
 	fmt.Fprintln(stdout, cfg.kind.shutdownMessage())
 	if err := st.close(ctx); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)

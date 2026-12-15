@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"path/filepath"
 	"reflect"
@@ -20,8 +22,6 @@ import (
 // fakeNode records what the panel asks of it. The test feeds state events
 // through events, which Watch hands out as is.
 type fakeNode struct {
-	nodeapi.API // the backup methods, which these tests never call
-
 	events chan nodeapi.StateEvent
 
 	mu       sync.Mutex
@@ -36,6 +36,8 @@ type fakeNode struct {
 	calls    []string // ListServers and Watch, in order
 	stats    nodeapi.Stats
 	statsErr error
+	backups  map[int64]nodeapi.Backups // what Backups returns, by server
+	tasks    []string                  // the backup calls, as "backup 1 manual" or "delete 1 <name>"
 }
 
 func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {
@@ -81,6 +83,39 @@ func (f *fakeNode) Stats(context.Context, int64) (nodeapi.Stats, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.stats, f.statsErr
+}
+
+func (f *fakeNode) Backup(_ context.Context, s nodeapi.Server, kind nodeapi.BackupKind) error {
+	return f.task("backup %d %v", s.ID, kind)
+}
+
+func (f *fakeNode) RestoreBackup(_ context.Context, s nodeapi.Server, name nodeapi.BackupName) error {
+	return f.task("restore %d %v", s.ID, name)
+}
+
+func (f *fakeNode) Backups(_ context.Context, id int64) (nodeapi.Backups, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.backups[id], f.err
+}
+
+func (f *fakeNode) OpenBackup(_ context.Context, id int64, name nodeapi.BackupName) (io.ReadCloser, error) {
+	if err := f.task("open %d %v", id, name); err != nil {
+		return nil, err
+	}
+	return io.NopCloser(strings.NewReader("backup " + name.String())), nil
+}
+
+func (f *fakeNode) DeleteBackup(_ context.Context, id int64, name nodeapi.BackupName) error {
+	return f.task("delete %d %v", id, name)
+}
+
+// task records a backup call and returns f.err.
+func (f *fakeNode) task(format string, args ...any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tasks = append(f.tasks, fmt.Sprintf(format, args...))
+	return f.err
 }
 
 func (f *fakeNode) Watch(context.Context) <-chan nodeapi.StateEvent {
@@ -315,7 +350,7 @@ func TestNewFailsWhenTheNodeCannotList(t *testing.T) {
 }
 
 func TestServers(t *testing.T) {
-	f := newFixture(t, seedDemo, seedOther)
+	f := newFixture(t, seedDemo, seedOther, `UPDATE servers SET sleep_after_min = 5, backup_every_h = 6, backup_keep = 3 WHERE id = 2`)
 	ctx := context.Background()
 	list, err := f.svc.Servers(ctx, CLI)
 	if err != nil {
@@ -324,10 +359,12 @@ func TestServers(t *testing.T) {
 	demo := Server{
 		ID: 1, Name: "demo", Dir: "/srv/demo", Jar: "server.jar", JavaPath: "java",
 		JavaArgs: []string{"-XX:+UseG1GC", "-Dname=a b"}, Port: 25565, MemLimitMB: 2048, State: nodeapi.StateStopped,
+		Settings: ServerSettings{BackupKeep: 7},
 	}
 	another := Server{
 		ID: 2, Name: "another", Dir: "/srv/another", Jar: "paper.jar", JavaPath: "/usr/bin/java",
 		Port: 25566, MemLimitMB: 1024, State: nodeapi.StateStopped,
+		Settings: ServerSettings{SleepAfterMin: 5, BackupEveryH: 6, BackupKeep: 3},
 	}
 	if !reflect.DeepEqual(list, []Server{another, demo}) {
 		t.Errorf("Servers = %+v, want another then demo", list)

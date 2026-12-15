@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
 // The access fixture's users: root is an admin with no role; owner,
@@ -33,6 +35,11 @@ func newAccessFixture(t *testing.T) *fixture {
 func TestServerAccess(t *testing.T) {
 	view := map[string]error{"admin": nil, "owner": nil, "operator": nil, "viewer": nil, "stranger": ErrNotFound}
 	control := map[string]error{"admin": nil, "owner": nil, "operator": nil, "viewer": ErrForbidden, "stranger": ErrNotFound}
+	own := map[string]error{"admin": nil, "owner": nil, "operator": ErrForbidden, "viewer": ErrForbidden, "stranger": ErrNotFound}
+	name, err := nodeapi.ParseBackupName("20261215T103000Z-manual")
+	if err != nil {
+		t.Fatal(err)
+	}
 	actions := []struct {
 		name string
 		do   func(context.Context, *Service, Actor) error
@@ -55,6 +62,22 @@ func TestServerAccess(t *testing.T) {
 		{name: "SendCommand", want: control, do: func(ctx context.Context, s *Service, by Actor) error {
 			return s.SendCommand(ctx, by, 1, "list")
 		}},
+		{name: "Backups", want: control, do: func(ctx context.Context, s *Service, by Actor) error {
+			_, err := s.Backups(ctx, by, 1)
+			return err
+		}},
+		{name: "BackUp", want: control, do: func(ctx context.Context, s *Service, by Actor) error { return s.BackUp(ctx, by, 1) }},
+		{name: "OpenBackup", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			r, err := s.OpenBackup(ctx, by, 1, name)
+			if err == nil {
+				err = r.Close()
+			}
+			return err
+		}},
+		{name: "Restore", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.Restore(ctx, by, 1, name) }},
+		{name: "DeleteBackup", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.DeleteBackup(ctx, by, 1, name)
+		}},
 	}
 	for _, act := range actions {
 		for who, want := range act.want {
@@ -66,7 +89,7 @@ func TestServerAccess(t *testing.T) {
 				}
 				f.node.mu.Lock()
 				defer f.node.mu.Unlock()
-				if reached := len(f.node.started) + len(f.node.stopped) + len(f.node.commands); want != nil && reached != 0 {
+				if reached := len(f.node.started) + len(f.node.stopped) + len(f.node.commands) + len(f.node.tasks); want != nil && reached != 0 {
 					t.Errorf("%s by %s reached the node", act.name, who)
 				}
 			})
