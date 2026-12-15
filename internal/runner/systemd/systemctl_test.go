@@ -135,6 +135,9 @@ func TestExecSystemctlReportsStderr(t *testing.T) {
 	}
 }
 
+// filesInstalled is the files unit as cblstk units writes it.
+const filesInstalled = "# /etc/systemd/system/cblstk-files@.service\n[Service]\nExecStart=/usr/local/bin/cblstk run-files -id %i\n"
+
 func TestRunnerCheckUnit(t *testing.T) {
 	const (
 		installed = "# /etc/systemd/system/cblstk-server@.service\n[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i\n"
@@ -159,19 +162,59 @@ func TestRunnerCheckUnit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var asked []string
+			var asked [][]string
 			r := &Runner{Mode: ModeSystem, Systemctl: func(_ context.Context, args ...string) (string, error) {
-				asked = args
+				asked = append(asked, args)
+				if args[1] == "cblstk-files@.service" {
+					return filesInstalled, nil
+				}
 				return tt.out, tt.err
 			}}
 			err := r.CheckUnit(context.Background())
-			if !reflect.DeepEqual(asked, []string{"cat", "cblstk-server@.service"}) {
-				t.Errorf("systemctl %q, want cat cblstk-server@.service", asked)
+			if len(asked) == 0 || !reflect.DeepEqual(asked[0], []string{"cat", "cblstk-server@.service"}) {
+				t.Errorf("systemctl %q, want cat cblstk-server@.service first", asked)
 			}
 			switch {
 			case tt.wantErr == "" && err != nil:
 				t.Errorf("CheckUnit: %v", err)
 			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "cblstk-server@.service")):
+				t.Errorf("CheckUnit = %v, want an error naming the unit and %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestRunnerCheckUnitChecksTheFilesUnit(t *testing.T) {
+	const server = "[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i\n"
+	tests := []struct {
+		name    string
+		out     string
+		err     error
+		wantErr string
+	}{
+		{name: "as cblstk units writes it", out: filesInstalled},
+		{name: "not installed, as before M4", err: errors.New("No files found for cblstk-files@.service."), wantErr: "is not installed"},
+		{name: "runs the supervisor", out: server, wantErr: "does not run cblstk run-files -id %i"},
+		{name: "every instance the same server", out: "[Service]\nExecStart=/opt/cblstk run-files -id 1\n", wantErr: "does not run cblstk run-files -id %i"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var asked []string
+			r := &Runner{Mode: ModeSystem, Systemctl: func(_ context.Context, args ...string) (string, error) {
+				if args[1] == "cblstk-server@.service" {
+					return server, nil
+				}
+				asked = args
+				return tt.out, tt.err
+			}}
+			err := r.CheckUnit(context.Background())
+			if !reflect.DeepEqual(asked, []string{"cat", "cblstk-files@.service"}) {
+				t.Errorf("systemctl %q, want cat cblstk-files@.service", asked)
+			}
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("CheckUnit: %v", err)
+			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "cblstk-files@.service")):
 				t.Errorf("CheckUnit = %v, want an error naming the unit and %q", err, tt.wantErr)
 			}
 		})

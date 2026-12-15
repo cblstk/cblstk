@@ -284,19 +284,25 @@ func (i *instance) dial(path string, keepTrying func() bool, wake <-chan struct{
 // already active may run java, so the peer check alone can't tell which of
 // its sockets answered.
 func (i *instance) checkPeer(conn *net.UnixConn, state string) error {
+	return i.r.checkPeer(context.Background(), i.unit, conn, state)
+}
+
+// checkPeer makes sure unit's main process serves conn, and that unit is
+// in state, unless state is empty.
+func (r *Runner) checkPeer(ctx context.Context, unit string, conn *net.UnixConn, state string) error {
 	cred, err := peerCred(conn)
 	if err != nil {
-		return fmt.Errorf("console peer: %w", err)
+		return fmt.Errorf("peer: %w", err)
 	}
-	props, err := i.show("MainPID", "ActiveState")
+	props, err := r.show(ctx, unit, []string{"MainPID", "ActiveState"})
 	if err != nil {
 		return err
 	}
 	if main := props["MainPID"]; main == "0" || main != strconv.Itoa(int(cred.Pid)) {
-		return fmt.Errorf("console served by process %d, not the unit's main process %s", cred.Pid, main)
+		return fmt.Errorf("socket served by process %d, not the unit's main process %s", cred.Pid, main)
 	}
 	if active := props["ActiveState"]; state != "" && active != state {
-		return fmt.Errorf("unit is %s, not starting: it may run an old java", active)
+		return fmt.Errorf("unit is %s, not %s", active, state)
 	}
 	return nil
 }
@@ -327,33 +333,47 @@ func (i *instance) active() bool {
 // waitForEnd reads the unit's state until it has ended, and returns its
 // exit code.
 func (i *instance) waitForEnd() (int, error) {
+	code, err := i.r.waitForEnd(context.Background(), i.unit)
+	if err != nil {
+		return code, fmt.Errorf("server %d: %w", i.id, err)
+	}
+	return code, nil
+}
+
+// waitForEnd reads unit's state until it has ended or ctx ends, and
+// returns its exit code.
+func (r *Runner) waitForEnd(ctx context.Context, unit string) (int, error) {
 	failures := 0
 	for {
-		props, err := i.show("ActiveState", "ExecMainCode", "ExecMainStatus")
+		props, err := r.show(ctx, unit, []string{"ActiveState", "ExecMainCode", "ExecMainStatus"})
 		if err == nil {
 			if code, done := unitExit(props); done {
 				return code, nil
 			}
 			failures = 0
 		} else if failures++; failures >= maxShowFailures {
-			return -1, fmt.Errorf("server %d: %w", i.id, err)
+			return -1, err
 		}
-		time.Sleep(i.r.poll())
+		select {
+		case <-time.After(r.poll()):
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		}
 	}
 }
 
 func (i *instance) show(props ...string) (map[string]string, error) {
-	return i.showArgs(props)
+	return i.r.show(context.Background(), i.unit, props)
 }
 
-// showArgs runs systemctl show for props, with flags after them.
-func (i *instance) showArgs(props []string, flags ...string) (map[string]string, error) {
-	args := []string{"show", i.unit}
+// show runs systemctl show on unit for props, with flags after them.
+func (r *Runner) show(ctx context.Context, unit string, props []string, flags ...string) (map[string]string, error) {
+	args := []string{"show", unit}
 	for _, p := range props {
 		args = append(args, "-p", p)
 	}
 	args = append(args, flags...)
-	out, err := i.r.systemctl(context.Background(), args...)
+	out, err := r.systemctl(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -394,11 +414,14 @@ func (i *instance) Stop(ctx context.Context) error {
 
 // stopUnit asks systemd to stop the unit, once.
 func (i *instance) stopUnit() {
-	i.stopOnce.Do(func() {
-		if _, err := i.r.systemctl(context.Background(), "stop", "--no-block", i.unit); err != nil {
-			i.r.log().Warn("stop server unit", "unit", i.unit, "err", err)
-		}
-	})
+	i.stopOnce.Do(func() { i.r.stopUnit(i.unit) })
+}
+
+// stopUnit asks systemd to stop unit, without waiting for it.
+func (r *Runner) stopUnit(unit string) {
+	if _, err := r.systemctl(context.Background(), "stop", "--no-block", unit); err != nil {
+		r.log().Warn("stop unit", "unit", unit, "err", err)
+	}
 }
 
 // Stats reports the unit's CPU time and memory, from its control group,
@@ -428,7 +451,7 @@ func (i *instance) controlGroup() (group, error) {
 	}
 	// --timestamp=unix needs systemd 251: an older one fails only here, so
 	// it runs servers without their stats.
-	props, err := i.showArgs([]string{"ControlGroup", "ExecMainStartTimestamp"}, "--timestamp=unix")
+	props, err := i.r.show(context.Background(), i.unit, []string{"ControlGroup", "ExecMainStartTimestamp"}, "--timestamp=unix")
 	if err != nil {
 		return group{}, err
 	}

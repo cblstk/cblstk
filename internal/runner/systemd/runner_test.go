@@ -28,12 +28,13 @@ type fakeSystemd struct {
 	runtime string
 	cgroup  string // the cgroup2 mount: each unit's group is <cgroup>/fake/<unit>
 
-	mu    sync.Mutex
-	calls [][]string
-	units map[string]*fakeUnit
-	fail  map[string]error // a verb that fails, with its error
-	mem   string           // memory.current of each unit's group
-	pid   int              // MainPID of units that run; 0 means this process, where the supervisors run
+	mu     sync.Mutex
+	calls  [][]string
+	units  map[string]*fakeUnit
+	worlds map[int64]string // each server's world, by ID
+	fail   map[string]error // a verb that fails, with its error
+	mem    string           // memory.current of each unit's group
+	pid    int              // MainPID of units that run; 0 means this process, where the supervisors run
 	// startedEarlier has show report a starting unit as active, as for a
 	// start that hit a unit whose old java still runs.
 	startedEarlier bool
@@ -57,6 +58,7 @@ func newFakeSystemd(t *testing.T) *fakeSystemd {
 		runtime: socketDir(t),
 		cgroup:  t.TempDir(),
 		units:   map[string]*fakeUnit{},
+		worlds:  map[int64]string{},
 		fail:    map[string]error{},
 		mem:     "123456789",
 	}
@@ -98,10 +100,15 @@ func (f *fakeSystemd) run(ctx context.Context, args ...string) (string, error) {
 	return "", fmt.Errorf("fake systemctl: unknown verb %q", args[0])
 }
 
-// start runs the unit's supervisor and returns once it reported READY=1, as
-// systemctl start does for a Type=notify unit. The supervisor waits on
-// provision.sock for the instance to hand it the spec and the template.
+// start runs the unit's main process and returns once it reported
+// READY=1, as systemctl start does for a Type=notify unit. A server unit
+// runs a Supervisor, which waits on provision.sock for the instance to
+// hand it the spec and the template; a files unit runs a FilesHelper on
+// the server's world.
 func (f *fakeSystemd) start(ctx context.Context, unit string) error {
+	if id, ok := fakeFilesID(unit); ok {
+		return f.startFiles(ctx, unit, id)
+	}
 	id, ok := unitID(unit)
 	if !ok {
 		return fmt.Errorf("fake systemctl: not a server unit: %s", unit)
@@ -110,14 +117,6 @@ func (f *fakeSystemd) start(ctx context.Context, unit string) error {
 	if err := os.MkdirAll(sockDir, 0o755); err != nil {
 		return err
 	}
-	notifyAddr := filepath.Join(f.runtime, "notify-"+strconv.FormatInt(id, 10))
-	_ = os.Remove(notifyAddr)
-	notifySock, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: notifyAddr, Net: "unixgram"})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = notifySock.Close() }()
-
 	group := filepath.Join(f.cgroup, "fake", unit)
 	if err := os.MkdirAll(group, 0o755); err != nil {
 		return err
@@ -130,20 +129,74 @@ func (f *fakeSystemd) start(ctx context.Context, unit string) error {
 			return err
 		}
 	}
+	world := f.world(id)
+	return f.launch(ctx, unit, world, func(ctx context.Context, notify string) (int, error) {
+		sup := &Supervisor{
+			ID: id, World: world, Runtime: sockDir,
+			NodeUID: os.Getuid(), Notify: notify, Log: slog.New(slog.DiscardHandler),
+			KillGrace: 200 * time.Millisecond,
+		}
+		return sup.Run(ctx)
+	})
+}
+
+// fakeFilesID reads the server ID from a files unit's name.
+func fakeFilesID(unit string) (int64, bool) {
+	n, ok := strings.CutPrefix(unit, filesUnitPrefix)
+	if !ok {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(strings.TrimSuffix(n, unitSuffix), 10, 64)
+	return id, err == nil
+}
+
+// startFiles runs a files unit: a FilesHelper on server id's world, which
+// exits 0, or 1 when its request failed.
+func (f *fakeSystemd) startFiles(ctx context.Context, unit string, id int64) error {
+	sockDir := filepath.Join(f.runtime, filesRuntime, strconv.FormatInt(id, 10))
+	if err := os.MkdirAll(sockDir, 0o755); err != nil {
+		return err
+	}
+	world := f.world(id)
+	return f.launch(ctx, unit, world, func(ctx context.Context, notify string) (int, error) {
+		h := &FilesHelper{ID: id, World: world, Runtime: sockDir, NodeUID: os.Getuid(), Notify: notify, Log: slog.New(slog.DiscardHandler)}
+		if err := h.Run(ctx); err != nil {
+			return 1, err
+		}
+		return 0, nil
+	})
+}
+
+// world returns server id's world, the StateDirectory its units share,
+// which outlives each of them.
+func (f *fakeSystemd) world(id int64) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.worlds[id] == "" {
+		f.worlds[id] = f.t.TempDir()
+	}
+	return f.worlds[id]
+}
+
+// launch runs the unit's main process, run, in the background, and returns
+// once it sent READY=1 to the notify socket it was given.
+func (f *fakeSystemd) launch(ctx context.Context, unit, world string, run func(ctx context.Context, notify string) (int, error)) error {
+	notifyAddr := filepath.Join(f.runtime, "notify-"+unit)
+	_ = os.Remove(notifyAddr)
+	notifySock, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: notifyAddr, Net: "unixgram"})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = notifySock.Close() }()
 
 	runCtx, cancel := context.WithCancel(context.Background())
-	u := &fakeUnit{world: f.t.TempDir(), active: "activating", cancel: cancel, done: make(chan struct{})}
+	u := &fakeUnit{world: world, active: "activating", cancel: cancel, done: make(chan struct{})}
 	f.mu.Lock()
 	f.units[unit] = u
 	f.mu.Unlock()
-	sup := &Supervisor{
-		ID: id, World: u.world, Runtime: sockDir,
-		NodeUID: os.Getuid(), Notify: notifyAddr, Log: slog.New(slog.DiscardHandler),
-		KillGrace: 200 * time.Millisecond,
-	}
 	go func() {
 		defer close(u.done)
-		code, err := sup.Run(runCtx)
+		code, err := run(runCtx, notifyAddr)
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		u.active, u.code, u.status = "inactive", "1", code
@@ -429,7 +482,7 @@ func TestRunnerStopThatSystemdRefuses(t *testing.T) {
 	if err := inst.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Stop = %v, want the context's end: the unit still runs", err)
 	}
-	if logs := f.logs.String(); !strings.Contains(logs, "level=WARN msg=\"stop server unit\"") || !strings.Contains(logs, "Access denied") {
+	if logs := f.logs.String(); !strings.Contains(logs, "level=WARN msg=\"stop unit\"") || !strings.Contains(logs, "Access denied") {
 		t.Errorf("logs = %q, want systemctl stop's error as a warning", logs)
 	}
 }
@@ -774,7 +827,7 @@ func TestRunnerProvisionsOnlyAUnitThatIsStarting(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	collect(inst).waitClosed(t)
-	if _, err := waitExit(t, inst); err == nil || !strings.Contains(err.Error(), "not starting") {
+	if _, err := waitExit(t, inst); err == nil || !strings.Contains(err.Error(), "not activating") {
 		t.Errorf("Wait = %v, want the refusal", err)
 	}
 	wantTree(t, f.unit("cblstk-server@12.service").world, map[string]string{})

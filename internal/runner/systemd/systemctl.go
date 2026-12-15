@@ -19,6 +19,12 @@ func UnitName(id int64) string {
 	return unitPrefix + strconv.FormatInt(id, 10) + unitSuffix
 }
 
+// FilesUnitName is the name of server id's files unit:
+// cblstk-files@<id>.service.
+func FilesUnitName(id int64) string {
+	return filesUnitPrefix + strconv.FormatInt(id, 10) + unitSuffix
+}
+
 // unitID reads the server ID from a unit name UnitName made. A name it
 // would not write, with leading zeros or a sign, is not a server unit.
 func unitID(unit string) (int64, bool) {
@@ -102,19 +108,32 @@ func unitExit(props map[string]string) (code int, done bool) {
 	}
 }
 
-// templateUnit is the server units' template, as systemctl cat names it.
-const templateUnit = unitPrefix + unitSuffix
+// The units' templates, as systemctl cat names them.
+const (
+	templateUnit      = unitPrefix + unitSuffix
+	filesTemplateUnit = filesUnitPrefix + unitSuffix
+)
 
 // CheckUnit makes sure the installed server unit runs cblstk run-server -id
 // %i, so each instance supervises the server its name gives, and that it
 // gets its spec and template from the node: a unit from before
-// provision.sock passes -specs, which run-server no longer takes.
+// provision.sock passes -specs, which run-server no longer takes. It makes
+// sure the files unit runs cblstk run-files -id %i too.
 func (r *Runner) CheckUnit(ctx context.Context) error {
-	out, err := r.systemctl(ctx, "cat", templateUnit)
-	if err != nil {
-		return fmt.Errorf("%s is not installed (cblstk units writes it): %w", templateUnit, err)
+	if err := r.checkTemplate(ctx, templateUnit, serverExec); err != nil {
+		return err
 	}
-	return checkExec(unitExec(out))
+	return r.checkTemplate(ctx, filesTemplateUnit, filesExec)
+}
+
+// checkTemplate makes sure the installed template unit runs the cblstk
+// binary with want.
+func (r *Runner) checkTemplate(ctx context.Context, unit string, want []string) error {
+	out, err := r.systemctl(ctx, "cat", unit)
+	if err != nil {
+		return fmt.Errorf("%s is not installed (cblstk units writes it): %w", unit, err)
+	}
+	return checkExec(unit, unitExec(out), want)
 }
 
 // unitExec reads the ExecStart in effect from systemctl cat's output, as
@@ -130,17 +149,20 @@ func unitExec(out string) []string {
 	return strings.Fields(exec)
 }
 
-// serverExec is what a server unit runs after the cblstk binary: the
-// supervisor of the server the instance name gives.
-var serverExec = []string{"run-server", "-id", "%i"}
+// What the units run after the cblstk binary: the supervisor, or the files
+// helper, of the server the instance name gives.
+var (
+	serverExec = []string{"run-server", "-id", "%i"}
+	filesExec  = []string{"run-files", "-id", "%i"}
+)
 
-// checkExec checks a server unit's ExecStart fields.
-func checkExec(fields []string) error {
+// checkExec checks the ExecStart fields of unit, which must run want.
+func checkExec(unit string, fields, want []string) error {
 	switch {
 	case slices.Contains(fields, "-specs"):
-		return fmt.Errorf("%s is from an older cblstk (it passes -specs): reinstall it (cblstk units)", templateUnit)
-	case len(fields) == 0 || !slices.Equal(fields[1:], serverExec):
-		return fmt.Errorf("%s does not run cblstk run-server -id %%i: reinstall it (cblstk units)", templateUnit)
+		return fmt.Errorf("%s is from an older cblstk (it passes -specs): reinstall it (cblstk units)", unit)
+	case len(fields) == 0 || !slices.Equal(fields[1:], want):
+		return fmt.Errorf("%s does not run cblstk %s: reinstall it (cblstk units)", unit, strings.Join(want, " "))
 	}
 	return nil
 }
