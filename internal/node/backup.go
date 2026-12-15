@@ -1,7 +1,6 @@
 package node
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -29,11 +28,7 @@ const (
 	// at the free space.
 	freeCheckEvery = 64 << 20
 	// saveTimeout bounds a running server's save before a live backup.
-	saveTimeout = 2 * time.Minute
-	// savedMarker ends the line a server logs once save-all has written
-	// its world.
-	savedMarker = "]: Saved the game"
-
+	saveTimeout  = 2 * time.Minute
 	backupSuffix = ".tar.gz"
 	partSuffix   = ".part"
 )
@@ -222,23 +217,21 @@ func (n *Local) saved(inst runner.Instance, buf *console.Buffer, pack func(io.Wr
 	}
 }
 
-// waitForSave reads live output until a line ends in savedMarker, within
-// timeout or until ctx ends.
+// waitForSave reads live output until the server logs that it saved the
+// game (savedPattern), within timeout or until ctx ends.
 func waitForSave(ctx context.Context, live <-chan []byte, timeout time.Duration) error {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
-	var tail []byte // what may start the marker, from earlier chunks
+	saved := lineDetector{pattern: savedPattern}
 	for {
 		select {
 		case chunk, ok := <-live:
 			if !ok {
 				return errors.New("the console ended before the server saved its world")
 			}
-			tail = append(tail, chunk...)
-			if bytes.Contains(tail, []byte(savedMarker)) {
+			if saved.feed(chunk) {
 				return nil
 			}
-			tail = bytes.Clone(tail[max(0, len(tail)-len(savedMarker)):])
 		case <-timer.C:
 			return fmt.Errorf("the server did not save its world within %v", timeout)
 		case <-ctx.Done():

@@ -224,7 +224,7 @@ func (n *Local) run(srv *server, inst runner.Instance) {
 // output ends, then records its exit. A server the node let go of keeps its
 // state: it still runs, without the node.
 func (n *Local) supervise(srv *server, inst runner.Instance) {
-	var ready readyDetector
+	ready := lineDetector{pattern: donePattern}
 	for chunk := range inst.Output() {
 		srv.console.Append(chunk)
 		if ready.feed(chunk) {

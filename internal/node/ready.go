@@ -5,24 +5,38 @@ import (
 	"regexp"
 )
 
-// maxLine is the longest line the ready detector keeps; longer lines are
+// maxLine is the longest line a lineDetector keeps; longer lines are
 // skipped.
 const maxLine = 4096
 
-// donePattern matches the line a Minecraft server logs once it accepts players,
-// e.g. `[12:00:01] [Server thread/INFO]: Done (3.141s)! For help, type "help"`.
-// The "]: " before Done keeps a chat message like "<steve> Done (1s)!" out.
-var donePattern = regexp.MustCompile(`\]: Done \(\d+(?:\.\d+)?s\)! For help`)
+// logLine is the start of a line the server logs itself: a time in
+// brackets, then a thread and level in brackets, and ": " (vanilla,
+// `[12:00:01] [Server thread/INFO]: `), or the time and level in one pair
+// of brackets (Paper, `[12:00:01 INFO]: `), or a logger name in
+// parentheses after them (Fabric, `[12:00:01] [Server thread/INFO]
+// (Minecraft) `). It is anchored at the start of the line, and a player's
+// chat always comes after it, so nothing a player says can stand in for it.
+const logLine = `^\[[^\]]*\](?: \[[^\]]*\])?(?:: | \([^)]*\) )`
 
-// readyDetector finds the Done line in console output that arrives in
-// arbitrary chunks.
-type readyDetector struct {
+// donePattern matches the line a Minecraft server logs once it accepts
+// players, e.g. `[12:00:01] [Server thread/INFO]: Done (3.141s)! For help,
+// type "help"`.
+var donePattern = regexp.MustCompile(logLine + `Done \(\d+(?:\.\d+)?s\)! For help`)
+
+// savedPattern matches the line a server logs once save-all has written its
+// world.
+var savedPattern = regexp.MustCompile(logLine + `Saved the game\r?$`)
+
+// lineDetector finds a line that matches pattern in console output that
+// arrives in arbitrary chunks.
+type lineDetector struct {
+	pattern  *regexp.Regexp
 	partial  []byte // the current line so far
 	skipping bool   // the current line passed maxLine and is ignored
 }
 
-// feed scans a chunk and reports whether it completed a Done line.
-func (d *readyDetector) feed(chunk []byte) bool {
+// feed scans a chunk and reports whether it completed a matching line.
+func (d *lineDetector) feed(chunk []byte) bool {
 	found := false
 	for {
 		i := bytes.IndexByte(chunk, '\n')
@@ -31,7 +45,7 @@ func (d *readyDetector) feed(chunk []byte) bool {
 			return found
 		}
 		d.add(chunk[:i])
-		if !d.skipping && donePattern.Match(d.partial) {
+		if !d.skipping && d.pattern.Match(d.partial) {
 			found = true
 		}
 		d.partial, d.skipping = d.partial[:0], false
@@ -40,7 +54,7 @@ func (d *readyDetector) feed(chunk []byte) bool {
 }
 
 // add appends part of a line, giving up on lines longer than maxLine.
-func (d *readyDetector) add(part []byte) {
+func (d *lineDetector) add(part []byte) {
 	if d.skipping {
 		return
 	}
