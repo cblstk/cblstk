@@ -119,8 +119,8 @@ func TestUpgradeFromV1(t *testing.T) {
 	if err := migrate(ctx, db, migrations.FS); err != nil {
 		t.Fatalf("migrate v1 -> current: %v", err)
 	}
-	if got := queryString(t, db, "PRAGMA user_version"); got != "2" {
-		t.Errorf("user_version = %s, want 2", got)
+	if got := queryString(t, db, "PRAGMA user_version"); got != "3" {
+		t.Errorf("user_version = %s, want 3", got)
 	}
 	if got := queryString(t, db, "SELECT (SELECT count(*) FROM servers) || ' ' || (SELECT count(*) FROM usage) || ' ' || (SELECT count(*) FROM users)"); got != "1 1 0" {
 		t.Errorf("servers, usage, users after the upgrade = %q, want %q", got, "1 1 0")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,8 +43,8 @@ func TestOpenSettings(t *testing.T) {
 		{query: "PRAGMA foreign_keys", want: "1"},
 		{query: "PRAGMA journal_mode", want: "wal"},
 		{query: "PRAGMA busy_timeout", want: "5000"},
-		{query: "PRAGMA user_version", want: "2"},
-		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,nodes,server_roles,servers,sessions,usage,users"},
+		{query: "PRAGMA user_version", want: "3"},
+		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,nodes,server_roles,servers,sessions,sqlite_sequence,usage,users"},
 		{query: "SELECT group_concat(name, ',') FROM nodes", want: "local"},
 	}
 	for _, tt := range tests {
@@ -144,7 +145,8 @@ func TestSchemaConstraints(t *testing.T) {
 	}{
 		{name: "valid", giveName: "a", state: "stopped", nodeID: 1},
 		{name: "every state is allowed", giveName: "b", state: "crashed", nodeID: 1},
-		{name: "unknown state", giveName: "c", state: "sleeping", nodeID: 1, wantErr: true},
+		{name: "sleeping", giveName: "e", state: "sleeping", nodeID: 1},
+		{name: "unknown state", giveName: "c", state: "waking", nodeID: 1, wantErr: true},
 		{name: "unknown node", giveName: "d", state: "stopped", nodeID: 99, wantErr: true},
 		{name: "duplicate name", giveName: "a", state: "stopped", nodeID: 1, wantErr: true},
 	}
@@ -358,6 +360,96 @@ func TestMigrateRebuildsWithForeignKeysOff(t *testing.T) {
 			}
 			if got := queryString(t, db, "PRAGMA foreign_keys"); got != "1" {
 				t.Errorf("foreign_keys = %s afterwards, want 1", got)
+			}
+		})
+	}
+}
+
+// mustExecAll runs each statement, failing the test on the first error.
+func mustExecAll(t *testing.T, db *sql.DB, stmts ...string) {
+	t.Helper()
+	for _, q := range stmts {
+		mustExec(t, db, q)
+	}
+}
+
+// dump returns every row of the tables that refer to servers, and the
+// servers' own columns from before 0003, as one string.
+func dump(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	return queryString(t, db, `SELECT
+		(SELECT group_concat(id || name || node_id || dir || jar || java_path || java_args || port || mem_limit_mb || state || created_at, ';') FROM servers) || '|' ||
+		(SELECT group_concat(user_id || server_id || role, ';') FROM server_roles) || '|' ||
+		(SELECT group_concat(server_id || started_at || coalesce(stopped_at, '-') || mem_limit_mb, ';') FROM usage) || '|' ||
+		(SELECT group_concat(id || coalesce(user_id, '-') || coalesce(server_id, '-') || action || detail || at, ';') FROM audit_log)`)
+}
+
+func TestMigration0003(t *testing.T) {
+	ctx := context.Background()
+	db := keysDB(t)
+	before := fstest.MapFS{}
+	for _, name := range []string{"0001_init.sql", "0002_auth.sql"} {
+		data, err := fs.ReadFile(migrations.FS, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = &fstest.MapFile{Data: data}
+	}
+	if err := migrate(ctx, db, before); err != nil {
+		t.Fatalf("migrate to 0002: %v", err)
+	}
+	mustExecAll(t, db,
+		`INSERT INTO users (id, username, password_hash) VALUES (1, 'ana', 'x'), (2, 'bo', 'y')`,
+		`INSERT INTO servers (id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb, state)
+			VALUES (1, 'a', 1, '/srv/a', 'a.jar', 'java', '-Xss1M', 25565, 1024, 'running'),
+			       (2, 'b', 1, '/srv/b', 'b.jar', 'java', '', 25566, 2048, 'crashed'),
+			       (3, 'c', 1, '/srv/c', 'c.jar', 'java', '', 25567, 512, 'stopped')`,
+		`INSERT INTO server_roles VALUES (1, 1, 'owner'), (2, 1, 'viewer'), (2, 2, 'operator')`,
+		`INSERT INTO usage VALUES (1, '2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z', 1024), (1, '2026-01-02T00:00:00Z', NULL, 1024)`,
+		`INSERT INTO audit_log (user_id, server_id, action) VALUES (1, 1, 'start'), (NULL, NULL, 'login_failed'), (2, 2, 'stop')`,
+	)
+	want := dump(t, db)
+
+	if err := migrate(ctx, db, migrations.FS); err != nil {
+		t.Fatalf("migrate to 0003: %v", err)
+	}
+	if got := dump(t, db); got != want {
+		t.Errorf("rows after 0003:\n%s\nwant\n%s", got, want)
+	}
+	if got := queryString(t, db, "SELECT group_concat(sleep_after_min || backup_every_h || backup_keep, ',') FROM servers"); got != "007,007,007" {
+		t.Errorf("settings = %s, want the defaults 0, 0 and 7 for every server", got)
+	}
+	if got := queryString(t, db, "PRAGMA foreign_keys"); got != "1" {
+		t.Errorf("foreign_keys = %s after 0003, want 1", got)
+	}
+
+	// The top id is never handed out again.
+	mustExecAll(t, db,
+		`DELETE FROM servers WHERE id = 3`,
+		`INSERT INTO servers (name, node_id, dir, jar, java_path, port, mem_limit_mb) VALUES ('d', 1, '/srv/d', 'd.jar', 'java', 25568, 512)`)
+	if got := queryString(t, db, "SELECT id FROM servers WHERE name = 'd'"); got != "4" {
+		t.Errorf("new server's id = %s, want 4: id 3 was deleted, not free", got)
+	}
+
+	tests := []struct {
+		set     string
+		wantErr bool
+	}{
+		{set: "state = 'sleeping'"},
+		{set: "sleep_after_min = 1440, backup_every_h = 168, backup_keep = 100"},
+		{set: "backup_keep = 1"},
+		{set: "sleep_after_min = 1441", wantErr: true},
+		{set: "sleep_after_min = -1", wantErr: true},
+		{set: "backup_every_h = 169", wantErr: true},
+		{set: "backup_every_h = -1", wantErr: true},
+		{set: "backup_keep = 0", wantErr: true},
+		{set: "backup_keep = 101", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.set, func(t *testing.T) {
+			_, err := db.ExecContext(ctx, "UPDATE servers SET "+tt.set+" WHERE id = 1")
+			if (err != nil) != tt.wantErr {
+				t.Errorf("SET %s: %v, want error %t", tt.set, err, tt.wantErr)
 			}
 		})
 	}
