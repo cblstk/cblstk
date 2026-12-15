@@ -106,6 +106,14 @@ type fakeRunner struct {
 	err   error
 	specs []runner.Spec
 	insts []*fakeInstance
+
+	// its worlds, in backup_test.go
+	world    string        // what Pack writes
+	packErr  error         // what Pack returns instead
+	hold     chan struct{} // Pack and Restore wait for it to close, when set
+	packs    []runner.Spec // what Pack was asked for
+	restores []runner.Spec // what Restore was asked for
+	restored string        // what Restore read last
 }
 
 func (r *fakeRunner) Start(_ context.Context, s runner.Spec) (runner.Instance, error) {
@@ -145,10 +153,14 @@ func noPing(context.Context, string) (mcproto.Players, error) {
 }
 
 // newTestNodeWith is newTestNode with cfg, which samples only when the
-// test says unless it sets sampleEvery.
+// test says unless it sets sampleEvery, and keeps its backups in a new
+// directory unless it sets one.
 func newTestNodeWith(t *testing.T, cfg config) (*Local, *fakeRunner, <-chan nodeapi.StateEvent) {
 	t.Helper()
 	r := &fakeRunner{}
+	if cfg.backups == "" {
+		cfg.backups = t.TempDir()
+	}
 	n, err := open(context.Background(), r, cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

@@ -58,7 +58,7 @@ type stack struct {
 // Ctrl-C during it never cuts a migration or reconcile short; the caller
 // then shuts down. The panel also records until close has the node close
 // its watch, so it outlives ctx and gets the last stops.
-func openStack(ctx context.Context, dataDir string, kind runnerKind, log *slog.Logger) (*stack, error) {
+func openStack(ctx context.Context, dataDir string, kind runnerKind, backupMaxMB int, log *slog.Logger) (*stack, error) {
 	ctx = context.WithoutCancel(ctx)
 	database, serversDir, err := openData(ctx, dataDir)
 	if err != nil {
@@ -79,7 +79,7 @@ func openStack(ctx context.Context, dataDir string, kind runnerKind, log *slog.L
 		_ = database.Close()
 		return nil, err
 	}
-	nd, err := node.Open(ctx, r)
+	nd, err := node.Open(ctx, r, node.Options{Backups: filepath.Join(data, "backups"), BackupMaxMB: backupMaxMB, Log: log})
 	if err != nil {
 		_ = database.Close()
 		return nil, err

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime"
 	"slices"
 	"sync"
@@ -26,7 +27,11 @@ type Local struct {
 	runner      runner.Runner
 	cfg         config
 	supervisors sync.WaitGroup // and the sampler
-	stopSampler context.CancelFunc
+	tasks       sync.WaitGroup // backups and restores
+	// background is the sampler's and the tasks' context, which Shutdown
+	// ends with stopBackground.
+	background     context.Context
+	stopBackground context.CancelFunc
 
 	mu       sync.Mutex
 	closed   bool
@@ -36,11 +41,31 @@ type Local struct {
 
 var _ nodeapi.API = (*Local)(nil)
 
-// config is how a node samples its servers. Tests set their own.
+// config is how a node samples its servers and keeps their backups. Tests
+// set their own.
 type config struct {
 	sampleEvery time.Duration // 0: only when the test calls sample
 	ping        pingFunc
 	numCPU      int
+
+	backups     string // the directory of every server's backups
+	backupMax   int64  // bytes one backup may take; 0: DefaultBackupMaxMB
+	minFree     uint64 // bytes a backup leaves free on its filesystem
+	free        func(dir string) (uint64, error)
+	saveTimeout time.Duration // 0: saveTimeout
+	log         *slog.Logger
+}
+
+// Options are how Open sets up a node.
+type Options struct {
+	// Backups is the directory each server's backups go in, by ID. Open
+	// makes it, mode 0700.
+	Backups string
+	// BackupMaxMB caps one backup; 0 means DefaultBackupMaxMB.
+	BackupMaxMB int
+	// Log gets what fails in the background, such as a backup; nil means
+	// slog's default logger.
+	Log *slog.Logger
 }
 
 // server is what the node knows about one server.
@@ -51,6 +76,10 @@ type server struct {
 	inst    runner.Instance // nil while no process exists
 	port    int             // 0 until the panel hands the node its spec
 	history history         // the samples of inst's run
+
+	task     nodeapi.Task // the backup or restore it runs, if any
+	failedAt time.Time    // when its last task failed, unless one succeeded since
+	failed   nodeapi.Task // that task
 }
 
 // Open returns a node that starts servers with r. When r's servers outlive
@@ -61,19 +90,43 @@ type server struct {
 // Every 10 s the node samples each server with a process: its memory, its
 // CPU share of the whole machine, and its players, by a status ping to
 // 127.0.0.1 on its port.
-func Open(ctx context.Context, r runner.Runner) (*Local, error) {
-	return open(ctx, r, config{sampleEvery: sampleEvery, ping: mcproto.Ping, numCPU: runtime.NumCPU()})
+//
+// When the runner can pack and restore worlds (runner.Worlds), the node
+// keeps each server's backups in opts.Backups.
+func Open(ctx context.Context, r runner.Runner, opts Options) (*Local, error) {
+	if opts.Backups == "" {
+		return nil, errors.New("open node: no backups directory")
+	}
+	return open(ctx, r, config{
+		sampleEvery: sampleEvery,
+		ping:        mcproto.Ping,
+		numCPU:      runtime.NumCPU(),
+		backups:     opts.Backups,
+		backupMax:   int64(opts.BackupMaxMB) << 20,
+		minFree:     minFreeBytes,
+		log:         opts.Log,
+	})
 }
 
 func open(ctx context.Context, r runner.Runner, cfg config) (*Local, error) {
+	cfg.backupMax = cmp.Or(cfg.backupMax, DefaultBackupMaxMB<<20)
+	cfg.saveTimeout = cmp.Or(cfg.saveTimeout, saveTimeout)
+	if cfg.free == nil {
+		cfg.free = freeSpace
+	}
+	if cfg.log == nil {
+		cfg.log = slog.Default()
+	}
+	if err := prepareBackups(cfg.backups); err != nil {
+		return nil, fmt.Errorf("open node: %w", err)
+	}
 	n := &Local{runner: r, cfg: cfg, servers: make(map[int64]*server), watchers: make(map[*watcher]struct{})}
 	if err := n.adopt(ctx); err != nil {
 		return nil, err
 	}
-	sampleCtx, stop := context.WithCancel(context.Background())
-	n.stopSampler = stop
+	n.background, n.stopBackground = context.WithCancel(context.Background())
 	if cfg.sampleEvery > 0 {
-		n.supervisors.Go(func() { n.sampleLoop(sampleCtx, cfg.sampleEvery) })
+		n.supervisors.Go(func() { n.sampleLoop(n.background, cfg.sampleEvery) })
 	}
 	return n, nil
 }
@@ -104,36 +157,28 @@ func (n *Local) ListServers(_ context.Context) ([]nodeapi.Status, error) {
 	defer n.mu.Unlock()
 	list := make([]nodeapi.Status, 0, len(n.servers))
 	for _, srv := range n.servers {
-		list = append(list, nodeapi.Status{ServerID: srv.id, State: srv.state})
+		list = append(list, nodeapi.Status{ServerID: srv.id, State: srv.state, Task: srv.task})
 	}
 	slices.SortFunc(list, func(a, b nodeapi.Status) int { return cmp.Compare(a.ServerID, b.ServerID) })
 	return list, nil
 }
 
-// StartServer starts s if it is stopped or crashed. A start the runner
-// refuses leaves the server as it was.
+// StartServer starts s if it is stopped or crashed, and has no task. A
+// start the runner refuses leaves the server as it was.
 func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.closed {
 		return fmt.Errorf("start server %d: %w", s.ID, ErrClosed)
 	}
-	srv := n.servers[s.ID]
-	if srv == nil {
-		srv = &server{id: s.ID, state: nodeapi.StateStopped, console: console.NewBuffer(console.HistorySize)}
+	srv := n.server(s.ID)
+	if srv.task != nodeapi.TaskNone {
+		return fmt.Errorf("start server %d: %w", s.ID, nodeapi.ErrBusy)
 	}
 	if _, err := nodeapi.Transition(srv.state, nodeapi.EventStart); err != nil {
 		return fmt.Errorf("start server %d: %w", s.ID, err)
 	}
-	inst, err := n.runner.Start(ctx, runner.Spec{
-		ID:         s.ID,
-		Dir:        s.Dir,
-		JavaPath:   s.JavaPath,
-		JavaArgs:   s.JavaArgs,
-		Jar:        s.Jar,
-		MemLimitMB: s.MemLimitMB,
-		Port:       s.Port,
-	})
+	inst, err := n.runner.Start(ctx, runnerSpec(s))
 	if err != nil {
 		return fmt.Errorf("start server %d: %w", s.ID, err)
 	}
@@ -141,6 +186,28 @@ func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 	srv.port = s.Port
 	n.run(srv, inst)
 	return nil
+}
+
+// server returns server id, which is new and stopped if the node never ran
+// it. n.mu must be held; the caller adds a new one to n.servers.
+func (n *Local) server(id int64) *server {
+	if srv := n.servers[id]; srv != nil {
+		return srv
+	}
+	return &server{id: id, state: nodeapi.StateStopped, console: console.NewBuffer(console.HistorySize)}
+}
+
+// runnerSpec is what the runner needs of s.
+func runnerSpec(s nodeapi.Server) runner.Spec {
+	return runner.Spec{
+		ID:         s.ID,
+		Dir:        s.Dir,
+		JavaPath:   s.JavaPath,
+		JavaArgs:   s.JavaArgs,
+		Jar:        s.Jar,
+		MemLimitMB: s.MemLimitMB,
+		Port:       s.Port,
+	}
 }
 
 // run makes inst srv's process, moves srv to starting and supervises it.
@@ -196,7 +263,9 @@ func (n *Local) fire(srv *server, ev nodeapi.Event, exitCode int) bool {
 }
 
 // StopServer asks a starting or running server to stop and returns without
-// waiting. Stopping a server that is already stopping does nothing.
+// waiting. Stopping a server that is already stopping does nothing. A
+// server being backed up is not stopped: it would write its world while
+// the backup reads it.
 func (n *Local) StopServer(_ context.Context, id int64) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -206,6 +275,8 @@ func (n *Local) StopServer(_ context.Context, id int64) error {
 		return fmt.Errorf("stop server %d: %w", id, nodeapi.ErrUnknownServer)
 	case srv.state == nodeapi.StateStopping:
 		return nil
+	case srv.task != nodeapi.TaskNone:
+		return fmt.Errorf("stop server %d: %w", id, nodeapi.ErrBusy)
 	case !n.fire(srv, nodeapi.EventStop, 0):
 		return fmt.Errorf("stop server %d: %w", id, nodeapi.ErrNotRunning)
 	}
@@ -219,15 +290,20 @@ func stopInBackground(inst runner.Instance) {
 	go func() { _ = inst.Stop(context.Background()) }()
 }
 
-// Shutdown lets go of every server that outlives the node
-// (runner.Detacher) and stops the others. It waits until they have exited
-// and their last state changes are queued, or until ctx ends. Then it closes
-// every watch channel once what was queued has been delivered. The node
-// starts nothing afterwards.
+// Shutdown ends every backup and restore, then lets go of every server
+// that outlives the node (runner.Detacher) and stops the others. It waits
+// until they have exited and their last state changes are queued, or until
+// ctx ends. Then it closes every watch channel once what was queued has
+// been delivered. The node starts nothing afterwards.
 func (n *Local) Shutdown(ctx context.Context) error {
-	n.stopSampler()
 	n.mu.Lock()
 	n.closed = true
+	n.mu.Unlock()
+	// A live backup sends save-on as it ends, while the server still runs.
+	n.stopBackground()
+	tasksErr := waitGroup(ctx, &n.tasks)
+
+	n.mu.Lock()
 	for _, srv := range n.servers {
 		if d, ok := srv.inst.(runner.Detacher); ok && d.Detach() == nil {
 			continue
@@ -238,17 +314,7 @@ func (n *Local) Shutdown(ctx context.Context) error {
 	}
 	n.mu.Unlock()
 
-	exited := make(chan struct{})
-	go func() {
-		n.supervisors.Wait()
-		close(exited)
-	}()
-	var err error
-	select {
-	case <-exited:
-	case <-ctx.Done():
-		err = fmt.Errorf("shut down node: %w", ctx.Err())
-	}
+	err := cmp.Or(tasksErr, waitGroup(ctx, &n.supervisors))
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -256,6 +322,21 @@ func (n *Local) Shutdown(ctx context.Context) error {
 		w.close()
 	}
 	return err
+}
+
+// waitGroup waits for wg, or until ctx ends.
+func waitGroup(ctx context.Context, wg *sync.WaitGroup) error {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("shut down node: %w", ctx.Err())
+	}
 }
 
 // SendCommand writes one console command to a server with a process. The

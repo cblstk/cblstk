@@ -116,6 +116,20 @@ func TestRun(t *testing.T) {
 			wantStderr: "flag provided but not defined: -x",
 		},
 		{
+			name:       "all refuses a backup cap of 0",
+			giveArgs:   []string{"all", "-backup-max-mb", "0"},
+			wantCode:   2,
+			wantStdout: "",
+			wantStderr: "-backup-max-mb 0: want 1 to 1048576",
+		},
+		{
+			name:       "all refuses a backup cap over 1 TiB",
+			giveArgs:   []string{"all", "-backup-max-mb", "1048577"},
+			wantCode:   2,
+			wantStdout: "",
+			wantStderr: "-backup-max-mb 1048577: want 1 to 1048576",
+		},
+		{
 			name:       "all reports a port it cannot listen on",
 			giveArgs:   []string{"all", "-addr", "127.0.0.1:99999"},
 			wantCode:   1,

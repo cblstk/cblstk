@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/db"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/node"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
@@ -134,8 +135,8 @@ func TestAllOpensDataDir(t *testing.T) {
 }
 
 // TestStackStopsServersOnClose runs a fake Minecraft server through the real
-// runner, node and panel, and checks that closing the stack stops it
-// gracefully and records the stop.
+// runner, node and panel, backs it up while it runs, and checks that closing
+// the stack stops it gracefully and records the stop.
 func TestStackStopsServersOnClose(t *testing.T) {
 	data := t.TempDir()
 	fakemc := filepath.Join(t.TempDir(), "fakemc")
@@ -155,14 +156,19 @@ func TestStackStopsServersOnClose(t *testing.T) {
 
 	ctx := context.Background()
 	var logs bytes.Buffer
-	st, err := openStack(ctx, data, runProcess, slog.New(slog.NewTextHandler(&logs, nil)))
+	st, err := openStack(ctx, data, runProcess, node.DefaultBackupMaxMB, slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {
 		t.Fatalf("openStack: %v", err)
+	}
+	// Backups live in the data directory, private to cblstk.
+	if info, err := os.Stat(filepath.Join(data, "backups")); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("backups directory: %v, %v; want mode 0700", info, err)
 	}
 	if err := st.panel.Start(ctx, panel.CLI, 1); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	waitState(t, st.panel, nodeapi.StateRunning)
+	liveBackup(t, st.node, nodeapi.Server{ID: 1, Dir: serverDir, Jar: "server.jar", JavaPath: fakemc, MemLimitMB: 512, Port: 25565})
 
 	if err := st.close(ctx); err != nil {
 		t.Fatalf("close: %v", err)
@@ -199,4 +205,30 @@ func waitState(t *testing.T, svc *panel.Service, want nodeapi.State) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("server 1 never reached %s", want)
+}
+
+// liveBackup backs up the running server s through the real runner: the
+// node tells fakemc to save its world first.
+func liveBackup(t *testing.T, nd *node.Local, s nodeapi.Server) {
+	t.Helper()
+	if err := nd.Backup(t.Context(), s, nodeapi.BackupManual); err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		b, err := nd.Backups(t.Context(), s.ID)
+		if err != nil {
+			t.Fatalf("Backups: %v", err)
+		}
+		if b.Task == nodeapi.TaskNone {
+			if len(b.List) != 1 || !b.FailedAt.IsZero() {
+				t.Fatalf("after a live backup: %+v, want one backup and no failure", b)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the live backup did not end")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }

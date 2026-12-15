@@ -3,6 +3,7 @@ package nodeapi
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
 )
 
@@ -27,6 +28,19 @@ type API interface {
 	Stats(ctx context.Context, id int64) (Stats, error)
 	// Watch returns every state change from now on, until ctx ends.
 	Watch(ctx context.Context) <-chan StateEvent
+
+	// Backup starts a backup of s's world, of kind, and returns; a running
+	// server's world is saved first. Backups says how it went.
+	Backup(ctx context.Context, s Server, kind BackupKind) error
+	// RestoreBackup starts replacing s's world with its backup name, and
+	// returns. Only a stopped or crashed server is restored.
+	RestoreBackup(ctx context.Context, s Server, name BackupName) error
+	// Backups returns server id's backups, its task and its last failure.
+	Backups(ctx context.Context, id int64) (Backups, error)
+	// OpenBackup opens server id's backup name for reading.
+	OpenBackup(ctx context.Context, id int64, name BackupName) (io.ReadCloser, error)
+	// DeleteBackup deletes server id's backup name.
+	DeleteBackup(ctx context.Context, id int64, name BackupName) error
 }
 
 // Server is everything a node needs to run one Minecraft server.
@@ -40,10 +54,11 @@ type Server struct {
 	Port       int // the server's port, passed as --port
 }
 
-// Status is a server's state as the node sees it.
+// Status is a server's state as the node sees it, and its task.
 type Status struct {
 	ServerID int64
 	State    State
+	Task     Task
 }
 
 // Stats is a running server's latest sample, when its process started, and

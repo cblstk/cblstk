@@ -15,7 +15,8 @@
 //	FAKEMC_PLAYERS      answer status pings on 127.0.0.1 at the --port
 //	                    argument, with this many players online of 20
 //
-// The console command "hash" prints a single "#" byte with no newline.
+// The console command "hash" prints a single "#" byte with no newline, and
+// "save-all flush" prints the line a server prints once it saved its world.
 package main
 
 import (
@@ -83,6 +84,9 @@ func main() {
 			os.Exit(0)
 		case line == "hash":
 			fmt.Print("#")
+		case line == "save-all flush":
+			fmt.Println("[fakemc] [Server thread/INFO]: Saving the game (this may take a moment!)")
+			fmt.Println("[fakemc] [Server thread/INFO]: Saved the game")
 		default:
 			fmt.Printf("[fakemc] command: %s\n", line)
 		}

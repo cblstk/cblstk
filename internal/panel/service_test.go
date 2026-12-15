@@ -20,6 +20,8 @@ import (
 // fakeNode records what the panel asks of it. The test feeds state events
 // through events, which Watch hands out as is.
 type fakeNode struct {
+	nodeapi.API // the backup methods, which these tests never call
+
 	events chan nodeapi.StateEvent
 
 	mu       sync.Mutex

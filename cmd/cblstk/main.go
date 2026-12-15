@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/node"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/web"
 )
@@ -124,7 +125,11 @@ type allConfig struct {
 	public      web.PublicURL
 	socketGroup string
 	kind        runnerKind
+	backupMaxMB int
 }
+
+// maxBackupMB bounds -backup-max-mb: 1 TiB.
+const maxBackupMB = 1 << 20
 
 // parseAll reads cblstk all's flags. ok is false, with the exit code, when
 // they are wrong or the command must stop (see parseFlags).
@@ -135,8 +140,12 @@ func parseAll(args []string, stderr io.Writer) (cfg allConfig, code int, ok bool
 	publicURL := fs.String("public-url", "", "the https:// URL a TLS reverse proxy serves the panel on, such as https://panel.example")
 	fs.StringVar(&cfg.socketGroup, "socket-group", "", "with -addr unix:<path>, the group that may open the socket: the reverse proxy's (cblstk must be a member)")
 	runnerName := fs.String("runner", "process", "how servers run: process (children of cblstk), systemd (a unit and a user per server), or systemd-user (units under systemctl --user, for development)")
+	fs.IntVar(&cfg.backupMaxMB, "backup-max-mb", node.DefaultBackupMaxMB, "the most one backup may take, in MB")
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return cfg, code, false
+	}
+	if cfg.backupMaxMB < 1 || cfg.backupMaxMB > maxBackupMB {
+		return cfg, usageError(stderr, "cblstk all: -backup-max-mb %d: want 1 to %d\n", cfg.backupMaxMB, maxBackupMB), false
 	}
 	var err error
 	if cfg.kind, err = parseRunnerKind(*runnerName); err != nil {
@@ -162,7 +171,7 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	st, err := openStack(ctx, cfg.data, cfg.kind, log)
+	st, err := openStack(ctx, cfg.data, cfg.kind, cfg.backupMaxMB, log)
 	if err != nil {
 		_ = ln.Close()
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
