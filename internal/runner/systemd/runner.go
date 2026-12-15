@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -32,6 +31,7 @@ const (
 type Runner struct {
 	Mode    Mode
 	Runtime string // the manager's runtime directory: /run, or $XDG_RUNTIME_DIR for ModeUser
+	Cgroup  string // where cgroup2 is mounted; empty means /sys/fs/cgroup
 	Log     *slog.Logger
 
 	// Systemctl runs systemctl with args and returns its output; nil runs
@@ -133,6 +133,9 @@ type instance struct {
 
 	mu   sync.Mutex
 	conn net.Conn // the console connection, nil between connections
+
+	groupMu sync.Mutex
+	group   *group // read once the unit runs
 }
 
 var _ runner.Detacher = (*instance)(nil)
@@ -340,10 +343,16 @@ func (i *instance) waitForEnd() (int, error) {
 }
 
 func (i *instance) show(props ...string) (map[string]string, error) {
+	return i.showArgs(props)
+}
+
+// showArgs runs systemctl show for props, with flags after them.
+func (i *instance) showArgs(props []string, flags ...string) (map[string]string, error) {
 	args := []string{"show", i.unit}
 	for _, p := range props {
 		args = append(args, "-p", p)
 	}
+	args = append(args, flags...)
 	out, err := i.r.systemctl(context.Background(), args...)
 	if err != nil {
 		return nil, err
@@ -392,20 +401,47 @@ func (i *instance) stopUnit() {
 	})
 }
 
-// Stats reports the unit's memory use (its cgroup's memory.current).
+// Stats reports the unit's CPU time and memory, from its control group,
+// and when its main process started.
 func (i *instance) Stats() (runner.Stats, error) {
 	if i.Exited() {
 		return runner.Stats{}, runner.ErrExited
 	}
-	props, err := i.show("MemoryCurrent")
+	g, err := i.controlGroup()
 	if err != nil {
 		return runner.Stats{}, fmt.Errorf("stats: %w", err)
 	}
-	mem, err := strconv.ParseInt(props["MemoryCurrent"], 10, 64)
+	st, err := g.stats()
 	if err != nil {
-		return runner.Stats{}, fmt.Errorf("stats: memory %q: %w", props["MemoryCurrent"], errors.Join(runner.ErrExited, err))
+		return runner.Stats{}, fmt.Errorf("stats of %s: %w", i.unit, err)
 	}
-	return runner.Stats{RSSBytes: mem}, nil
+	return st, nil
+}
+
+// controlGroup returns the unit's control group, which it asks systemd for
+// once the unit runs.
+func (i *instance) controlGroup() (group, error) {
+	i.groupMu.Lock()
+	defer i.groupMu.Unlock()
+	if i.group != nil {
+		return *i.group, nil
+	}
+	// --timestamp=unix needs systemd 251: an older one fails only here, so
+	// it runs servers without their stats.
+	props, err := i.showArgs([]string{"ControlGroup", "ExecMainStartTimestamp"}, "--timestamp=unix")
+	if err != nil {
+		return group{}, err
+	}
+	path := props["ControlGroup"]
+	if path == "" {
+		return group{}, fmt.Errorf("%s has no control group: %w", i.unit, runner.ErrExited)
+	}
+	started, err := parseUnixTimestamp(props["ExecMainStartTimestamp"])
+	if err != nil {
+		return group{}, fmt.Errorf("%s: start: %w", i.unit, err)
+	}
+	i.group = &group{dir: filepath.Join(cmp.Or(i.r.Cgroup, defaultCgroup), path), started: started}
+	return *i.group, nil
 }
 
 // Detach lets go of the server and leaves its unit running: the next

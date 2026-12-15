@@ -159,7 +159,9 @@ func waitExit(t *testing.T, inst Instance) int {
 
 func TestProcessLifecycle(t *testing.T) {
 	root, dir := newServerDir(t)
+	before := time.Now()
 	inst, out := start(t, fakeSpec(dir), root)
+	after := time.Now()
 
 	out.waitFor(t, "args: -XX:+UseG1GC -Xmx512M -jar server.jar --port 25565 nogui")
 	out.waitFor(t, "stderr is captured")
@@ -171,6 +173,12 @@ func TestProcessLifecycle(t *testing.T) {
 	}
 	if stats.RSSBytes <= 0 {
 		t.Errorf("Stats().RSSBytes = %d, want > 0", stats.RSSBytes)
+	}
+	if stats.StartedAt.Before(before) || stats.StartedAt.After(after) {
+		t.Errorf("Stats().StartedAt = %s, want the start, between %s and %s", stats.StartedAt, before, after)
+	}
+	if stats.CPUTime < 0 {
+		t.Errorf("Stats().CPUTime = %s, want >= 0", stats.CPUTime)
 	}
 
 	if err := inst.SendCommand("say hi"); err != nil {
@@ -379,6 +387,34 @@ func TestProcessStartRefusesBadSpecs(t *testing.T) {
 			}
 			if !errors.Is(err, ErrInvalidSpec) {
 				t.Errorf("Start error = %v, want ErrInvalidSpec", err)
+			}
+		})
+	}
+}
+
+func TestParseCPUTime(t *testing.T) {
+	// /proc/<pid>/stat, with utime 250 and stime 50 (fields 14 and 15), in
+	// ticks of 1/100 s.
+	const rest = " S 1 2 3 0 -1 4194304 100 0 0 0 250 50 0 0 20 0 30 0 12345 1000 200"
+	tests := []struct {
+		name    string
+		give    string
+		want    time.Duration
+		wantErr bool
+	}{
+		{name: "java", give: "4242 (java)" + rest, want: 3 * time.Second},
+		{name: "a name with spaces and parens", give: "4242 (a) b (c))" + rest, want: 3 * time.Second},
+		{name: "no CPU yet", give: "4242 (java) S 1 2 3 0 -1 4194304 100 0 0 0 0 0 0 0 20 0 30 0 12345 1000 200", want: 0},
+		{name: "cut short", give: "4242 (java) S 1 2 3", wantErr: true},
+		{name: "no name", give: "4242 java" + rest, wantErr: true},
+		{name: "not a number", give: "4242 (java) S 1 2 3 0 -1 4194304 100 0 0 0 x 50 0 0", wantErr: true},
+		{name: "a negative stime", give: "4242 (java) S 1 2 3 0 -1 4194304 100 0 0 0 250 -50 0 0", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseCPUTime(tt.give)
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Errorf("parseCPUTime = %s, %v; want %s, error %t", got, err, tt.want, tt.wantErr)
 			}
 		})
 	}

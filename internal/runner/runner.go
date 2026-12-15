@@ -93,7 +93,9 @@ func CheckPort(port int) error {
 
 // Stats is the resource usage of a server process.
 type Stats struct {
-	RSSBytes int64
+	RSSBytes  int64
+	CPUTime   time.Duration // user and system time since the start
+	StartedAt time.Time
 }
 
 // Exit records how an instance ended. An instance embeds it, made by

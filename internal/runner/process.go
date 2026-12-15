@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -65,6 +66,7 @@ func (p *Process) Start(ctx context.Context, s Spec) (Instance, error) {
 	runtime.LockOSThread()
 	err = cmd.Start()
 	runtime.UnlockOSThread()
+	started := time.Now()
 	_ = outW.Close() // the child holds its own copy
 	if err != nil {
 		_ = outR.Close()
@@ -76,6 +78,7 @@ func (p *Process) Start(ctx context.Context, s Spec) (Instance, error) {
 		stdin:       stdin,
 		out:         make(chan []byte),
 		Exit:        NewExit(),
+		startedAt:   started,
 		stopTimeout: orDefault(s.StopTimeout, DefaultStopTimeout),
 		killGrace:   orDefault(p.KillGrace, DefaultKillGrace),
 	}
@@ -173,6 +176,7 @@ type process struct {
 
 	Exit // how the process ended
 
+	startedAt   time.Time
 	stopTimeout time.Duration
 	killGrace   time.Duration
 	stopOnce    sync.Once
@@ -260,16 +264,53 @@ func (p *process) Stats() (Stats, error) {
 	if p.Exited() {
 		return Stats{}, ErrExited
 	}
-	f, err := os.Open(filepath.Join("/proc", strconv.Itoa(p.cmd.Process.Pid), "status"))
+	proc := filepath.Join("/proc", strconv.Itoa(p.cmd.Process.Pid))
+	status, err := os.ReadFile(filepath.Join(proc, "status"))
 	if err != nil {
 		return Stats{}, fmt.Errorf("stats: %w", err)
 	}
-	defer func() { _ = f.Close() }()
-	rss, err := parseVmRSS(f)
+	rss, err := parseVmRSS(bytes.NewReader(status))
 	if err != nil {
 		return Stats{}, fmt.Errorf("stats: %w", err)
 	}
-	return Stats{RSSBytes: rss}, nil
+	stat, err := os.ReadFile(filepath.Join(proc, "stat"))
+	if err != nil {
+		return Stats{}, fmt.Errorf("stats: %w", err)
+	}
+	cpu, err := parseCPUTime(string(stat))
+	if err != nil {
+		return Stats{}, fmt.Errorf("stats: %w", err)
+	}
+	return Stats{RSSBytes: rss, CPUTime: cpu, StartedAt: p.startedAt}, nil
+}
+
+// userHZ is the kernel's USER_HZ, the unit of /proc's CPU times: 100 on
+// every architecture Linux runs on today.
+const userHZ = 100
+
+// parseCPUTime reads a process's user and system time from its
+// /proc/<pid>/stat line. Its name, in parentheses, may hold anything, so the
+// fields are counted from the last ')': utime and stime are the 14th and
+// 15th fields of the line.
+func parseCPUTime(line string) (time.Duration, error) {
+	end := strings.LastIndexByte(line, ')')
+	if end < 0 {
+		return 0, fmt.Errorf("stat %q: no process name", line)
+	}
+	fields := strings.Fields(line[end+1:]) // from the 3rd field, the state
+	const utime, stime = 14 - 3, 15 - 3
+	if len(fields) <= stime {
+		return 0, fmt.Errorf("stat %q: %d fields after the name", line, len(fields))
+	}
+	var ticks int64
+	for _, f := range fields[utime : stime+1] {
+		n, err := strconv.ParseUint(f, 10, 63)
+		if err != nil {
+			return 0, fmt.Errorf("stat: CPU time: %w", err)
+		}
+		ticks += int64(n)
+	}
+	return time.Duration(ticks) * time.Second / userHZ, nil
 }
 
 // parseVmRSS reads the VmRSS line of a /proc/<pid>/status file, in bytes.

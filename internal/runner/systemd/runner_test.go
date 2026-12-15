@@ -26,12 +26,13 @@ import (
 type fakeSystemd struct {
 	t       *testing.T
 	runtime string
+	cgroup  string // the cgroup2 mount: each unit's group is <cgroup>/fake/<unit>
 
 	mu    sync.Mutex
 	calls [][]string
 	units map[string]*fakeUnit
 	fail  map[string]error // a verb that fails, with its error
-	mem   string           // MemoryCurrent for active units
+	mem   string           // memory.current of each unit's group
 	pid   int              // MainPID of units that run; 0 means this process, where the supervisors run
 	// startedEarlier has show report a starting unit as active, as for a
 	// start that hit a unit whose old java still runs.
@@ -54,6 +55,7 @@ func newFakeSystemd(t *testing.T) *fakeSystemd {
 	return &fakeSystemd{
 		t:       t,
 		runtime: socketDir(t),
+		cgroup:  t.TempDir(),
 		units:   map[string]*fakeUnit{},
 		fail:    map[string]error{},
 		mem:     "123456789",
@@ -65,6 +67,7 @@ func (f *fakeSystemd) runner() *Runner {
 	return &Runner{
 		Mode:         ModeSystem,
 		Runtime:      f.runtime,
+		Cgroup:       f.cgroup,
 		Log:          f.logs.logger(),
 		Systemctl:    f.run,
 		PollInterval: 10 * time.Millisecond,
@@ -114,6 +117,19 @@ func (f *fakeSystemd) start(ctx context.Context, unit string) error {
 		return err
 	}
 	defer func() { _ = notifySock.Close() }()
+
+	group := filepath.Join(f.cgroup, "fake", unit)
+	if err := os.MkdirAll(group, 0o755); err != nil {
+		return err
+	}
+	for name, text := range map[string]string{
+		"memory.current": f.mem + "\n",
+		"cpu.stat":       "usage_usec 2500000\nuser_usec 2000000\nsystem_usec 500000\n",
+	} {
+		if err := os.WriteFile(filepath.Join(group, name), []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
 
 	runCtx, cancel := context.WithCancel(context.Background())
 	u := &fakeUnit{world: f.t.TempDir(), active: "activating", cancel: cancel, done: make(chan struct{})}
@@ -180,21 +196,23 @@ func (f *fakeSystemd) show(unit string) string {
 	defer f.mu.Unlock()
 	u := f.units[unit]
 	if u == nil {
-		return "ActiveState=inactive\nExecMainCode=0\nExecMainStatus=0\nMemoryCurrent=[not set]\n"
+		return "ActiveState=inactive\nExecMainCode=0\nExecMainStatus=0\nControlGroup=\nExecMainStartTimestamp=\n"
 	}
-	mem, pid := "[not set]", 0
+	pid, group, started := 0, "", ""
 	switch u.active {
-	case "active":
-		mem, pid = f.mem, cmp.Or(f.pid, os.Getpid())
-	case "activating":
-		pid = cmp.Or(f.pid, os.Getpid())
+	case "active", "activating":
+		pid, group, started = cmp.Or(f.pid, os.Getpid()), "/fake/"+unit, "@"+strconv.FormatInt(fakeStart.Unix(), 10)
 	}
 	active := u.active
 	if active == "activating" && f.startedEarlier {
 		active = "active"
 	}
-	return fmt.Sprintf("ActiveState=%s\nExecMainCode=%s\nExecMainStatus=%d\nMemoryCurrent=%s\nMainPID=%d\n", active, orZero(u.code), u.status, mem, pid)
+	return fmt.Sprintf("ActiveState=%s\nExecMainCode=%s\nExecMainStatus=%d\nMainPID=%d\nControlGroup=%s\nExecMainStartTimestamp=%s\n",
+		active, orZero(u.code), u.status, pid, group, started)
 }
+
+// fakeStart is when every fake unit's main process started.
+var fakeStart = time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 
 func orZero(s string) string {
 	if s == "" {
@@ -338,8 +356,23 @@ func TestRunnerLifecycle(t *testing.T) {
 	}
 	out.waitFor(t, "command: say hi")
 	stats, err := inst.Stats()
-	if err != nil || stats.RSSBytes != 123456789 {
-		t.Errorf("Stats = %+v, %v; want the unit's MemoryCurrent", stats, err)
+	want := runner.Stats{RSSBytes: 123456789, CPUTime: 2500 * time.Millisecond, StartedAt: fakeStart}
+	if err != nil || stats.RSSBytes != want.RSSBytes || stats.CPUTime != want.CPUTime || !stats.StartedAt.Equal(want.StartedAt) {
+		t.Errorf("Stats = %+v, %v; want %+v, from the unit's cgroup", stats, err, want)
+	}
+	if got := f.callsOf("show"); !slices.ContainsFunc(got, func(c []string) bool { return slices.Contains(c, "--timestamp=unix") }) {
+		t.Errorf("show calls = %q, want one with --timestamp=unix", got)
+	}
+	// The group and the start are read once; each sample reads the files.
+	shows := len(f.callsOf("show"))
+	if err := os.WriteFile(filepath.Join(f.cgroup, "fake", "cblstk-server@1.service", "memory.current"), []byte("5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if stats, err := inst.Stats(); err != nil || stats.RSSBytes != 5 {
+		t.Errorf("second Stats = %+v, %v; want memory.current read again", stats, err)
+	}
+	if got := len(f.callsOf("show")); got != shows {
+		t.Errorf("second Stats called systemctl show %d more times, want none", got-shows)
 	}
 
 	if err := inst.Stop(context.Background()); err != nil {
