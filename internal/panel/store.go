@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
@@ -57,6 +58,7 @@ func (s Server) spec() nodeapi.Server {
 	return nodeapi.Server{
 		ID: s.ID, Dir: s.Dir, Jar: s.Jar, JavaPath: s.JavaPath,
 		JavaArgs: s.JavaArgs, MemLimitMB: s.MemLimitMB, Port: s.Port,
+		SleepAfter: time.Duration(s.Settings.SleepAfterMin) * time.Minute,
 	}
 }
 

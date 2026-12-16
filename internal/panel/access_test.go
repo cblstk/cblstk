@@ -78,6 +78,9 @@ func TestServerAccess(t *testing.T) {
 		{name: "DeleteBackup", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
 			return s.DeleteBackup(ctx, by, 1, name)
 		}},
+		{name: "SetSettings", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.SetSettings(ctx, by, 1, ServerSettings{SleepAfterMin: 10, BackupEveryH: 6, BackupKeep: 3})
+		}},
 	}
 	for _, act := range actions {
 		for who, want := range act.want {
@@ -89,7 +92,7 @@ func TestServerAccess(t *testing.T) {
 				}
 				f.node.mu.Lock()
 				defer f.node.mu.Unlock()
-				if reached := len(f.node.started) + len(f.node.stopped) + len(f.node.commands) + len(f.node.tasks); want != nil && reached != 0 {
+				if reached := len(f.node.started) + len(f.node.stopped) + len(f.node.commands) + len(f.node.tasks) + len(f.node.updates); want != nil && reached != 0 {
 					t.Errorf("%s by %s reached the node", act.name, who)
 				}
 			})

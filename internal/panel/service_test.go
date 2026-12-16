@@ -2,6 +2,7 @@ package panel
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,6 +41,7 @@ type fakeNode struct {
 	backups  map[int64]nodeapi.Backups // what Backups returns, by server
 	tasks    []string                  // the backup calls, as "backup 1 manual" or "delete 1 <name>"
 	sleeps   []nodeapi.Server          // what SleepServer was handed
+	sleepErr error                     // returned by SleepServer when set
 	updates  []nodeapi.Server          // what UpdateServer was handed
 }
 
@@ -74,7 +77,7 @@ func (f *fakeNode) SleepServer(_ context.Context, s nodeapi.Server) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sleeps = append(f.sleeps, s)
-	return f.err
+	return cmp.Or(f.sleepErr, f.err)
 }
 
 func (f *fakeNode) SendCommand(_ context.Context, _ int64, cmd string) error {
@@ -165,6 +168,12 @@ func newFixture(t *testing.T, seed ...string) *fixture {
 // newFixtureOn is newFixture on a node that already runs live.
 func newFixtureOn(t *testing.T, live []nodeapi.Status, seed ...string) *fixture {
 	t.Helper()
+	return newFixtureNode(t, &fakeNode{events: make(chan nodeapi.StateEvent), live: live}, seed...)
+}
+
+// newFixtureNode is newFixture on node.
+func newFixtureNode(t *testing.T, node *fakeNode, seed ...string) *fixture {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "cblstk.db"))
 	if err != nil {
@@ -175,7 +184,7 @@ func newFixtureOn(t *testing.T, live []nodeapi.Status, seed ...string) *fixture 
 			t.Fatalf("seed %q: %v", q, err)
 		}
 	}
-	f := &fixture{db: database, node: &fakeNode{events: make(chan nodeapi.StateEvent), live: live}, logs: &bytes.Buffer{}}
+	f := &fixture{db: database, node: node, logs: &bytes.Buffer{}}
 	log := slog.New(slog.NewTextHandler(f.logs, nil))
 	f.svc, err = New(ctx, database, f.node, log)
 	if err != nil {
@@ -239,7 +248,12 @@ func TestRecordStateAndUsage(t *testing.T) {
 			wantUsage: "2026-12-09T10:00:00.000Z|2026-12-09T10:06:00.000Z|2048",
 		},
 		{
-			ev:        event(1, nodeapi.StateStopped, nodeapi.StateStarting, 10),
+			ev:        event(1, nodeapi.StateStopped, nodeapi.StateSleeping, 7),
+			wantState: "sleeping",
+			wantUsage: "2026-12-09T10:00:00.000Z|2026-12-09T10:06:00.000Z|2048",
+		},
+		{
+			ev:        event(1, nodeapi.StateSleeping, nodeapi.StateStarting, 10),
 			wantState: "starting",
 			wantUsage: "2026-12-09T10:00:00.000Z|2026-12-09T10:06:00.000Z|2048,2026-12-09T10:10:00.000Z||2048",
 		},
@@ -347,9 +361,65 @@ func TestReconcileKeepsWhatTheNodeRuns(t *testing.T) {
 	if got := f.query(t, "SELECT count(*) FROM usage WHERE server_id IN (4, 6) AND stopped_at IS NULL"); got != "0" {
 		t.Errorf("open usage rows of servers no longer running = %s, want 0", got)
 	}
+	// The node gets the spec of every server it knows that the panel has.
+	var updated []int64
+	for _, s := range f.node.updates {
+		updated = append(updated, s.ID)
+	}
+	if !slices.Equal(updated, []int64{1, 5, 6}) {
+		t.Errorf("UpdateServer of %v, want servers 1, 5 and 6", updated)
+	}
+	if len(f.node.updates) > 0 && f.node.updates[0].Port != 25565 {
+		t.Errorf("UpdateServer handed %+v, want server 1's spec", f.node.updates[0])
+	}
 	// The panel watches before it asks, so no change between the two is lost.
 	if got := f.node.calls; len(got) < 2 || got[0] != "Watch" || got[1] != "ListServers" {
 		t.Errorf("node calls = %q, want Watch, then ListServers", got)
+	}
+}
+
+const seedSleepers = `INSERT INTO servers (id, name, node_id, dir, jar, java_path, port, mem_limit_mb, state, sleep_after_min)
+	VALUES (3, 'c', 1, '/srv/c', 's.jar', 'java', 25567, 512, 'sleeping', 10),
+	       (4, 'd', 1, '/srv/d', 's.jar', 'java', 25568, 512, 'sleeping', 0)`
+
+func TestReconcileKeepsSleepersAsleep(t *testing.T) {
+	f := newFixture(t, seedDemo, seedSleepers)
+	if got := f.query(t, "SELECT group_concat(id || '=' || state, ',') FROM (SELECT * FROM servers ORDER BY id)"); got != "1=stopped,3=sleeping,4=sleeping" {
+		t.Errorf("states after reconcile = %s, want the sleepers sleeping", got)
+	}
+	type sleep struct {
+		id, port int
+		after    time.Duration
+	}
+	var slept []sleep
+	for _, s := range f.node.sleeps {
+		slept = append(slept, sleep{int(s.ID), s.Port, s.SleepAfter})
+	}
+	want := []sleep{{3, 25567, 10 * time.Minute}, {4, 25568, 0}}
+	if !slices.Equal(slept, want) {
+		t.Errorf("SleepServer of %+v, want %+v", slept, want)
+	}
+}
+
+func TestReconcileStopsASleeperThatCannotSleep(t *testing.T) {
+	node := &fakeNode{events: make(chan nodeapi.StateEvent), sleepErr: errors.New("address already in use")}
+	f := newFixtureNode(t, node, seedDemo, seedSleepers)
+	if got := f.query(t, "SELECT group_concat(id || '=' || state, ',') FROM (SELECT * FROM servers ORDER BY id)"); got != "1=stopped,3=stopped,4=stopped" {
+		t.Errorf("states after reconcile = %s, want the sleepers stopped", got)
+	}
+	if !strings.Contains(f.logs.String(), "address already in use") {
+		t.Errorf("log = %q, want why the server could not sleep", f.logs.String())
+	}
+}
+
+func TestReconcileLeavesASleeperTheNodeKeeps(t *testing.T) {
+	live := []nodeapi.Status{{ServerID: 3, State: nodeapi.StateSleeping}}
+	f := newFixtureOn(t, live, seedDemo, seedSleepers)
+	if len(f.node.sleeps) != 1 || f.node.sleeps[0].ID != 4 {
+		t.Errorf("SleepServer of %+v, want only server 4: the node keeps 3 asleep", f.node.sleeps)
+	}
+	if len(f.node.updates) != 1 || f.node.updates[0].SleepAfter != 10*time.Minute {
+		t.Errorf("UpdateServer of %+v, want server 3's spec", f.node.updates)
 	}
 }
 

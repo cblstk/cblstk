@@ -57,7 +57,8 @@ func (s *Service) Done() <-chan struct{} { return s.done }
 // node runs keeps its state as the node has it, and its open usage row; one
 // opens from now if it has none. Every other server that was active becomes
 // stopped and its usage row is closed: under the process runner, servers die
-// with cblstk and the node runs nothing.
+// with cblstk and the node runs nothing. Then the node gets the spec of
+// every server it knows, and a server that slept sleeps again.
 func (s *Service) reconcile(ctx context.Context) error {
 	list, err := s.node.ListServers(ctx)
 	if err != nil {
@@ -79,11 +80,54 @@ func (s *Service) reconcile(ctx context.Context) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("reconcile: %w", err)
 	}
+	s.handOver(ctx, list)
 	return nil
 }
 
+// handOver hands the node, which knows the servers in list, the spec of
+// each server it knows, and puts back to sleep each server that slept and
+// that it does not keep asleep. One that cannot sleep is stopped. If the
+// servers cannot be read, the node runs on without: that is logged, and
+// never keeps cblstk from starting.
+func (s *Service) handOver(ctx context.Context, list []nodeapi.Status) {
+	servers, err := s.Store.Servers(ctx)
+	if err != nil {
+		s.log.Error("hand the node its servers; sleeping servers stay awake", "err", err)
+		return
+	}
+	known := make(map[int64]nodeapi.State, len(list))
+	for _, st := range list {
+		known[st.ServerID] = st.State
+	}
+	for _, srv := range servers {
+		state, ok := known[srv.ID]
+		switch {
+		case srv.State == nodeapi.StateSleeping && state != nodeapi.StateSleeping:
+			s.sleepAgain(ctx, srv)
+		case ok:
+			if err := s.node.UpdateServer(ctx, srv.spec()); err != nil {
+				s.log.Warn("hand the node a server's spec", "server_id", srv.ID, "err", err)
+			}
+		}
+	}
+}
+
+// sleepAgain puts srv, which slept, back to sleep, or records it stopped.
+func (s *Service) sleepAgain(ctx context.Context, srv Server) {
+	err := s.node.SleepServer(ctx, srv.spec())
+	if err == nil {
+		return
+	}
+	s.log.Warn("put a server back to sleep; it is stopped", "server_id", srv.ID, "err", err)
+	if _, err := s.db.ExecContext(ctx, `UPDATE servers SET state = ? WHERE id = ? AND state = ?`,
+		nodeapi.StateStopped, srv.ID, nodeapi.StateSleeping); err != nil {
+		s.log.Error("record a server stopped", "server_id", srv.ID, "err", err)
+	}
+}
+
 // stopTheRest marks every active server not in live as stopped and closes
-// every open usage row but theirs.
+// every open usage row but theirs. Stopped, crashed and sleeping servers
+// keep their state.
 func stopTheRest(ctx context.Context, tx *sql.Tx, live map[int64]nodeapi.State, now string) error {
 	// [], never null: json_each(null) is one NULL row, and NOT IN a NULL
 	// matches nothing.
@@ -92,8 +136,8 @@ func stopTheRest(ctx context.Context, tx *sql.Tx, live map[int64]nodeapi.State, 
 		return fmt.Errorf("reconcile: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE servers SET state = ?
-		WHERE state NOT IN (?, ?) AND id NOT IN (SELECT value FROM json_each(?))`,
-		nodeapi.StateStopped, nodeapi.StateStopped, nodeapi.StateCrashed, string(ids)); err != nil {
+		WHERE state NOT IN (?, ?, ?) AND id NOT IN (SELECT value FROM json_each(?))`,
+		nodeapi.StateStopped, nodeapi.StateStopped, nodeapi.StateCrashed, nodeapi.StateSleeping, string(ids)); err != nil {
 		return fmt.Errorf("reconcile servers: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE usage SET stopped_at = ?

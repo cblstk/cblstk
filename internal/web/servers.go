@@ -34,6 +34,7 @@ type Panel interface {
 	OpenBackup(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) (io.ReadCloser, error)
 	Restore(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) error
 	DeleteBackup(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) error
+	SetSettings(ctx context.Context, by panel.Actor, id int64, st panel.ServerSettings) error
 }
 
 // pages serves the server list, server pages, state fragments, actions,
@@ -61,6 +62,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/backups/{name}", p.download)
 	mux.HandleFunc("POST /servers/{id}/backups/{name}/restore", p.backupAction("restore", restoreBackup))
 	mux.HandleFunc("POST /servers/{id}/backups/{name}/delete", p.backupAction("delete", deleteBackup))
+	mux.HandleFunc("POST /servers/{id}/settings", p.changeSettings)
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -88,13 +90,14 @@ func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {
 // pageNotes are what the last change on a server page did, or why it
 // failed, for the section it changed.
 type pageNotes struct {
-	access  templates.AccessView
-	backups backupNote
+	access   templates.AccessView
+	backups  backupNote
+	settings templates.SettingsView
 }
 
 // renderServer writes srv's page with status. Operators and better also
-// get its backups section, owners and admins its access section, each with
-// its notes.
+// get its backups section, owners and admins its settings and access
+// sections, each with its notes.
 func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, notes pageNotes) {
 	by := actor(r)
 	page := templates.ServerPage{
@@ -111,6 +114,8 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	}
 	access := notes.access
 	if panel.Can(by, srv.Role, panel.RoleOwner) {
+		settings := settingsView(srv, notes.settings)
+		page.Settings = &settings
 		grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
 		if err != nil {
 			fail(w, r, p.log, err)

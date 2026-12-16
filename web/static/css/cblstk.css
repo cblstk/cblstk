@@ -150,7 +150,8 @@ main {
 	color: var(--state-crashed);
 }
 
-.state-stopped {
+.state-stopped,
+.state-sleeping {
 	color: var(--state-sleeping);
 }
 

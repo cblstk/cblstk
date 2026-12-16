@@ -52,10 +52,49 @@ templ Server(page ServerPage) {
 		if page.Backups != nil {
 			@Backups(*page.Backups)
 		}
+		if page.Settings != nil {
+			@settings(*page.Settings)
+		}
 		if page.Access != nil {
 			@access(*page.Access)
 		}
 	}
+}
+
+// settings is the form for a server's sleep and backup settings.
+templ settings(v SettingsView) {
+	<section class="settings" data-testid="server-settings">
+		<h2>Sleep and backups</h2>
+		if v.Notice != "" {
+			<p class="notice" role="status" data-testid="settings-notice">{ v.Notice }</p>
+		}
+		if len(v.Problems) > 0 {
+			<ul class="error" role="alert">
+				for _, problem := range v.Problems {
+					<li data-testid="settings-problem">{ problem }</li>
+				}
+			</ul>
+		}
+		<form method="post" action={ templ.URL(v.URL) }>
+			<label>
+				Sleep after <span class="hint">(minutes with nobody on; 0 never)</span>
+				@settingInput("sleep_after_min", v.Sleep)
+			</label>
+			<label>
+				Back up every <span class="hint">(hours; 0 never)</span>
+				@settingInput("backup_every_h", v.Every)
+			</label>
+			<label>
+				Keep <span class="hint">(scheduled backups; manual ones stay until deleted)</span>
+				@settingInput("backup_keep", v.Keep)
+			</label>
+			<button type="submit">Save</button>
+		</form>
+	</section>
+}
+
+templ settingInput(name string, f SettingField) {
+	<input type="number" name={ name } min={ f.Min } max={ f.Max } value={ f.Value } required/>
 }
 
 // access lists who has which role on the server, with a form to grant a

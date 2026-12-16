@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +17,7 @@ import (
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/web/static"
 )
 
 // fakePanel serves fixed servers and records actions and who asked. It
@@ -33,6 +36,9 @@ type fakePanel struct {
 	backupsErr error    // returned by Backups when set
 	backupErr  error    // returned by the backup actions when set
 	tasks      []string // the backup actions, as "restore 1 <name>"
+
+	settings    []panel.ServerSettings // what SetSettings was asked to store
+	settingsErr error                  // returned by SetSettings when set
 
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
@@ -385,6 +391,7 @@ func TestStateView(t *testing.T) {
 		{state: nodeapi.StateRunning, wantClass: "state-running", wantStop: true},
 		{state: nodeapi.StateStopping, wantClass: "state-stopping"},
 		{state: nodeapi.StateCrashed, wantClass: "state-crashed", wantStart: true},
+		{state: nodeapi.StateSleeping, wantClass: "state-sleeping", wantStart: true, wantStop: true},
 		{state: "bogus", wantClass: ""},
 	}
 	for _, tt := range tests {
@@ -397,6 +404,20 @@ func TestStateView(t *testing.T) {
 				t.Errorf("stateView URLs or error = %+v", v)
 			}
 		})
+	}
+}
+
+// TestEveryStateHasItsColour checks that the stylesheet colours each
+// state's class, as brand.md asks.
+func TestEveryStateHasItsColour(t *testing.T) {
+	css, err := fs.ReadFile(static.FS, "css/cblstk.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range nodeapi.States() {
+		if class := "." + stateClass(s); !regexp.MustCompile(regexp.QuoteMeta(class) + `\s*[,{]`).Match(css) {
+			t.Errorf("cblstk.css has no rule for %s", class)
+		}
 	}
 }
 

@@ -36,10 +36,28 @@ type ServerPage struct {
 	Port       int
 	State      StateView
 	Stats      StatsView
-	ConsoleURL string       // the console WebSocket, relative to the page's origin
-	CanCommand bool         // the user may send console commands: show the input
-	Backups    *BackupsView // nil unless the user may see the server's backups
-	Access     *AccessView  // nil unless the user may manage the server's roles
+	ConsoleURL string        // the console WebSocket, relative to the page's origin
+	CanCommand bool          // the user may send console commands: show the input
+	Backups    *BackupsView  // nil unless the user may see the server's backups
+	Settings   *SettingsView // nil unless the user may change the server's settings
+	Access     *AccessView   // nil unless the user may manage the server's roles
+}
+
+// SettingsView is a server's sleep and backup settings, for owners and
+// admins: each value as the form shows it, with its bounds.
+type SettingsView struct {
+	URL      string // POST sleep_after_min, backup_every_h and backup_keep
+	Sleep    SettingField
+	Every    SettingField
+	Keep     SettingField
+	Notice   string   // what the last change did
+	Problems []string // why the last change was refused, one per setting
+}
+
+// SettingField is one number of the settings form.
+type SettingField struct {
+	Value    string // as stored, or as the user typed it
+	Min, Max string
 }
 
 // BackupsView is a server's backups block, for operators and better.
