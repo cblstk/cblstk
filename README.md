@@ -7,12 +7,13 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> Status: early development, at M3 (v0.3.1): the panel starts and stops servers
-> and shows a live console in the browser, with local accounts, two-factor login and per-server
-> roles. On a systemd machine, such as a Raspberry Pi, each server runs as its own unit with a
-> memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
-> on loopback or on a Unix socket, behind a TLS reverse proxy. Sleeping and waking on join come
-> in M4; see the [roadmap](#roadmap).
+> Status: early development, at M4 (not released yet; the latest release is v0.3.1): the panel
+> starts and stops servers and shows a live console and stats in the browser, with local
+> accounts, two-factor login and per-server roles. It backs worlds up by hand or on a schedule,
+> and puts a server nobody plays on to sleep until a player joins. On a systemd machine, such
+> as a Raspberry Pi, each server runs as its own unit with a memory limit and a user of its own,
+> and keeps running when cblstk restarts. The panel listens on loopback or on a Unix socket,
+> behind a TLS reverse proxy. See the [roadmap](#roadmap).
 
 ## Targets
 
@@ -57,7 +58,11 @@ before it exits.
 
 Useful fakemc switches, set in the environment of `cblstk all`:
 `FAKEMC_CRASH_AFTER=5s` exits with code 3 (the server shows as crashed), `FAKEMC_IGNORE_STOP=1` ignores
-`stop` so Stop escalates to SIGTERM after the stop timeout.
+`stop` so Stop escalates to SIGTERM after the stop timeout, and `FAKEMC_PLAYERS=0` answers status
+pings with that many players online. To watch a server sleep, run `FAKEMC_PLAYERS=0 go run
+./cmd/cblstk all`, set "Sleep after" to 1 under demo's Sleep and backups, and start it: about a
+minute later it sleeps, and the server list of a Minecraft client pointed at `localhost` shows
+"Sleeping - join to wake it up". Joining wakes it.
 
 To try the systemd runner, run the servers as units of your own user manager
 (`systemctl --user`) instead of as children of cblstk:
@@ -82,8 +87,10 @@ go run ./cmd/cblstk server list
 ```
 
 `-java` picks the Java binary (default `java` on the PATH), `-java-args` adds JVM flags and
-`-port` records the port set in `server.properties`. The panel runs
-`java [args] -Xmx<mem>M -jar <jar> nogui` in the server directory.
+`-port` is the server's port (default 25565). The panel runs
+`java [args] -Xmx<mem>M -jar <jar> --port <port> nogui` in the server directory, so `--port` wins
+over `server-port` in `server.properties`: the port the panel shows is the one the server
+listens on, which is the one cblstk holds while the server sleeps.
 
 ## Users and roles
 
@@ -109,12 +116,42 @@ back in when an admin is locked out:
 
 Each user sees only the servers they have a role on:
 
-- **viewer**: the server, its state and its console output
-- **operator**: also start, stop and console commands
-- **owner**: also grant and revoke viewer and operator, in the server page's Access section
+- **viewer**: the server, its state, its stats and its console output
+- **operator**: also start, stop, console commands, the list of backups and Back up now
+- **owner**: also download, restore and delete backups, the sleep and backup settings, and
+	granting and revoking viewer and operator, in the server page's Access section
+
+A backup holds everything in the server's directory, `server.properties` and any RCON password
+included, which is why only owners may download one.
 
 Admins see and do everything on every server, grant and revoke owner, and manage users on the
 Users page. Users are disabled, never deleted, so the audit log keeps who did what.
+
+## Stats, backups and sleep
+
+**Stats.** The server page shows memory, CPU (a share of the whole machine), players online,
+uptime and the hours the server ran this month, with graphs of memory and players over the
+last hour. cblstk samples every 10 s and keeps the last hour in memory, so a restart of cblstk
+starts the graphs over. Players come from a status ping to `127.0.0.1` on the server's port.
+
+**Backups.** Operators back a world up with Back up now. Under Sleep and backups an owner sets
+"back up every N hours" (0 is off, the default; up to 168) and "keep the last K" (default 7):
+the panel checks every minute, skips a server that has not run since its last backup, and
+deletes the oldest scheduled backups beyond K. Manual backups stay until an owner deletes them.
+A running server is told `save-off` and `save-all flush` first and backed up once it logs that
+it saved, then `save-on`; a server that does not save within 2 minutes is not backed up. A
+restore replaces the whole world, and only while the server is stopped, crashed or sleeping.
+Backups are gzipped tar files in `backups/<id>/` of the data directory, written whole or not at
+all. One may take at most `-backup-max-mb` (of `cblstk all`, default 10240), and a backup stops
+while the disk has less than 1 GiB free. Off-site copies are up to you: copy that directory.
+
+**Sleep.** An owner sets "sleep after N minutes empty" (0 is off, the default; up to 1440). A
+server whose status ping has said "nobody on" for that long is stopped, and cblstk listens on
+its port instead: the server list shows "Sleeping - join to wake it up", and a player who joins
+is told to join again in a minute while the server starts. Any login wakes it: cblstk cannot
+read `whitelist.json`. A server whose player count cannot be read (it does not answer the
+ping, or `server-ip` binds it to another address) never sleeps. Stop on a sleeping server
+lets the port go; a server that was sleeping when cblstk stopped sleeps again when it starts.
 
 ## Behind a reverse proxy
 
@@ -239,7 +276,7 @@ A server's directory under `/var/lib/cblstk/servers` is its template: the jar an
 starts with (`eula.txt`, `server.properties`, `mods/`). The first start copies it into the
 server's own world directory, `/var/lib/private/cblstk-servers/<id>`; later starts copy only a
 changed jar, so the world, and any edit made to it, belong to the server. Each server needs a
-port of its own in `server.properties`. Templates stay private to the `cblstk` user: cblstk
+port of its own, which cblstk passes to it as `--port`. Templates stay private to the `cblstk` user: cblstk
 hands each server its own template when it starts, so no server can read another's files,
 and a template may hold secrets such as an RCON password:
 
@@ -249,8 +286,8 @@ sudo install -o cblstk -g cblstk -m 0600 server.jar eula.txt server.properties /
 sudo -u cblstk cblstk server add -data /var/lib/cblstk -name survival -jar server.jar -mem 4096 -port 25566
 ```
 
-`-port` is the port the panel shows; cblstk does not read it from `server.properties`, so give
-the same one (the default is 25565).
+`-port` is the server's port (the default is 25565); `server-port` in `server.properties` no
+longer matters.
 
 `-mem` is the Java heap; the unit's memory limit is the heap plus a quarter of it, at least
 512 MB, for the JVM's own memory. A server that goes over it is killed and shows as crashed.
@@ -259,15 +296,25 @@ with an editor, then restart it from the panel. Not with `sed -i`, which leaves 
 by root that the server cannot write. Logs are in the journal: `journalctl -u cblstk` and `journalctl -u
 cblstk-server@<id>`.
 
+Backups and restores run in a second unit per server, `cblstk-files@<id>.service`, as the
+server's own user, so cblstk never reads a world itself; `journalctl -u cblstk-files@<id>` says
+why one failed.
+
 ### Updating
 
 ```sh
 sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.3.1
 ```
 
-update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary and
-restarts `cblstk.service`. Servers keep running and players stay connected; cblstk takes them
-back, console history included, when it starts.
+update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
+reinstalls the units and restarts `cblstk.service`. Servers keep running and players stay
+connected; cblstk takes them back, console history included, when it starts.
+
+**Updating from v0.3 to M4's release:** cblstk now starts each server with `--port`, the port
+`cblstk server list` shows, and that wins over `server-port` in `server.properties`. Before
+updating, check each server's two ports match: one that differs moves to the panel's port at
+its next start (editing a server's port comes with M5). The update also installs
+`cblstk-files@.service`, which backups need.
 
 ## Releases
 
