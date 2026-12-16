@@ -11,27 +11,32 @@ func TestTransition(t *testing.T) {
 	want := map[State]map[Event]State{
 		StateStopped: {
 			EventStart: StateStarting, EventReady: invalid, EventStop: invalid,
-			EventExitClean: invalid, EventExitError: invalid,
+			EventExitClean: invalid, EventExitError: invalid, EventSleep: StateSleeping,
 		},
 		StateStarting: {
 			EventStart: invalid, EventReady: StateRunning, EventStop: StateStopping,
-			EventExitClean: StateStopped, EventExitError: StateCrashed,
+			EventExitClean: StateStopped, EventExitError: StateCrashed, EventSleep: invalid,
 		},
 		StateRunning: {
 			EventStart: invalid, EventReady: invalid, EventStop: StateStopping,
-			EventExitClean: StateStopped, EventExitError: StateCrashed,
+			EventExitClean: StateStopped, EventExitError: StateCrashed, EventSleep: invalid,
 		},
 		StateStopping: {
 			EventStart: invalid, EventReady: invalid, EventStop: invalid,
-			EventExitClean: StateStopped, EventExitError: StateStopped,
+			EventExitClean: StateStopped, EventExitError: StateStopped, EventSleep: invalid,
 		},
 		StateCrashed: {
 			EventStart: StateStarting, EventReady: invalid, EventStop: invalid,
-			EventExitClean: invalid, EventExitError: invalid,
+			EventExitClean: invalid, EventExitError: invalid, EventSleep: invalid,
+		},
+		// A wake is a start; Stop lets the port go.
+		StateSleeping: {
+			EventStart: StateStarting, EventReady: invalid, EventStop: StateStopped,
+			EventExitClean: invalid, EventExitError: invalid, EventSleep: invalid,
 		},
 	}
 	for _, from := range States() {
-		for _, ev := range []Event{EventStart, EventReady, EventStop, EventExitClean, EventExitError} {
+		for _, ev := range []Event{EventStart, EventReady, EventStop, EventExitClean, EventExitError, EventSleep} {
 			t.Run(string(from)+"/"+ev.String(), func(t *testing.T) {
 				wantState := want[from][ev]
 				got, err := Transition(from, ev)
@@ -62,8 +67,9 @@ func TestStateValid(t *testing.T) {
 		{give: StateRunning, want: true},
 		{give: StateStopping, want: true},
 		{give: StateCrashed, want: true},
+		{give: StateSleeping, want: true},
 		{give: "", want: false},
-		{give: "sleeping", want: false},
+		{give: "waking", want: false},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.give), func(t *testing.T) {
@@ -84,6 +90,7 @@ func TestStateActive(t *testing.T) {
 		{give: StateRunning, want: true},
 		{give: StateStopping, want: true},
 		{give: StateCrashed, want: false},
+		{give: StateSleeping, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.give), func(t *testing.T) {

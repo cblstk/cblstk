@@ -91,6 +91,7 @@ func TestStateBackupAndRestore(t *testing.T) {
 	}{
 		{state: StateStopped, wantBackUp: true, wantRestore: true},
 		{state: StateCrashed, wantBackUp: true, wantRestore: true},
+		{state: StateSleeping, wantBackUp: true, wantRestore: true},
 		{state: StateRunning, wantBackUp: true, wantRestore: false},
 		{state: StateStarting},
 		{state: StateStopping},

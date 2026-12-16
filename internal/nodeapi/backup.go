@@ -121,5 +121,5 @@ func (s State) CanBackUp() bool {
 // CanRestore reports whether a server in state s can have its world
 // replaced: no process uses it.
 func (s State) CanRestore() bool {
-	return s == StateStopped || s == StateCrashed
+	return s == StateStopped || s == StateCrashed || s == StateSleeping
 }

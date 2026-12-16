@@ -38,6 +38,8 @@ type fakeNode struct {
 	statsErr error
 	backups  map[int64]nodeapi.Backups // what Backups returns, by server
 	tasks    []string                  // the backup calls, as "backup 1 manual" or "delete 1 <name>"
+	sleeps   []nodeapi.Server          // what SleepServer was handed
+	updates  []nodeapi.Server          // what UpdateServer was handed
 }
 
 func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {
@@ -58,6 +60,20 @@ func (f *fakeNode) StopServer(_ context.Context, id int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stopped = append(f.stopped, id)
+	return f.err
+}
+
+func (f *fakeNode) UpdateServer(_ context.Context, s nodeapi.Server) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.updates = append(f.updates, s)
+	return f.err
+}
+
+func (f *fakeNode) SleepServer(_ context.Context, s nodeapi.Server) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sleeps = append(f.sleeps, s)
 	return f.err
 }
 

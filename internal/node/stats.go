@@ -114,7 +114,7 @@ func (n *Local) readings() []reading {
 	var out []reading
 	for _, srv := range n.servers {
 		if srv.inst != nil {
-			out = append(out, reading{srv: srv, inst: srv.inst, port: srv.port, hist: srv.history})
+			out = append(out, reading{srv: srv, inst: srv.inst, port: srv.spec.Port, hist: srv.history})
 		}
 	}
 	return out
@@ -141,12 +141,20 @@ func (n *Local) players(ctx context.Context, port int) nodeapi.Players {
 }
 
 // record adds s to the server's history, unless the run it was read from
-// has ended.
+// has ended, and puts the server to sleep once nobody has been on for its
+// SleepAfter, unless it has a task.
 func (n *Local) record(r reading, s nodeapi.Sample, cpu time.Duration) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if r.srv.inst == r.inst {
-		r.srv.history.push(s, cpu)
+	srv := r.srv
+	if srv.inst != r.inst {
+		return
+	}
+	srv.history.push(s, cpu)
+	srv.emptySince = emptySince(srv.emptySince, srv.state, s.Players, s.At)
+	if srv.task == nodeapi.TaskNone && sleepDue(srv.emptySince, srv.spec.SleepAfter, s.At) {
+		n.cfg.log.Info("server has had nobody on: it sleeps", "server", srv.id, "after", srv.spec.SleepAfter)
+		n.stopToSleep(srv)
 	}
 }
 

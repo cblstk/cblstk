@@ -16,7 +16,16 @@ type API interface {
 	// no server configuration of its own.
 	StartServer(ctx context.Context, s Server) error
 	// StopServer asks the server to stop and returns without waiting for it.
+	// A sleeping server stops at once, and its port is let go.
 	StopServer(ctx context.Context, id int64) error
+	// UpdateServer hands the node s's current spec without starting it, for
+	// a server it runs or keeps asleep: its port and when it sleeps. A
+	// server the node does not know gets its spec with its next start.
+	UpdateServer(ctx context.Context, s Server) error
+	// SleepServer puts s to sleep: a running server stops first, a stopped
+	// one sleeps at once. While it sleeps the node answers on its port, and
+	// a player who joins starts it.
+	SleepServer(ctx context.Context, s Server) error
 	// SendCommand writes one console command to the server.
 	SendCommand(ctx context.Context, id int64, cmd string) error
 	// StreamConsole returns the recent console output and a channel of live
@@ -51,7 +60,8 @@ type Server struct {
 	JavaPath   string   // java binary
 	JavaArgs   []string // extra JVM arguments, before -Xmx and -jar
 	MemLimitMB int
-	Port       int // the server's port, passed as --port
+	Port       int           // the server's port, passed as --port
+	SleepAfter time.Duration // how long it runs with nobody on before it sleeps; 0 for never
 }
 
 // Status is a server's state as the node sees it, and its task.

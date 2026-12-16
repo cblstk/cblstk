@@ -8,25 +8,27 @@ import (
 // State is a server's lifecycle state.
 type State string
 
-// The lifecycle states. A server is stopped or crashed when no process
-// exists, and starting, running or stopping while one does.
+// The lifecycle states. A server is stopped, crashed or sleeping when no
+// process exists, and starting, running or stopping while one does. A
+// sleeping server's node holds its port, and a player joining starts it.
 const (
 	StateStopped  State = "stopped"
 	StateStarting State = "starting"
 	StateRunning  State = "running"
 	StateStopping State = "stopping"
 	StateCrashed  State = "crashed"
+	StateSleeping State = "sleeping"
 )
 
 // States returns every lifecycle state, in lifecycle order.
 func States() []State {
-	return []State{StateStopped, StateStarting, StateRunning, StateStopping, StateCrashed}
+	return []State{StateStopped, StateStarting, StateRunning, StateStopping, StateCrashed, StateSleeping}
 }
 
 // Valid reports whether s is one of the lifecycle states.
 func (s State) Valid() bool {
 	switch s {
-	case StateStopped, StateStarting, StateRunning, StateStopping, StateCrashed:
+	case StateStopped, StateStarting, StateRunning, StateStopping, StateCrashed, StateSleeping:
 		return true
 	}
 	return false
@@ -47,6 +49,7 @@ const (
 	EventStop                       // a stop was requested
 	EventExitClean                  // the process exited with code 0
 	EventExitError                  // the process exited with another code or a signal
+	EventSleep                      // a stopped server was put to sleep
 )
 
 func (e Event) String() string {
@@ -61,6 +64,8 @@ func (e Event) String() string {
 		return "exit-clean"
 	case EventExitError:
 		return "exit-error"
+	case EventSleep:
+		return "sleep"
 	}
 	return fmt.Sprintf("Event(%d)", int(e))
 }
@@ -70,8 +75,10 @@ var ErrInvalidTransition = errors.New("invalid state transition")
 
 // transitions holds every allowed move. Anything missing is refused.
 var transitions = map[State]map[Event]State{
-	StateStopped: {EventStart: StateStarting},
+	StateStopped: {EventStart: StateStarting, EventSleep: StateSleeping},
 	StateCrashed: {EventStart: StateStarting},
+	// A wake is an ordinary start, and Stop means off.
+	StateSleeping: {EventStart: StateStarting, EventStop: StateStopped},
 	StateStarting: {
 		EventReady:     StateRunning,
 		EventStop:      StateStopping,

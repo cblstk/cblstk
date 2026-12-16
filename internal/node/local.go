@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"runtime"
 	"slices"
 	"sync"
@@ -47,6 +48,7 @@ type config struct {
 	sampleEvery time.Duration // 0: only when the test calls sample
 	ping        pingFunc
 	numCPU      int
+	listen      listenFunc // binds a sleeping server's port
 
 	backups     string // the directory of every server's backups
 	backupMax   int64  // bytes one backup may take; 0: DefaultBackupMaxMB
@@ -74,8 +76,12 @@ type server struct {
 	state   nodeapi.State
 	console *console.Buffer
 	inst    runner.Instance // nil while no process exists
-	port    int             // 0 until the panel hands the node its spec
+	spec    nodeapi.Server  // the latest the panel handed over; no port in a server taken back
 	history history         // the samples of inst's run
+
+	emptySince     time.Time    // since when inst's run has had nobody on; zero while someone plays
+	sleepAfterExit bool         // inst is stopping to sleep
+	sleeper        net.Listener // the port it holds while it sleeps
 
 	task     nodeapi.Task // the backup or restore it runs, if any
 	failedAt time.Time    // when its last task failed, unless one succeeded since
@@ -89,7 +95,8 @@ type server struct {
 //
 // Every 10 s the node samples each server with a process: its memory, its
 // CPU share of the whole machine, and its players, by a status ping to
-// 127.0.0.1 on its port.
+// 127.0.0.1 on its port. A server with nobody on for its SleepAfter is put
+// to sleep.
 //
 // When the runner can pack and restore worlds (runner.Worlds), the node
 // keeps each server's backups in opts.Backups.
@@ -101,6 +108,7 @@ func Open(ctx context.Context, r runner.Runner, opts Options) (*Local, error) {
 		sampleEvery: sampleEvery,
 		ping:        mcproto.Ping,
 		numCPU:      runtime.NumCPU(),
+		listen:      listenTCP,
 		backups:     opts.Backups,
 		backupMax:   int64(opts.BackupMaxMB) << 20,
 		minFree:     minFreeBytes,
@@ -113,6 +121,9 @@ func open(ctx context.Context, r runner.Runner, cfg config) (*Local, error) {
 	cfg.saveTimeout = cmp.Or(cfg.saveTimeout, saveTimeout)
 	if cfg.free == nil {
 		cfg.free = freeSpace
+	}
+	if cfg.listen == nil {
+		cfg.listen = listenTCP
 	}
 	if cfg.log == nil {
 		cfg.log = slog.Default()
@@ -144,7 +155,7 @@ func (n *Local) adopt(ctx context.Context) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, a := range adopted {
-		srv := &server{id: a.ID, state: nodeapi.StateStopped, console: console.NewBuffer(console.HistorySize)}
+		srv := n.server(a.ID)
 		n.servers[a.ID] = srv
 		n.run(srv, a.Inst)
 	}
@@ -163,27 +174,38 @@ func (n *Local) ListServers(_ context.Context) ([]nodeapi.Status, error) {
 	return list, nil
 }
 
-// StartServer starts s if it is stopped or crashed, and has no task. A
+// StartServer starts s if it is stopped, crashed or sleeping, and has no
+// task. A sleeping server lets its port go first, for the server to bind. A
 // start the runner refuses leaves the server as it was.
 func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if err := n.start(ctx, s); err != nil {
+		return fmt.Errorf("start server %d: %w", s.ID, err)
+	}
+	return nil
+}
+
+// start is StartServer, with n.mu held.
+func (n *Local) start(ctx context.Context, s nodeapi.Server) error {
 	if n.closed {
-		return fmt.Errorf("start server %d: %w", s.ID, ErrClosed)
+		return ErrClosed
 	}
 	srv := n.server(s.ID)
 	if srv.task != nodeapi.TaskNone {
-		return fmt.Errorf("start server %d: %w", s.ID, nodeapi.ErrBusy)
+		return nodeapi.ErrBusy
 	}
 	if _, err := nodeapi.Transition(srv.state, nodeapi.EventStart); err != nil {
-		return fmt.Errorf("start server %d: %w", s.ID, err)
+		return err
 	}
+	n.letGo(srv)
 	inst, err := n.runner.Start(ctx, runnerSpec(s))
 	if err != nil {
-		return fmt.Errorf("start server %d: %w", s.ID, err)
+		n.backToSleep(srv)
+		return err
 	}
 	n.servers[s.ID] = srv
-	srv.port = s.Port
+	srv.spec = s
 	n.run(srv, inst)
 	return nil
 }
@@ -194,7 +216,7 @@ func (n *Local) server(id int64) *server {
 	if srv := n.servers[id]; srv != nil {
 		return srv
 	}
-	return &server{id: id, state: nodeapi.StateStopped, console: console.NewBuffer(console.HistorySize)}
+	return &server{id: id, state: nodeapi.StateStopped, console: console.NewBuffer(console.HistorySize), spec: nodeapi.Server{ID: id}}
 }
 
 // runnerSpec is what the runner needs of s.
@@ -215,6 +237,7 @@ func runnerSpec(s nodeapi.Server) runner.Spec {
 func (n *Local) run(srv *server, inst runner.Instance) {
 	srv.inst = inst
 	srv.history = history{}
+	srv.emptySince = time.Time{}
 	srv.console.Begin()
 	n.fire(srv, nodeapi.EventStart, 0)
 	n.supervisors.Go(func() { n.supervise(srv, inst) })
@@ -242,8 +265,13 @@ func (n *Local) supervise(srv *server, inst runner.Instance) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	srv.inst = nil
-	if !errors.Is(err, runner.ErrDetached) {
-		n.fire(srv, ev, code)
+	if errors.Is(err, runner.ErrDetached) {
+		return
+	}
+	n.fire(srv, ev, code)
+	if srv.sleepAfterExit {
+		srv.sleepAfterExit = false
+		n.sleepAfterStop(srv)
 	}
 }
 
@@ -263,9 +291,10 @@ func (n *Local) fire(srv *server, ev nodeapi.Event, exitCode int) bool {
 }
 
 // StopServer asks a starting or running server to stop and returns without
-// waiting. Stopping a server that is already stopping does nothing. A
-// server being backed up is not stopped: it would write its world while
-// the backup reads it.
+// waiting. Stopping a server that is already stopping does nothing, but
+// one stopping to sleep stays stopped. A sleeping server stops at once and
+// lets its port go. A server being backed up is not stopped: it would
+// write its world while the backup reads it.
 func (n *Local) StopServer(_ context.Context, id int64) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -274,6 +303,11 @@ func (n *Local) StopServer(_ context.Context, id int64) error {
 	case !ok:
 		return fmt.Errorf("stop server %d: %w", id, nodeapi.ErrUnknownServer)
 	case srv.state == nodeapi.StateStopping:
+		srv.sleepAfterExit = false
+		return nil
+	case srv.state == nodeapi.StateSleeping:
+		n.letGo(srv)
+		n.fire(srv, nodeapi.EventStop, 0)
 		return nil
 	case srv.task != nodeapi.TaskNone:
 		return fmt.Errorf("stop server %d: %w", id, nodeapi.ErrBusy)
@@ -291,7 +325,8 @@ func stopInBackground(inst runner.Instance) {
 }
 
 // Shutdown ends every backup and restore, then lets go of every server
-// that outlives the node (runner.Detacher) and stops the others. It waits
+// that outlives the node (runner.Detacher) and stops the others. A
+// sleeping server lets its port go and stays sleeping. It waits
 // until they have exited and their last state changes are queued, or until
 // ctx ends. Then it closes every watch channel once what was queued has
 // been delivered. The node starts nothing afterwards.
@@ -305,6 +340,10 @@ func (n *Local) Shutdown(ctx context.Context) error {
 
 	n.mu.Lock()
 	for _, srv := range n.servers {
+		if srv.state == nodeapi.StateSleeping {
+			n.letGo(srv)
+			continue
+		}
 		if d, ok := srv.inst.(runner.Detacher); ok && d.Detach() == nil {
 			continue
 		}
