@@ -10,7 +10,8 @@
 #   /usr/local/bin/cblstk
 #   /etc/sysusers.d/cblstk.conf         the cblstk user, made by systemd-sysusers
 #   /etc/polkit-1/rules.d/50-cblstk.rules
-#   /etc/systemd/system/cblstk.service, cblstk-server@.service
+#   /etc/systemd/system/cblstk.service, cblstk-server@.service and
+#     cblstk-files@.service, which backs up and restores a server's world
 #   /etc/systemd/system/cblstk.service.d/proxy-group.conf
 #   /etc/cblstk/cblstk.env              the public URL and the proxy's group
 # and enables and (re)starts cblstk.service. Servers keep running through a
@@ -147,6 +148,7 @@ units/cblstk.conf $SYSUSERS $GENERATED
 units/50-cblstk.rules $POLKIT $GENERATED
 units/cblstk.service $UNITS/cblstk.service $GENERATED
 units/cblstk-server@.service $UNITS/cblstk-server@.service $GENERATED
+units/cblstk-files@.service $UNITS/cblstk-files@.service $GENERATED
 EOF
 	if [ -z "$update" ]; then
 		printf 'cblstk.env %s %s\nproxy-group.conf %s %s\n' "$ENV" "$WRITTEN" "$DROPIN" "$WRITTEN"
