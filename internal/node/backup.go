@@ -107,18 +107,21 @@ func (n *Local) RestoreBackup(_ context.Context, s nodeapi.Server, name nodeapi.
 }
 
 // Backups returns server id's backups, newest first, its task, and its
-// last failure.
+// last failure. It reads the task before the list: a task that has ended
+// has renamed its backup, so the list never lacks the backup of a task it
+// reports done.
 func (n *Local) Backups(_ context.Context, id int64) (nodeapi.Backups, error) {
+	var b nodeapi.Backups
+	n.mu.Lock()
+	if srv := n.servers[id]; srv != nil {
+		b.Task, b.FailedAt, b.Failed = srv.task, srv.failedAt, srv.failed
+	}
+	n.mu.Unlock()
 	list, err := n.listBackups(id)
 	if err != nil {
 		return nodeapi.Backups{}, fmt.Errorf("backups of server %d: %w", id, err)
 	}
-	b := nodeapi.Backups{List: list}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if srv := n.servers[id]; srv != nil {
-		b.Task, b.FailedAt, b.Failed = srv.task, srv.failedAt, srv.failed
-	}
+	b.List = list
 	return b, nil
 }
 
