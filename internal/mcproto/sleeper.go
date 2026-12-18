@@ -2,6 +2,7 @@ package mcproto
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -191,12 +192,7 @@ func (s *Sleeper) wake(player string) string {
 	return wakingReason
 }
 
-func (s *Sleeper) log() *slog.Logger {
-	if s.Log == nil {
-		return slog.Default()
-	}
-	return s.Log
-}
+func (s *Sleeper) log() *slog.Logger { return cmp.Or(s.Log, slog.Default()) }
 
 // parseHandshake reads a handshake's data, which must hold nothing else.
 func parseHandshake(data []byte) (Handshake, error) {

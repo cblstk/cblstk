@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -55,12 +56,7 @@ func (p *Process) inWorld(ctx context.Context, s Spec, f func(*os.Root) error) e
 	return f(root)
 }
 
-func (p *Process) log() *slog.Logger {
-	if p.Log == nil {
-		return slog.Default()
-	}
-	return p.Log
-}
+func (p *Process) log() *slog.Logger { return cmp.Or(p.Log, slog.Default()) }
 
 // ctxWriter writes to w until ctx ends. It lives for one Pack call.
 type ctxWriter struct {

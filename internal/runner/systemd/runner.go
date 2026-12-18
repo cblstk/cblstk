@@ -106,12 +106,7 @@ func checkSpec(s runner.Spec) error {
 func (r *Runner) log() *slog.Logger { return orDefault(r.Log) }
 
 // orDefault is log, or slog's default logger if log is nil.
-func orDefault(log *slog.Logger) *slog.Logger {
-	if log == nil {
-		return slog.Default()
-	}
-	return log
-}
+func orDefault(log *slog.Logger) *slog.Logger { return cmp.Or(log, slog.Default()) }
 
 func (r *Runner) poll() time.Duration { return cmp.Or(r.PollInterval, defaultPoll) }
 
