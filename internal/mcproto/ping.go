@@ -47,7 +47,7 @@ func Ping(ctx context.Context, addr string) (Players, error) {
 	}
 	defer func() { _ = conn.Close() }()
 	// Unblocks a read or a write once ctx ends.
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
 	defer stop()
 
 	h := Handshake{Protocol: pingProtocol, Host: host, Port: uint16(port), Next: NextStatus}

@@ -120,10 +120,8 @@ type byteReader struct{ r io.Reader }
 
 func (b byteReader) ReadByte() (byte, error) {
 	var c [1]byte
-	if _, err := io.ReadFull(b.r, c[:]); err != nil {
-		return 0, err
-	}
-	return c[0], nil
+	_, err := io.ReadFull(b.r, c[:])
+	return c[0], err
 }
 
 // NextStatus is the handshake's next state for a status request.

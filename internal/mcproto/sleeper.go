@@ -91,9 +91,8 @@ func (s *Sleeper) serveConn(conn net.Conn) {
 		timeout = sleeperTimeout
 	}
 	_ = conn.SetDeadline(time.Now().Add(timeout))
-	if err := s.session(conn, conn); err != nil {
-		s.log().Debug("sleeper: a client left", "addr", conn.RemoteAddr(), "err", err)
-	}
+	err := s.session(conn, conn)
+	s.log().Debug("sleeper: a client left", "addr", conn.RemoteAddr(), "err", err)
 }
 
 // session reads one client's packets from r and writes its answers to w.
