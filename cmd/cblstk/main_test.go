@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -258,4 +260,13 @@ func TestRunAllServesUntilCanceled(t *testing.T) {
 	checkOutput(t, "stdout", stdout.String(), "serving the panel on http://127.0.0.1:")
 	checkOutput(t, "stdout", stdout.String(), "cblstk: stopping servers")
 	checkOutput(t, "stderr", stderr.String(), "")
+}
+
+func TestParseAllTakesABackupCapFromOneMBToOneTiB(t *testing.T) {
+	for _, mb := range []int{1, maxBackupMB} {
+		cfg, code, ok := parseAll([]string{"-backup-max-mb", strconv.Itoa(mb)}, io.Discard)
+		if !ok || cfg.backupMaxMB != mb {
+			t.Errorf("parseAll(-backup-max-mb %d) = %d MB, exit %d, ok %t; want it taken", mb, cfg.backupMaxMB, code, ok)
+		}
+	}
 }
