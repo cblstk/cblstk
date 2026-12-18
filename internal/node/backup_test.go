@@ -15,7 +15,20 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 )
 
-const savedLine = "[00:00:02] [Server thread/INFO]: Saved the game\n"
+const (
+	saveOffLine = "[00:00:01] [Server thread/INFO]: Automatic saving is now disabled\n"
+	savedLine   = "[00:00:02] [Server thread/INFO]: Saved the game\n"
+)
+
+// saveWorld plays a server's part in a live backup's save: it answers
+// save-off, then logs that save-all flush saved the world.
+func saveWorld(t *testing.T, inst *fakeInstance) {
+	t.Helper()
+	waitSent(t, inst, "save-off")
+	inst.emit(saveOffLine)
+	waitSent(t, inst, "save-off", "save-all flush")
+	inst.emit(savedLine)
+}
 
 // The fake runner's worlds: Pack writes r.world, Restore keeps what it
 // read. Both wait for r.hold to close, when it is set.
@@ -114,8 +127,22 @@ func waitTask(t *testing.T, n *Local, id int64) nodeapi.Backups {
 // waitSent waits until inst was sent want, in order, and nothing else.
 func waitSent(t *testing.T, inst *fakeInstance, want ...string) {
 	t.Helper()
+	waitCommands(t, inst, want, slices.Equal[[]string])
+}
+
+// waitSentFirst waits until inst was sent want, in order, and maybe more.
+func waitSentFirst(t *testing.T, inst *fakeInstance, want ...string) {
+	t.Helper()
+	waitCommands(t, inst, want, func(got, want []string) bool {
+		return len(got) >= len(want) && slices.Equal(got[:len(want)], want)
+	})
+}
+
+// waitCommands waits until match(the commands inst was sent, want).
+func waitCommands(t *testing.T, inst *fakeInstance, want []string, match func(got, want []string) bool) {
+	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for !slices.Equal(inst.sent(), want) {
+	for !match(inst.sent(), want) {
 		if time.Now().After(deadline) {
 			t.Fatalf("commands = %q, want %q", inst.sent(), want)
 		}
@@ -183,9 +210,12 @@ func TestLiveBackupSavesTheWorldFirst(t *testing.T) {
 		t.Fatalf("Backup: %v", err)
 	}
 
+	waitSent(t, inst, "save-off")
+	// A save line that came before the answer to save-off must not count;
+	// a line split across two chunks must.
+	inst.emit(savedLine)
+	inst.emit(saveOffLine)
 	waitSent(t, inst, "save-off", "save-all flush")
-	// A save line that came before the flush must not count; a line split
-	// across two chunks must.
 	if r.packCount() != 0 {
 		t.Fatal("packed before the world was saved")
 	}
@@ -203,17 +233,20 @@ func TestLiveBackupFailsWhenTheWorldIsNotSaved(t *testing.T) {
 	n, r, events := newTestNodeWith(t, config{numCPU: 1, ping: noPing, saveTimeout: 50 * time.Millisecond})
 	r.setWorld("live world", nil)
 	inst := startRunning(t, n, r, events, 3)
-	inst.emit(savedLine) // before the backup: history, not an answer
 
 	if err := n.Backup(t.Context(), testServer(3), nodeapi.BackupManual); err != nil {
 		t.Fatalf("Backup: %v", err)
 	}
+	// A line the server logged before it read save-off, still on its way
+	// to the node: that save was not the backup's, so it does not count.
+	waitSentFirst(t, inst, "save-off")
+	inst.emit(savedLine)
 
 	b := waitTask(t, n, 3)
 	if len(b.List) != 0 || b.Failed != nodeapi.TaskBackup || b.FailedAt.IsZero() {
 		t.Errorf("backups = %+v, want no backup and the failure", b)
 	}
-	waitSent(t, inst, "save-off", "save-all flush", "save-on")
+	waitSent(t, inst, "save-off", "save-on")
 	if r.packCount() != 0 {
 		t.Error("packed a world that was not saved")
 	}
@@ -324,8 +357,7 @@ func TestALiveBackupHoldsOffAStop(t *testing.T) {
 	if err := n.Backup(t.Context(), testServer(7), nodeapi.BackupManual); err != nil {
 		t.Fatal(err)
 	}
-	waitSent(t, inst, "save-off", "save-all flush")
-	inst.emit(savedLine)
+	saveWorld(t, inst)
 
 	if err := n.StopServer(t.Context(), 7); !errors.Is(err, nodeapi.ErrBusy) {
 		t.Errorf("StopServer = %v, want ErrBusy", err)
@@ -556,8 +588,7 @@ func TestShutdownEndsALiveBackupBeforeItStopsTheServer(t *testing.T) {
 	if err := n.Backup(t.Context(), testServer(17), nodeapi.BackupManual); err != nil {
 		t.Fatal(err)
 	}
-	waitSent(t, inst, "save-off", "save-all flush")
-	inst.emit(savedLine)
+	saveWorld(t, inst)
 
 	done := make(chan error, 1)
 	go func() { done <- n.Shutdown(t.Context()) }()

@@ -34,9 +34,10 @@ const (
 )
 
 // Backup starts a backup of s's world, of kind, and returns. A stopped or
-// crashed server is packed as it is. A running one is told save-off and
-// save-all flush, and packed once it logs that it saved the game, within
-// two minutes; then it is told save-on, whatever happened. Backups reports
+// crashed server is packed as it is. A running one is told save-off, then,
+// once it answers, save-all flush, and packed once it logs that it saved
+// the game, each within two minutes; then it is told save-on, whatever
+// happened. Backups reports
 // how it went. The backup is written to a part file, renamed when it is
 // whole: it may take at most the cap, and must leave 1 GiB free.
 func (n *Local) Backup(_ context.Context, s nodeapi.Server, kind nodeapi.BackupKind) error {
@@ -195,10 +196,12 @@ func (n *Local) endTask(srv *server, task nodeapi.Task, err error) {
 
 // saved wraps pack so that it packs a running server's world once the
 // server has saved it and stopped writing it, and has the server write it
-// again afterwards.
+// again afterwards. A save line can still be on its way to the console
+// when the backup starts, so only one logged after the answer to save-off
+// counts: the console keeps the server's order.
 func (n *Local) saved(inst runner.Instance, buf *console.Buffer, pack func(io.Writer) error) func(io.Writer) error {
 	return func(w io.Writer) error {
-		_, live, cancel := buf.Subscribe() // before save-all, so its answer is seen
+		_, live, cancel := buf.Subscribe() // before save-off, so its answer is seen
 		defer cancel()
 		if err := inst.SendCommand("save-off"); err != nil {
 			return fmt.Errorf("save-off: %w", err)
@@ -208,35 +211,41 @@ func (n *Local) saved(inst runner.Instance, buf *console.Buffer, pack func(io.Wr
 				n.cfg.log.Warn("save-on after a backup: the server does not save its world until it restarts", "err", err)
 			}
 		}()
+		lines := lineDetector{pattern: saveOffPattern}
+		if err := n.waitForLine(live, &lines, "answer save-off"); err != nil {
+			return err
+		}
 		if err := inst.SendCommand("save-all flush"); err != nil {
 			return fmt.Errorf("save-all: %w", err)
 		}
-		if err := waitForSave(n.background, live, n.cfg.saveTimeout); err != nil {
+		lines.pattern = savedPattern
+		if err := n.waitForLine(live, &lines, "save its world"); err != nil {
 			return err
 		}
 		return pack(w)
 	}
 }
 
-// waitForSave reads live output until the server logs that it saved the
-// game (savedPattern), within timeout or until ctx ends.
-func waitForSave(ctx context.Context, live <-chan []byte, timeout time.Duration) error {
+// waitForLine reads live output until lines finds its line, within the
+// save timeout or until the node shuts down. what says what the server
+// failed to do, for the error.
+func (n *Local) waitForLine(live <-chan []byte, lines *lineDetector, what string) error {
+	timeout := n.cfg.saveTimeout
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
-	saved := lineDetector{pattern: savedPattern}
 	for {
 		select {
 		case chunk, ok := <-live:
 			if !ok {
-				return errors.New("the console ended before the server saved its world")
+				return fmt.Errorf("the console ended before the server did %s", what)
 			}
-			if saved.feed(chunk) {
+			if lines.feed(chunk) {
 				return nil
 			}
 		case <-timer.C:
-			return fmt.Errorf("the server did not save its world within %v", timeout)
-		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("the server did not %s within %v", what, timeout)
+		case <-n.background.Done():
+			return n.background.Err()
 		}
 	}
 }

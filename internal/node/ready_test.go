@@ -72,6 +72,30 @@ func TestSavedLine(t *testing.T) {
 	}
 }
 
+// TestSaveOffLine: the server's answer to save-off, in each wording, and
+// never a player's chat that contains it.
+func TestSaveOffLine(t *testing.T) {
+	tests := []struct {
+		line string
+		want bool
+	}{
+		{line: "[00:00:01] [Server thread/INFO]: Automatic saving is now disabled", want: true},
+		{line: "[00:00:01] [Server thread/INFO]: Saving is already turned off", want: true},
+		{line: "[00:00:01] [Server thread/INFO]: Turned off world auto-saving", want: true},
+		{line: "[00:00:01 INFO]: Automatic saving is now disabled\r", want: true},
+		{line: "[00:00:01] [Server thread/INFO]: <steve> ]: Automatic saving is now disabled", want: false},
+		{line: "[00:00:01] [Server thread/INFO]: Automatic saving is now disabled, said steve", want: false},
+		{line: "[00:00:01] [Server thread/INFO]: Automatic saving is now enabled", want: false},
+		{line: "[00:00:01] [Server thread/INFO]: Saved the game", want: false},
+	}
+	for _, tt := range tests {
+		d := lineDetector{pattern: saveOffPattern}
+		if got := d.feed([]byte(tt.line + "\n")); got != tt.want {
+			t.Errorf("feed(%q) = %t, want %t", tt.line, got, tt.want)
+		}
+	}
+}
+
 func TestReadyDetectorBoundsMemory(t *testing.T) {
 	d := lineDetector{pattern: donePattern}
 	for i := range 100 {

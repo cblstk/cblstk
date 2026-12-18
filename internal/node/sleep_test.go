@@ -263,8 +263,7 @@ func TestAServerWithATaskDoesNotSleepUntilItEnds(t *testing.T) {
 	if err := n.Backup(ctx, sleepyServer(7), nodeapi.BackupManual); err != nil {
 		t.Fatal(err)
 	}
-	waitSent(t, inst, "save-off", "save-all flush")
-	inst.emit(savedLine)
+	saveWorld(t, inst)
 
 	n.sample(ctx, t0)
 	n.sample(ctx, t0.Add(time.Hour))
@@ -346,8 +345,7 @@ func TestSleepServerRefusesABusyServerAndAClosedNode(t *testing.T) {
 	if err := n.SleepServer(ctx, sleepyServer(3)); !errors.Is(err, nodeapi.ErrBusy) {
 		t.Errorf("SleepServer during a backup: %v, want ErrBusy", err)
 	}
-	waitSent(t, inst, "save-off", "save-all flush")
-	inst.emit(savedLine)
+	saveWorld(t, inst)
 	release()
 	waitTask(t, n, 3)
 	inst.exit(0, nil)

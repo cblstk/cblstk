@@ -103,8 +103,9 @@
 - Files on the node: `<data>/backups/<id>/<UTC time>-<manual|auto>.tar.gz`, a gzip tar of the
 	world (directories and regular files only), written to `.part` and renamed when complete;
 	capped by `-backup-max-mb` and a 1 GiB free-space floor
-- A running server is flushed first through its console: `save-off`, `save-all flush`, wait
-	for `Saved the game`, pack, `save-on`
+- A running server is flushed first through its console: `save-off`, wait for its answer,
+	`save-all flush`, wait for `Saved the game`, pack, `save-on`. Only a save logged after the
+	answer to `save-off` counts: an earlier one may still be on its way to the node
 - Runners pack and restore worlds (`runner.Worlds`). The process runner does it itself; under
 	systemd a second unit per server, `cblstk-files@<id>.service`, runs `cblstk run-files` as the
 	server's own dynamic user and serves one pack or restore on `files.sock`, with the same peer

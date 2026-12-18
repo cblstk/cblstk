@@ -139,7 +139,7 @@ starts the graphs over. Players come from a status ping to `127.0.0.1` on the se
 the panel checks every minute, skips a server that has not run since its last backup, and
 deletes the oldest scheduled backups beyond K. Manual backups stay until an owner deletes them.
 A running server is told `save-off` and `save-all flush` first and backed up once it logs that
-it saved, then `save-on`; a server that does not save within 2 minutes is not backed up. A
+it saved, then `save-on`; a server that does not answer within 2 minutes is not backed up. A
 restore replaces the whole world, and only while the server is stopped, crashed or sleeping.
 Backups are gzipped tar files in `backups/<id>/` of the data directory, written whole or not at
 all. One may take at most `-backup-max-mb` (of `cblstk all`, default 10240), and a backup stops

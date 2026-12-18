@@ -23,6 +23,11 @@ const logLine = `^\[[^\]]*\](?: \[[^\]]*\])?(?:: | \([^)]*\) )`
 // type "help"`.
 var donePattern = regexp.MustCompile(logLine + `Done \(\d+(?:\.\d+)?s\)! For help`)
 
+// saveOffPattern matches the line a server logs in answer to save-off:
+// autosaving is now off, or it already was (1.13 and later), or 1.12's
+// wording.
+var saveOffPattern = regexp.MustCompile(logLine + `(?:Automatic saving is now disabled|Saving is already turned off|Turned off world auto-saving)\r?$`)
+
 // savedPattern matches the line a server logs once save-all has written its
 // world.
 var savedPattern = regexp.MustCompile(logLine + `Saved the game\r?$`)
