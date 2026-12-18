@@ -237,29 +237,25 @@ func (p *process) Stop(ctx context.Context) error {
 	}
 }
 
-// escalate asks the server to stop, then signals its whole process group.
+// escalate asks the server to stop, then signals its whole process group:
+// SIGTERM once the stop timeout passes, SIGKILL once the kill grace does.
+// It stops as soon as the process exits, and never signals a group whose
+// leader is gone: its id may be another's by then.
 func (p *process) escalate() {
 	if err := p.SendCommand("stop"); errors.Is(err, ErrExited) {
 		return
 	}
-	if p.exitsWithin(p.stopTimeout) {
-		return
-	}
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGTERM)
-	if p.exitsWithin(p.killGrace) {
-		return
-	}
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-}
-
-func (p *process) exitsWithin(d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-p.Done():
-		return true
-	case <-t.C:
-		return false
+	steps := []struct {
+		wait time.Duration
+		sig  syscall.Signal
+	}{{p.stopTimeout, syscall.SIGTERM}, {p.killGrace, syscall.SIGKILL}}
+	for _, step := range steps {
+		select {
+		case <-p.Done():
+			return
+		case <-time.After(step.wait):
+		}
+		_ = syscall.Kill(-p.cmd.Process.Pid, step.sig)
 	}
 }
 
