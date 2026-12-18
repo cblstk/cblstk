@@ -230,6 +230,15 @@ func TestAnEmptyServerFallsAsleepAndAJoinWakesIt(t *testing.T) {
 		t.Errorf("woke with %+v, want the server's own spec", spec)
 	}
 	wantNoListener(t, addr)
+
+	// Awake, it stops by itself (someone typed stop in its console): that
+	// is a stop, not another sleep.
+	woken := r.last()
+	woken.emit(doneLine)
+	wantEvent(t, events, 7, nodeapi.StateStarting, nodeapi.StateRunning)
+	woken.exit(0, nil)
+	wantEvent(t, events, 7, nodeapi.StateRunning, nodeapi.StateStopped)
+	wantState(t, n, 7, nodeapi.StateStopped)
 }
 
 func TestUnknownPlayersNeverPutAServerToSleep(t *testing.T) {

@@ -168,7 +168,8 @@ func TestSampleStartsOverWithEachRun(t *testing.T) {
 }
 
 func TestSamplerRunsOnItsOwn(t *testing.T) {
-	n, r, events := newTestNodeWith(t, config{numCPU: 1, ping: noPing, sampleEvery: 5 * time.Millisecond})
+	// Any interval runs the sampler, the shortest there is included.
+	n, r, events := newTestNodeWith(t, config{numCPU: 1, ping: noPing, sampleEvery: time.Nanosecond})
 	inst := startRunning(t, n, r, events, 7)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -177,7 +178,7 @@ func TestSamplerRunsOnItsOwn(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("Stats = %+v, %v; want samples taken every 5ms", st, err)
+			t.Fatalf("Stats = %+v, %v; want samples taken on their own", st, err)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
