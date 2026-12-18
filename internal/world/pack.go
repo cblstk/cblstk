@@ -41,14 +41,29 @@ type packer struct {
 
 // walk adds one world entry; fs.WalkDir calls it for every entry.
 func (p packer) walk(name string, d fs.DirEntry, err error) error {
-	switch {
-	case err != nil || name == ".":
+	if err != nil || name == "." {
 		return err
-	case Reserved(name) && d.IsDir():
-		return fs.SkipDir
-	case Reserved(name) || path.Base(name) == sessionLock:
-		return nil
 	}
+	if left, err := leftOut(name, d.IsDir()); left {
+		return err
+	}
+	return p.add(name, d)
+}
+
+// leftOut reports whether a backup leaves name out: a reserved name, with
+// all a reserved directory holds (fs.SkipDir), and session locks.
+func leftOut(name string, dir bool) (bool, error) {
+	switch {
+	case Reserved(name) && dir:
+		return true, fs.SkipDir
+	case Reserved(name) || path.Base(name) == sessionLock:
+		return true, nil
+	}
+	return false, nil
+}
+
+// add writes one entry, and logs one it leaves out for its type.
+func (p packer) add(name string, d fs.DirEntry) error {
 	info, err := d.Info()
 	if err != nil {
 		return err
