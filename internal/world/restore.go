@@ -55,12 +55,7 @@ func restore(r io.Reader, world *os.Root, lim limits) error {
 
 // empty removes every entry of world, without following any link.
 func empty(world *os.Root) error {
-	dir, err := world.Open(".")
-	if err != nil {
-		return err
-	}
-	entries, err := dir.ReadDir(-1)
-	_ = dir.Close()
+	entries, err := fs.ReadDir(world.FS(), ".")
 	if err != nil {
 		return err
 	}
