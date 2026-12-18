@@ -24,11 +24,8 @@ import (
 func newFilesHelper(t *testing.T, files map[string]string) *FilesHelper {
 	t.Helper()
 	h := &FilesHelper{
-		ID:      1,
-		World:   t.TempDir(),
-		Runtime: socketDir(t),
-		NodeUID: os.Getuid(),
-		Log:     slog.New(slog.DiscardHandler),
+		Unit: Unit{ID: 1, World: t.TempDir(), Runtime: socketDir(t), NodeUID: os.Getuid()},
+		Log:  slog.New(slog.DiscardHandler),
 	}
 	writeFiles(t, h.World, files)
 	return h

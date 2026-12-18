@@ -21,12 +21,8 @@ const SocketName = "console.sock"
 // there with the process runner, keeps the console history and serves the
 // console to the node on console.sock.
 type Supervisor struct {
-	ID      int64
-	World   string // the server's world directory, its StateDirectory
-	Runtime string // its runtime directory, which holds the two sockets
-	NodeUID int    // the only user either socket accepts
-	Notify  string // systemd's notify socket; empty when systemd did not start it
-	Log     *slog.Logger
+	Unit // Runtime holds the console and provision sockets
+	Log  *slog.Logger
 
 	// KillGrace overrides the process runner's default, for tests.
 	KillGrace time.Duration

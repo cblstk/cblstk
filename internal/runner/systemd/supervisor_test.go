@@ -74,11 +74,8 @@ func newSupervisor(t *testing.T) *testSup {
 	writeFiles(t, template, map[string]string{jar: "", "eula.txt": "eula=true\n"})
 	return &testSup{
 		Supervisor: &Supervisor{
-			ID:      1,
-			World:   t.TempDir(),
-			Runtime: socketDir(t),
-			NodeUID: os.Getuid(),
-			Log:     slog.New(slog.DiscardHandler),
+			Unit: Unit{ID: 1, World: t.TempDir(), Runtime: socketDir(t), NodeUID: os.Getuid()},
+			Log:  slog.New(slog.DiscardHandler),
 		},
 		spec: runner.Spec{ID: 1, Dir: template, JavaPath: fakemcPath, Jar: jar, MemLimitMB: 512, Port: 25565},
 	}

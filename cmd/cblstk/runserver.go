@@ -23,7 +23,7 @@ func runRunServer(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "cblstk run-server: -id must be a server ID, 1 or more")
 		return exitUsage
 	}
-	sup, err := systemd.SupervisorFromEnv(*id, os.Getenv)
+	unit, err := systemd.UnitFromEnv(*id, os.Getenv)
 	if err != nil {
 		fmt.Fprintf(stderr, "cblstk run-server: %v\n", err)
 		return exitError
@@ -31,7 +31,7 @@ func runRunServer(ctx context.Context, args []string, stderr io.Writer) int {
 	// Only the supervisor talks to systemd: java must not inherit the
 	// notify socket.
 	_ = os.Unsetenv(systemd.EnvNotify)
-	sup.Log = slog.New(slog.NewTextHandler(stderr, nil))
+	sup := &systemd.Supervisor{Unit: unit, Log: slog.New(slog.NewTextHandler(stderr, nil))}
 	code, err := sup.Run(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "cblstk run-server: %v\n", err)

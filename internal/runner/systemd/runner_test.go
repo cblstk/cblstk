@@ -132,9 +132,8 @@ func (f *fakeSystemd) start(ctx context.Context, unit string) error {
 	world := f.world(id)
 	return f.launch(ctx, unit, world, func(ctx context.Context, notify string) (int, error) {
 		sup := &Supervisor{
-			ID: id, World: world, Runtime: sockDir,
-			NodeUID: os.Getuid(), Notify: notify, Log: slog.New(slog.DiscardHandler),
-			KillGrace: 200 * time.Millisecond,
+			Unit: Unit{ID: id, World: world, Runtime: sockDir, NodeUID: os.Getuid(), Notify: notify},
+			Log:  slog.New(slog.DiscardHandler), KillGrace: 200 * time.Millisecond,
 		}
 		return sup.Run(ctx)
 	})
@@ -159,7 +158,7 @@ func (f *fakeSystemd) startFiles(ctx context.Context, unit string, id int64) err
 	}
 	world := f.world(id)
 	return f.launch(ctx, unit, world, func(ctx context.Context, notify string) (int, error) {
-		h := &FilesHelper{ID: id, World: world, Runtime: sockDir, NodeUID: os.Getuid(), Notify: notify, Log: slog.New(slog.DiscardHandler)}
+		h := &FilesHelper{Unit: Unit{ID: id, World: world, Runtime: sockDir, NodeUID: os.Getuid(), Notify: notify}, Log: slog.New(slog.DiscardHandler)}
 		if err := h.Run(ctx); err != nil {
 			return 1, err
 		}

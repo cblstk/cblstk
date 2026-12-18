@@ -25,7 +25,7 @@ func runRunFiles(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "cblstk run-files: -id must be a server ID, 1 or more")
 		return exitUsage
 	}
-	h, err := systemd.FilesHelperFromEnv(*id, os.Getenv)
+	unit, err := systemd.UnitFromEnv(*id, os.Getenv)
 	if err != nil {
 		fmt.Fprintf(stderr, "cblstk run-files: %v\n", err)
 		return exitError
@@ -34,7 +34,7 @@ func runRunFiles(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cblstk run-files: %v\n", err)
 		return exitError
 	}
-	h.Log = slog.New(slog.NewTextHandler(stderr, nil))
+	h := &systemd.FilesHelper{Unit: unit, Log: slog.New(slog.NewTextHandler(stderr, nil))}
 	if err := h.Run(ctx); err != nil {
 		fmt.Fprintf(stderr, "cblstk run-files: %v\n", err)
 		return exitError

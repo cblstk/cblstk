@@ -42,12 +42,8 @@ const (
 // backup for the node, or restores one the node sends. cblstk itself never
 // reads a world.
 type FilesHelper struct {
-	ID      int64
-	World   string // the server's world directory, its StateDirectory
-	Runtime string // the files unit's runtime directory, which holds files.sock
-	NodeUID int    // the only user files.sock accepts
-	Notify  string // systemd's notify socket; empty when systemd did not start it
-	Log     *slog.Logger
+	Unit // Runtime holds files.sock
+	Log  *slog.Logger
 }
 
 // Run serves files.sock until the node has connected, then serves its one

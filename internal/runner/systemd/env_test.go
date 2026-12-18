@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestSupervisorFromEnv(t *testing.T) {
+func TestUnitFromEnv(t *testing.T) {
 	me, err := user.Current()
 	if err != nil {
 		t.Fatal(err)
@@ -20,43 +20,36 @@ func TestSupervisorFromEnv(t *testing.T) {
 		"NOTIFY_SOCKET":     "/run/systemd/notify",
 	}
 
-	sup, err := SupervisorFromEnv(3, func(k string) string { return env[k] })
+	u, err := UnitFromEnv(3, func(k string) string { return env[k] })
 	if err != nil {
-		t.Fatalf("SupervisorFromEnv: %v", err)
+		t.Fatalf("UnitFromEnv: %v", err)
 	}
-	if sup.ID != 3 {
-		t.Errorf("ID = %d, want 3", sup.ID)
+	want := Unit{ID: 3, World: "/var/lib/cblstk-servers/3", Runtime: "/run/cblstk-servers/3", NodeUID: os.Getuid(), Notify: "/run/systemd/notify"}
+	if u != want {
+		t.Errorf("UnitFromEnv = %+v, want %+v (NodeUID is %s's)", u, want, me.Username)
 	}
-	if sup.World != "/var/lib/cblstk-servers/3" {
-		t.Errorf("World = %q", sup.World)
-	}
+	sup := Supervisor{Unit: u}
 	if want := filepath.Join("/run/cblstk-servers/3", SocketName); sup.consolePath() != want {
 		t.Errorf("console socket = %q, want %q", sup.consolePath(), want)
 	}
 	if want := filepath.Join("/run/cblstk-servers/3", ProvisionName); sup.provisionPath() != want {
 		t.Errorf("provision socket = %q, want %q", sup.provisionPath(), want)
 	}
-	if sup.NodeUID != os.Getuid() {
-		t.Errorf("NodeUID = %d, want %d (%s)", sup.NodeUID, os.Getuid(), me.Username)
-	}
-	if sup.Notify != "/run/systemd/notify" {
-		t.Errorf("Notify = %q", sup.Notify)
-	}
 }
 
-func TestSupervisorFromEnvWithoutNodeUserAcceptsOnlyItself(t *testing.T) {
+func TestUnitFromEnvWithoutNodeUserAcceptsOnlyItself(t *testing.T) {
 	env := map[string]string{"STATE_DIRECTORY": "/s", "RUNTIME_DIRECTORY": "/r"}
 
-	sup, err := SupervisorFromEnv(1, func(k string) string { return env[k] })
+	u, err := UnitFromEnv(1, func(k string) string { return env[k] })
 	if err != nil {
-		t.Fatalf("SupervisorFromEnv: %v", err)
+		t.Fatalf("UnitFromEnv: %v", err)
 	}
-	if sup.NodeUID != os.Getuid() || sup.Notify != "" {
-		t.Errorf("NodeUID %d, Notify %q; want %d and none", sup.NodeUID, sup.Notify, os.Getuid())
+	if u.NodeUID != os.Getuid() || u.Notify != "" {
+		t.Errorf("NodeUID %d, Notify %q; want %d and none", u.NodeUID, u.Notify, os.Getuid())
 	}
 }
 
-func TestSupervisorFromEnvRefuses(t *testing.T) {
+func TestUnitFromEnvRefuses(t *testing.T) {
 	ok := map[string]string{"STATE_DIRECTORY": "/s", "RUNTIME_DIRECTORY": "/r"}
 	tests := []struct {
 		name string
@@ -79,38 +72,9 @@ func TestSupervisorFromEnvRefuses(t *testing.T) {
 			for k, v := range tt.set {
 				env[k] = v
 			}
-			if _, err := SupervisorFromEnv(1, func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("SupervisorFromEnv = %v, want an error naming %q", err, tt.want)
+			if _, err := UnitFromEnv(1, func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("UnitFromEnv = %v, want an error naming %q", err, tt.want)
 			}
 		})
-	}
-}
-
-func TestFilesHelperFromEnv(t *testing.T) {
-	me, err := user.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := map[string]string{
-		"STATE_DIRECTORY":   "/var/lib/cblstk-servers/3",
-		"RUNTIME_DIRECTORY": "/run/cblstk-files/3",
-		"CBLSTK_NODE_USER":  me.Username,
-		"NOTIFY_SOCKET":     "/run/systemd/notify",
-	}
-
-	h, err := FilesHelperFromEnv(3, func(k string) string { return env[k] })
-	if err != nil {
-		t.Fatalf("FilesHelperFromEnv: %v", err)
-	}
-	want := FilesHelper{ID: 3, World: "/var/lib/cblstk-servers/3", Runtime: "/run/cblstk-files/3", NodeUID: os.Getuid(), Notify: "/run/systemd/notify"}
-	if *h != want {
-		t.Errorf("FilesHelperFromEnv = %+v, want %+v", *h, want)
-	}
-}
-
-func TestFilesHelperFromEnvRefusesWhatTheSupervisorDoes(t *testing.T) {
-	env := map[string]string{"STATE_DIRECTORY": "/s", "RUNTIME_DIRECTORY": "r"}
-	if _, err := FilesHelperFromEnv(1, func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), "RUNTIME_DIRECTORY") {
-		t.Errorf("FilesHelperFromEnv = %v, want an error naming RUNTIME_DIRECTORY", err)
 	}
 }

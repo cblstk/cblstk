@@ -20,49 +20,33 @@ const (
 	EnvNotify   = "NOTIFY_SOCKET"
 )
 
-// SupervisorFromEnv builds the supervisor for server id from the unit's
-// environment, read with getenv. Its sockets accept only the user named by
-// CBLSTK_NODE_USER; without it, only the supervisor's own user, which is the
-// node's under systemctl --user.
-func SupervisorFromEnv(id int64, getenv func(string) string) (*Supervisor, error) {
-	env, err := readUnitEnv(getenv)
-	if err != nil {
-		return nil, err
-	}
-	return &Supervisor{ID: id, World: env.world, Runtime: env.runtime, NodeUID: env.nodeUID, Notify: env.notify}, nil
+// Unit is what a server's unit tells the cblstk process it runs, run-server
+// or run-files: the server, where its files are, and who may connect.
+type Unit struct {
+	ID      int64
+	World   string // the server's world directory, its StateDirectory
+	Runtime string // the unit's runtime directory, which holds its sockets
+	NodeUID int    // the only user the unit's sockets accept
+	Notify  string // systemd's notify socket; empty when systemd did not start it
 }
 
-// FilesHelperFromEnv builds the files helper for server id from its unit's
-// environment, read with getenv, as SupervisorFromEnv does.
-func FilesHelperFromEnv(id int64, getenv func(string) string) (*FilesHelper, error) {
-	env, err := readUnitEnv(getenv)
-	if err != nil {
-		return nil, err
-	}
-	return &FilesHelper{ID: id, World: env.world, Runtime: env.runtime, NodeUID: env.nodeUID, Notify: env.notify}, nil
-}
-
-// unitEnv is what a server's units tell the cblstk process they run.
-type unitEnv struct {
-	world, runtime string
-	nodeUID        int
-	notify         string
-}
-
-func readUnitEnv(getenv func(string) string) (unitEnv, error) {
+// UnitFromEnv reads server id's unit from its environment, through getenv.
+// Its sockets accept only the user named by CBLSTK_NODE_USER; without it,
+// only this process's own user, which is the node's under systemctl --user.
+func UnitFromEnv(id int64, getenv func(string) string) (Unit, error) {
 	world, err := dirFromEnv(getenv, envWorld)
 	if err != nil {
-		return unitEnv{}, err
+		return Unit{}, err
 	}
 	runtime, err := dirFromEnv(getenv, envRuntime)
 	if err != nil {
-		return unitEnv{}, err
+		return Unit{}, err
 	}
 	uid, err := nodeUID(getenv(envNodeUser))
 	if err != nil {
-		return unitEnv{}, err
+		return Unit{}, err
 	}
-	return unitEnv{world: world, runtime: runtime, nodeUID: uid, notify: getenv(EnvNotify)}, nil
+	return Unit{ID: id, World: world, Runtime: runtime, NodeUID: uid, Notify: getenv(EnvNotify)}, nil
 }
 
 // dirFromEnv reads one absolute directory from the variable name. systemd
