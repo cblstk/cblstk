@@ -64,8 +64,8 @@ func TestReadVarIntRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := bytes.NewReader(unhex(t, tt.hex))
-			if _, err := ReadVarInt(r); !errors.Is(err, tt.want) {
-				t.Errorf("ReadVarInt = %v, want %v", err, tt.want)
+			if got, err := ReadVarInt(r); got != 0 || !errors.Is(err, tt.want) {
+				t.Errorf("ReadVarInt = %d, %v; want 0, %v", got, err, tt.want)
 			}
 			if consumed := len(unhex(t, tt.hex)) - r.Len(); consumed > MaxVarIntLen {
 				t.Errorf("read %d bytes, more than a VarInt's %d", consumed, MaxVarIntLen)
@@ -87,6 +87,7 @@ func TestString(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "a string", give: b, max: 255, want: "localhost"},
+		{name: "as long as max", give: b, max: 9, want: "localhost"},
 		{name: "empty", give: []byte{0}, max: 255, want: ""},
 		{name: "longer than max", give: b, max: 8, wantErr: true},
 		{name: "longer than the data", give: unhex(t, "05 61 62"), max: 255, wantErr: true},
