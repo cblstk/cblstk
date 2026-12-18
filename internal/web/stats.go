@@ -17,6 +17,7 @@ const (
 	sparkWidth  = 360.0
 	sparkHeight = 40.0
 	sparkMargin = 1.0
+	sparkInner  = sparkHeight - 2*sparkMargin // the height a line may use
 	sparkSpan   = time.Hour
 )
 
@@ -93,9 +94,9 @@ func playersPoints(history []nodeapi.Sample, now time.Time) string {
 // point places value, taken at at, in the sparkline box: now on the right,
 // an hour ago on the left, scale at the top.
 func point(at time.Time, value, scale float64, now time.Time) string {
-	age := min(max(now.Sub(at), 0), sparkSpan)
-	x := sparkWidth * (1 - float64(age)/float64(sparkSpan))
-	y := sparkMargin + (1-value/scale)*(sparkHeight-2*sparkMargin)
+	age := min(now.Sub(at), sparkSpan)
+	x := min(sparkWidth, sparkWidth*(1-float64(age)/float64(sparkSpan))) // a clock ahead stays on the right
+	y := sparkMargin + (1-value/scale)*sparkInner
 	return fmt.Sprintf("%.1f,%.1f", x, y)
 }
 
