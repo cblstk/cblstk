@@ -132,12 +132,18 @@ func TestPackThenRestoreRoundTrips(t *testing.T) {
 		"server.jar":                {"jar", 0o644},
 		"server.properties":         {"rcon.password=x\n", 0o600},
 		"start.sh":                  {"#!/bin/sh\n", 0o755},
+		"shared.txt":                {"the group writes it", 0o664},
 		"world/level.dat":           {"level", 0o644},
 		"world/region/r.0.0.mca":    {strings.Repeat("r", 100_000), 0o644},
 		"world/datapacks/empty.txt": {"", 0o644},
 	})
-	if err := os.Mkdir(filepath.Join(src, "private"), 0o700); err != nil {
-		t.Fatal(err)
+	for dir, perm := range map[string]fs.FileMode{"private": 0o700, "group": 0o775} {
+		if err := os.Mkdir(filepath.Join(src, dir), perm); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(src, dir), perm); err != nil {
+			t.Fatal(err)
+		}
 	}
 	mtime := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	if err := os.Chtimes(filepath.Join(src, "world/level.dat"), mtime, mtime); err != nil {
@@ -153,6 +159,7 @@ func TestPackThenRestoreRoundTrips(t *testing.T) {
 		"server.jar":                {"jar", 0o644},
 		"server.properties":         {"rcon.password=x\n", 0o600},
 		"start.sh":                  {"#!/bin/sh\n", 0o755},
+		"shared.txt":                {"the group writes it", 0o664},
 		"world":                     {"<dir>", 0o755},
 		"world/level.dat":           {"level", 0o644},
 		"world/region":              {"<dir>", 0o755},
@@ -160,6 +167,7 @@ func TestPackThenRestoreRoundTrips(t *testing.T) {
 		"world/datapacks":           {"<dir>", 0o755},
 		"world/datapacks/empty.txt": {"", 0o644},
 		"private":                   {"<dir>", 0o700},
+		"group":                     {"<dir>", 0o775},
 		world.TemplateMarker:        marker,
 	})
 	info, err := os.Stat(filepath.Join(dst, "world/level.dat"))
@@ -200,8 +208,8 @@ func TestPackSkipsLocksMarkersPartFilesAndLinks(t *testing.T) {
 		"mods":               {"<dir>", 0o755},
 		world.TemplateMarker: marker,
 	})
-	if !strings.Contains(logged.String(), "world/passwd") {
-		t.Errorf("log = %q, want the skipped symlink named", logged.String())
+	if lines := strings.Split(strings.TrimSpace(logged.String()), "\n"); len(lines) != 1 || !strings.Contains(lines[0], "world/passwd") {
+		t.Errorf("log = %q, want one line, naming the skipped symlink", logged.String())
 	}
 }
 
@@ -377,4 +385,119 @@ func TestPackReportsAWorldItCannotRead(t *testing.T) {
 	if err := world.Pack(openRoot(t, src), io.Discard, discard()); err == nil {
 		t.Error("Pack: no error")
 	}
+}
+
+func TestEntryName(t *testing.T) {
+	tests := []struct {
+		name     string
+		typeflag byte
+		want     string // "" for a refused entry
+	}{
+		{name: "world/level.dat", typeflag: tar.TypeReg, want: "world/level.dat"},
+		{name: "world/", typeflag: tar.TypeDir, want: "world"},
+		{name: "./", typeflag: tar.TypeDir},
+		{name: ".", typeflag: tar.TypeReg},
+		{name: "../escape", typeflag: tar.TypeReg},
+		{name: "world/../../escape", typeflag: tar.TypeReg},
+		{name: "/etc/passwd", typeflag: tar.TypeReg},
+		{name: "world//level.dat", typeflag: tar.TypeReg},
+		{name: world.TemplateMarker, typeflag: tar.TypeReg},
+		{name: "a.jar" + world.PartSuffix, typeflag: tar.TypeReg},
+		{name: "link", typeflag: tar.TypeSymlink},
+	}
+	for _, tt := range tests {
+		got, err := world.EntryName(&tar.Header{Name: tt.name, Typeflag: tt.typeflag})
+		if got != tt.want || (err == nil) != (tt.want != "") {
+			t.Errorf("EntryName(%q, %q) = %q, %v; want %q", tt.name, tt.typeflag, got, err, tt.want)
+		}
+	}
+}
+
+func TestAddReportsWhatItWrote(t *testing.T) {
+	src := t.TempDir()
+	writeWorld(t, src, map[string]file{"world/level.dat": {"level", 0o644}})
+	if err := os.Symlink("/etc/passwd", filepath.Join(src, "passwd")); err != nil {
+		t.Fatal(err)
+	}
+	root := openRoot(t, src)
+	tests := []struct {
+		name      string
+		want      bool
+		wantEntry string // the name in the archive, "" for none
+	}{
+		{name: "world", want: true, wantEntry: "world/"},
+		{name: "world/level.dat", want: true, wantEntry: "world/level.dat"},
+		{name: "passwd"},
+	}
+	for _, tt := range tests {
+		info, err := root.Lstat(tt.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		tw := tar.NewWriter(&b)
+
+		added, err := world.Add(tw, root, tt.name, info)
+
+		if err != nil || added != tt.want {
+			t.Errorf("Add(%s) = %t, %v; want %t", tt.name, added, err, tt.want)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		hdr, err := tar.NewReader(&b).Next()
+		if got := ""; err == nil {
+			got = hdr.Name
+			if got != tt.wantEntry {
+				t.Errorf("Add(%s) wrote %q, want %q", tt.name, got, tt.wantEntry)
+			}
+		} else if tt.wantEntry != "" {
+			t.Errorf("Add(%s) wrote nothing, want %q", tt.name, tt.wantEntry)
+		}
+	}
+}
+
+func TestAddReportsAFailure(t *testing.T) {
+	src := t.TempDir()
+	writeWorld(t, src, map[string]file{"level.dat": {"level", 0o644}})
+	root := openRoot(t, src)
+	info, err := root.Lstat("level.dat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := tar.NewWriter(io.Discard)
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		tw   *tar.Writer
+		file string
+	}{
+		{name: "the archive is closed", tw: closed, file: "level.dat"},
+		{name: "the file is gone", tw: tar.NewWriter(io.Discard), file: "gone.dat"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if added, err := world.Add(tt.tw, root, tt.file, info); added || err == nil {
+				t.Errorf("Add = %t, %v; want false and an error", added, err)
+			}
+		})
+	}
+}
+
+func TestCopyFileReplacesALeftoverPartFile(t *testing.T) {
+	umask022(t)
+	dir := t.TempDir()
+	writeWorld(t, dir, map[string]file{
+		"level.dat":                    {"old", 0o644},
+		"level.dat" + world.PartSuffix: {"a copy a crash cut short", 0o600},
+	})
+	mtime := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	if err := world.CopyFile(openRoot(t, dir), "level.dat", 0o664, mtime, strings.NewReader("new")); err != nil {
+		t.Fatalf("CopyFile: %v", err)
+	}
+
+	wantWorld(t, dir, map[string]file{"level.dat": {"new", 0o664}})
 }

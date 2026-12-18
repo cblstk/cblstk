@@ -73,3 +73,40 @@ func TestRestoreDefaultCaps(t *testing.T) {
 		t.Errorf("caps = %+v, want 1 000 000 entries and 64 GiB", restoreLimits)
 	}
 }
+
+func TestRestoreTailCap(t *testing.T) {
+	tests := []struct {
+		name    string
+		tail    int
+		wantErr bool
+	}{
+		{name: "a tail at the cap", tail: maxTail},
+		{name: "one byte over", tail: maxTail + 1, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var tarred bytes.Buffer
+			tw := tar.NewWriter(&tarred)
+			if err := tw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			var b bytes.Buffer
+			gz := gzip.NewWriter(&b)
+			if _, err := gz.Write(append(tarred.Bytes(), make([]byte, tt.tail)...)); err != nil {
+				t.Fatal(err)
+			}
+			if err := gz.Close(); err != nil {
+				t.Fatal(err)
+			}
+			root, err := os.OpenRoot(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+
+			if err := restore(&b, root, restoreLimits); (err != nil) != tt.wantErr {
+				t.Errorf("restore: %v, want an error: %t", err, tt.wantErr)
+			}
+		})
+	}
+}
