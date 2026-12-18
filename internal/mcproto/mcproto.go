@@ -101,21 +101,17 @@ func ReadPacket(r io.Reader, max int) (Packet, error) {
 	}
 	body := make([]byte, n)
 	if _, err := io.ReadFull(r, body); err != nil {
-		return Packet{}, fmt.Errorf("mcproto: packet: %w", eofIsUnexpected(err))
+		if errors.Is(err, io.EOF) { // the length promised a body
+			err = io.ErrUnexpectedEOF
+		}
+		return Packet{}, fmt.Errorf("mcproto: packet: %w", err)
 	}
 	br := bytes.NewReader(body)
-	id, err := ReadVarInt(br)
+	id, err := ReadVarInt(br) // the body holds a byte, so never io.EOF
 	if err != nil {
-		return Packet{}, fmt.Errorf("mcproto: packet ID: %w", eofIsUnexpected(err))
+		return Packet{}, fmt.Errorf("mcproto: packet ID: %w", err)
 	}
 	return Packet{ID: id, Data: body[len(body)-br.Len():]}, nil
-}
-
-func eofIsUnexpected(err error) error {
-	if errors.Is(err, io.EOF) {
-		return io.ErrUnexpectedEOF
-	}
-	return err
 }
 
 // byteReader reads one byte at a time from r, so ReadPacket never reads

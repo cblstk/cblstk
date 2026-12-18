@@ -133,6 +133,7 @@ func TestReadPacket(t *testing.T) {
 		{name: "a negative length", hex: "ff ff ff ff 0f", max: 512, wantErr: "length"},
 		{name: "no ID", hex: "00", max: 512, wantErr: "length"},
 		{name: "cut short", hex: "05 00 61", max: 512, wantErr: "unexpected EOF"},
+		{name: "a length and no body", hex: "05", max: 512, wantErr: "unexpected EOF"},
 		{name: "an ID cut short", hex: "01 80", max: 512, wantErr: "unexpected EOF"},
 		{name: "nothing", hex: "", max: 512, wantErr: "EOF"},
 	}
