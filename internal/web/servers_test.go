@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -33,9 +34,10 @@ type fakePanel struct {
 	statsErr error // returned by Stats when set
 
 	backups    nodeapi.Backups
-	backupsErr error    // returned by Backups when set
-	backupErr  error    // returned by the backup actions when set
-	tasks      []string // the backup actions, as "restore 1 <name>"
+	backupsErr error     // returned by Backups when set
+	backupErr  error     // returned by the backup actions when set
+	backupBody io.Reader // what OpenBackup reads, when set
+	tasks      []string  // the backup actions, as "restore 1 <name>"
 
 	settings    []panel.ServerSettings // what SetSettings was asked to store
 	settingsErr error                  // returned by SetSettings when set

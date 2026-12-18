@@ -74,11 +74,16 @@ func TestStatsViewScalesToTheMost(t *testing.T) {
 func TestFormats(t *testing.T) {
 	tests := []struct{ got, want string }{
 		{formatBytes(512 << 10), "0.5 MiB"},
+		{formatBytes(10<<20 - 1), "10.0 MiB"},
+		{formatBytes(10 << 20), "10 MiB"},
 		{formatBytes(812 << 20), "812 MiB"},
 		{formatBytes(1023 << 20), "1023 MiB"},
 		{formatBytes(1 << 30), "1.0 GiB"},
 		{formatUptime(20 * time.Second), "less than a minute"},
+		{formatUptime(time.Minute), "1 min"},
 		{formatUptime(5*time.Minute + 59*time.Second), "5 min"},
+		{formatUptime(time.Hour), "1 h 0 min"},
+		{formatUptime(24 * time.Hour), "1 d 0 h"},
 		{formatUptime(2*time.Hour + 5*time.Minute), "2 h 5 min"},
 		{formatUptime(49 * time.Hour), "2 d 1 h"},
 		{formatUptime(-time.Minute), "less than a minute"},

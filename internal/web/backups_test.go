@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -33,6 +34,9 @@ func (f *fakePanel) BackUp(ctx context.Context, by panel.Actor, id int64) error 
 func (f *fakePanel) OpenBackup(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) (io.ReadCloser, error) {
 	if err := f.backupTask(ctx, by, id, "open %d %v", id, name); err != nil {
 		return nil, err
+	}
+	if f.backupBody != nil {
+		return io.NopCloser(f.backupBody), nil
 	}
 	return io.NopCloser(strings.NewReader("gzip bytes of " + name.String())), nil
 }
@@ -284,9 +288,9 @@ func TestBackupActions_Refused(t *testing.T) {
 
 func TestBackupDownload(t *testing.T) {
 	p := demoPanel()
-	res, body, _ := backupRequest(p, goodToken, http.MethodGet, "/servers/1/backups/20261215T103000Z-manual", nil, false)
-	if res.StatusCode != http.StatusOK || body != "gzip bytes of 20261215T103000Z-manual" {
-		t.Fatalf("status %d, body %q", res.StatusCode, body)
+	res, body, logs := backupRequest(p, goodToken, http.MethodGet, "/servers/1/backups/20261215T103000Z-manual", nil, false)
+	if res.StatusCode != http.StatusOK || body != "gzip bytes of 20261215T103000Z-manual" || strings.Contains(logs, "download") {
+		t.Fatalf("status %d, body %q, logs %q", res.StatusCode, body, logs)
 	}
 	for header, want := range map[string]string{
 		"Content-Type":           "application/gzip",
@@ -347,5 +351,18 @@ func TestServerPage_Backups(t *testing.T) {
 				t.Errorf("downloads shown = %t, want %t", got, tt.wantOwner)
 			}
 		})
+	}
+}
+
+func TestBackupDownloadCutShortIsLogged(t *testing.T) {
+	// The headers are sent by then: all that is left is to log it.
+	p := demoPanel()
+	p.backupBody = io.MultiReader(strings.NewReader("half a "), iotest.ErrReader(errors.New("read: input/output error")))
+	res, body, logs := backupRequest(p, goodToken, http.MethodGet, "/servers/1/backups/20261215T103000Z-manual", nil, false)
+	if res.StatusCode != http.StatusOK || body != "half a " {
+		t.Errorf("status %d, body %q; want the part that was read", res.StatusCode, body)
+	}
+	if !strings.Contains(logs, "download a backup") || !strings.Contains(logs, "input/output error") {
+		t.Errorf("logs %q, want the cut download and why", logs)
 	}
 }
