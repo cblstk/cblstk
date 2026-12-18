@@ -70,34 +70,35 @@ func TestRunnerPacksARunningServer(t *testing.T) {
 
 func TestRunnerRestoresAStoppedServer(t *testing.T) {
 	f := newFakeSystemd(t)
-	writeFiles(t, f.world(5), map[string]string{jar: "jar", "world/level.dat": "played since", "added-since.txt": ""})
+	writeFiles(t, f.world(1), map[string]string{jar: "jar", "world/level.dat": "played since", "added-since.txt": ""})
 	backup := packed(t, map[string]string{jar: "jar", "world/level.dat": "backed up"})
 
-	if err := f.runner().Restore(t.Context(), runner.Spec{ID: 5}, backup); err != nil {
+	if err := f.runner().Restore(t.Context(), runner.Spec{ID: 1}, backup); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	wantTree(t, f.world(5), map[string]string{jar: "jar", "world/level.dat": "backed up", templateMarker: ""})
+	wantTree(t, f.world(1), map[string]string{jar: "jar", "world/level.dat": "backed up", templateMarker: ""})
 }
 
+// The lowest server ID is checked as any other: server 1 runs here.
 func TestRunnerRefusesToRestoreARunningServer(t *testing.T) {
 	f := newFakeSystemd(t)
 	r := f.runner()
-	inst, err := r.Start(t.Context(), newTemplateSpec(t, 6))
+	inst, err := r.Start(t.Context(), newTemplateSpec(t, 1))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	collect(inst).waitFor(t, doneLine)
 
-	err = r.Restore(t.Context(), runner.Spec{ID: 6}, packed(t, map[string]string{jar: "other"}))
+	err = r.Restore(t.Context(), runner.Spec{ID: 1}, packed(t, map[string]string{jar: "other"}))
 
 	if err == nil || !strings.Contains(err.Error(), "active") {
 		t.Errorf("Restore = %v, want a refusal naming the unit's state", err)
 	}
-	if f.unit("cblstk-files@6.service") != nil {
+	if f.unit("cblstk-files@1.service") != nil {
 		t.Error("the files unit started for a running server")
 	}
-	wantTree(t, f.world(6), map[string]string{jar: "", templateMarker: ""})
+	wantTree(t, f.world(1), map[string]string{jar: "", templateMarker: ""})
 }
 
 func TestRunnerFailsWhatTheFilesUnitFails(t *testing.T) {
@@ -160,11 +161,13 @@ func TestRunnerWorldsRefuseABadID(t *testing.T) {
 	if err := f.runner().Pack(t.Context(), runner.Spec{ID: 0}, io.Discard); !errors.Is(err, runner.ErrInvalidSpec) {
 		t.Errorf("Pack = %v, want ErrInvalidSpec", err)
 	}
-	if err := f.runner().Restore(t.Context(), runner.Spec{ID: -1}, strings.NewReader("")); !errors.Is(err, runner.ErrInvalidSpec) {
-		t.Errorf("Restore = %v, want ErrInvalidSpec", err)
+	for _, id := range []int64{0, -1} {
+		if err := f.runner().Restore(t.Context(), runner.Spec{ID: id}, strings.NewReader("")); !errors.Is(err, runner.ErrInvalidSpec) {
+			t.Errorf("Restore of server %d = %v, want ErrInvalidSpec", id, err)
+		}
 	}
-	if got := f.callsOf("start"); len(got) != 0 {
-		t.Errorf("starts = %q, want none", got)
+	if got := append(f.callsOf("start"), f.callsOf("show")...); len(got) != 0 {
+		t.Errorf("systemctl calls = %q, want none for a bad ID", got)
 	}
 }
 
@@ -181,3 +184,21 @@ func (f *fakeSystemd) state(unit string) string {
 type writerFunc func([]byte) (int, error)
 
 func (w writerFunc) Write(b []byte) (int, error) { return w(b) }
+
+func TestWaitForEndStopsWithItsContext(t *testing.T) {
+	f := newFakeSystemd(t)
+	r := f.runner()
+	inst, err := r.Start(t.Context(), newTemplateSpec(t, 11))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	collect(inst).waitFor(t, doneLine)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	code, err := r.waitForEnd(ctx, UnitName(11))
+
+	if code != -1 || !errors.Is(err, context.Canceled) {
+		t.Errorf("waitForEnd of a running unit = %d, %v; want -1 and context.Canceled", code, err)
+	}
+}

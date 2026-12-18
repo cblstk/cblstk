@@ -78,3 +78,31 @@ func TestUnitFromEnvRefuses(t *testing.T) {
 		})
 	}
 }
+
+func TestNodeUID(t *testing.T) {
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		user    string
+		want    int
+		wantErr bool
+	}{
+		{name: "no name: this process", want: os.Getuid()},
+		{name: "this user", user: me.Username, want: os.Getuid()},
+		{name: "nobody by that name", user: "cblstk-no-such-user", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := nodeUID(tt.user)
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("nodeUID(%q) = %d, %v; want %d, error %t", tt.user, got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+	if uid, err := uidOf(&user.User{Username: "x", Uid: "S-1-5-21"}); uid != 0 || err == nil {
+		t.Errorf("uidOf a UID that is no number = %d, %v; want 0 and an error", uid, err)
+	}
+}

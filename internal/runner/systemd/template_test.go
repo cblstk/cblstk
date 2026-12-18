@@ -524,3 +524,14 @@ func TestPackTemplateSkipsReservedNames(t *testing.T) {
 	// nothing more, but the first one copied everything else.
 	wantTree(t, world, map[string]string{jar: "jar", "mods/a.jar": "mod a", templateMarker: ""})
 }
+
+func TestWorldNeedReportsAWorldItCannotRead(t *testing.T) {
+	dst, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = dst.Close()
+	if n, err := worldNeed(dst); n != 0 || err == nil {
+		t.Errorf("worldNeed of a closed world = %d, %v; want no need and an error", n, err)
+	}
+}

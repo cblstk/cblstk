@@ -42,6 +42,7 @@ func TestParseStatm(t *testing.T) {
 	}{
 		{name: "a process", give: "1046891 31330 7766 1 0 89263 0\n", want: 31330},
 		{name: "cut short", give: "1046891\n", wantErr: true},
+		{name: "just two fields", give: "1046891 31330\n", want: 31330},
 		{name: "not a number", give: "1 x 3\n", wantErr: true},
 		{name: "empty", give: "", wantErr: true},
 	}
@@ -55,17 +56,31 @@ func TestParseStatm(t *testing.T) {
 	}
 }
 
-// writeGroup writes a cgroup's files into a new directory.
+// writeGroup writes a cgroup's files into a new directory. A file whose
+// text is dirText is a directory instead.
 func writeGroup(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, text := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if text == dirText {
+			if err := os.Mkdir(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return dir
 }
+
+// dirText marks a directory in writeGroup's files.
+const dirText = "<dir>"
 
 // ownRSS is this process's resident memory, from its statm.
 func ownRSS(t *testing.T) int64 {
@@ -124,5 +139,54 @@ func TestGroupMemory(t *testing.T) {
 				t.Errorf("stats = %+v; want 1µs of CPU, started at %s", st, fakeStart)
 			}
 		})
+	}
+}
+
+func TestGroupMemoryFailures(t *testing.T) {
+	// What the group's memory reads may fail in other ways than a file
+	// that is not there. A hardened /proc (hidepid) can refuse another
+	// user's statm; here a directory stands in for an unreadable file.
+	tests := []struct {
+		name  string
+		files map[string]string // cgroup files
+		proc  map[string]string // files under a stand-in /proc
+		want  string            // in the error
+	}{
+		{name: "memory.current unreadable", files: map[string]string{"memory.current": dirText}, want: "is a directory"},
+		{name: "no memory.current and no cgroup.procs", files: map[string]string{}, want: "cgroup.procs"},
+		{name: "a bad memory.current", files: map[string]string{"memory.current": "max\n"}, want: "memory.current"},
+		{name: "a bad pid", files: map[string]string{"cgroup.procs": "../1\n"}, want: "cgroup.procs"},
+		{name: "no processes", files: map[string]string{"cgroup.procs": ""}, want: "no processes"},
+		{name: "a statm it may not read", files: map[string]string{"cgroup.procs": "42\n"}, proc: map[string]string{"42/statm": dirText}, want: "is a directory"},
+		{name: "a bad statm", files: map[string]string{"cgroup.procs": "42\n"}, proc: map[string]string{"42/statm": "1\n"}, want: "statm"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := group{dir: writeGroup(t, tt.files), proc: writeGroup(t, tt.proc)}
+			mem, err := g.memory()
+			if mem != 0 || err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("memory = %d, %v; want 0 and an error with %q", mem, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseUnixTimestamp(t *testing.T) {
+	tests := []struct {
+		give    string
+		want    time.Time
+		wantErr bool
+	}{
+		{give: "@1765000000", want: time.Unix(1765000000, 0)},
+		{give: "1765000000", wantErr: true},
+		{give: "@", wantErr: true},
+		{give: "@soon", wantErr: true},
+		{give: "", wantErr: true},
+	}
+	for _, tt := range tests {
+		got, err := parseUnixTimestamp(tt.give)
+		if !got.Equal(tt.want) || (err != nil) != tt.wantErr {
+			t.Errorf("parseUnixTimestamp(%q) = %v, %v; want %v, error %t", tt.give, got, err, tt.want, tt.wantErr)
+		}
 	}
 }
