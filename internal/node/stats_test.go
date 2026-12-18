@@ -25,6 +25,7 @@ func TestCPUPercent(t *testing.T) {
 		{name: "spread over four", cpu: 2500 * time.Millisecond, wall: 10 * time.Second, ncpu: 4, want: 6.25},
 		{name: "every CPU", cpu: 40 * time.Second, wall: 10 * time.Second, ncpu: 4, want: 100},
 		{name: "idle", cpu: 0, wall: 10 * time.Second, ncpu: 4, want: 0},
+		{name: "a nanosecond of each", cpu: time.Nanosecond, wall: time.Nanosecond, ncpu: 1, want: 100},
 		{name: "no time passed", cpu: time.Second, wall: 0, ncpu: 4, want: 0},
 		{name: "a clock that went back", cpu: time.Second, wall: -time.Second, ncpu: 4, want: 0},
 		{name: "more than the machine, from jitter", cpu: 41 * time.Second, wall: 10 * time.Second, ncpu: 4, want: 100},
@@ -183,5 +184,23 @@ func TestSamplerRunsOnItsOwn(t *testing.T) {
 	inst.exit(0, nil)
 	if err := n.Shutdown(context.Background()); err != nil {
 		t.Errorf("Shutdown: %v", err)
+	}
+}
+
+func TestStatsAfterTheFirstSample(t *testing.T) {
+	// Once there is a sample, Stats answers with the latest, not a fresh
+	// read of the process.
+	n, r, events := newTestNodeWith(t, config{numCPU: 1, ping: noPing})
+	inst := startRunning(t, n, r, events, 7)
+	inst.setStats(runner.Stats{RSSBytes: 99, StartedAt: time.Now()})
+	n.sample(t.Context(), time.Now())
+	inst.setStats(runner.Stats{RSSBytes: 5, StartedAt: time.Now()})
+
+	st, err := n.Stats(t.Context(), 7)
+	if err != nil {
+		t.Fatalf("Stats: %v", err)
+	}
+	if st.RSSBytes != 99 || len(st.History) != 1 {
+		t.Errorf("Stats = %+v; want the one sample, 99 bytes", st)
 	}
 }

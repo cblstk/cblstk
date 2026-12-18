@@ -1,12 +1,17 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"io/fs"
+	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -224,34 +229,83 @@ func TestLiveBackupSavesTheWorldFirst(t *testing.T) {
 	b := waitTask(t, n, 2)
 	waitSent(t, inst, "save-off", "save-all flush", "save-on")
 	if len(b.List) != 1 || b.List[0].Name.Kind() != nodeapi.BackupAuto || !b.FailedAt.IsZero() {
-		t.Errorf("backups = %+v, want one auto backup and no failure", b)
+		t.Fatalf("backups = %+v, want one auto backup and no failure", b)
+	}
+	if data, err := os.ReadFile(n.backupPath(2, b.List[0].Name)); err != nil || string(data) != "live world" {
+		t.Errorf("the backup holds %q, %v; want the world", data, err)
 	}
 	wantState(t, n, 2, nodeapi.StateRunning)
 }
 
 func TestLiveBackupFailsWhenTheWorldIsNotSaved(t *testing.T) {
-	n, r, events := newTestNodeWith(t, config{numCPU: 1, ping: noPing, saveTimeout: 50 * time.Millisecond})
+	tests := []struct {
+		name     string
+		answer   func(inst *fakeInstance)
+		wantSent []string
+	}{
+		{
+			// A line the server logged before it read save-off, still on
+			// its way to the node: that save was not the backup's.
+			name:     "a save from before save-off",
+			answer:   func(inst *fakeInstance) { inst.emit(savedLine) },
+			wantSent: []string{"save-off", "save-on"},
+		},
+		{
+			name: "save-off answered, the world never saved",
+			answer: func(inst *fakeInstance) {
+				inst.emit(saveOffLine)
+				waitSent(t, inst, "save-off", "save-all flush")
+			},
+			wantSent: []string{"save-off", "save-all flush", "save-on"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			n, r, events := newTestNodeWith(t, config{numCPU: 1, ping: noPing, saveTimeout: 50 * time.Millisecond})
+			r.setWorld("live world", nil)
+			inst := startRunning(t, n, r, events, 3)
+
+			if err := n.Backup(t.Context(), testServer(3), nodeapi.BackupManual); err != nil {
+				t.Fatalf("Backup: %v", err)
+			}
+			waitSentFirst(t, inst, "save-off")
+			tt.answer(inst)
+
+			b := waitTask(t, n, 3)
+			if len(b.List) != 0 || b.Failed != nodeapi.TaskBackup || b.FailedAt.IsZero() {
+				t.Errorf("backups = %+v, want no backup and the failure", b)
+			}
+			waitSent(t, inst, tt.wantSent...)
+			if r.packCount() != 0 {
+				t.Error("packed a world that was not saved")
+			}
+			if got := files(t, filepath.Join(n.cfg.backups, "3")); len(got) != 0 {
+				t.Errorf("files after the failure: %q, want none", got)
+			}
+		})
+	}
+}
+
+func TestLiveBackupLogsAFailedSaveOn(t *testing.T) {
+	var logged bytes.Buffer
+	n, r, events := newTestNodeWith(t, config{numCPU: 1, ping: noPing, log: slog.New(slog.NewTextHandler(&logged, nil))})
 	r.setWorld("live world", nil)
 	inst := startRunning(t, n, r, events, 3)
-
+	release := r.holdWorlds()
 	if err := n.Backup(t.Context(), testServer(3), nodeapi.BackupManual); err != nil {
 		t.Fatalf("Backup: %v", err)
 	}
-	// A line the server logged before it read save-off, still on its way
-	// to the node: that save was not the backup's, so it does not count.
-	waitSentFirst(t, inst, "save-off")
-	inst.emit(savedLine)
+	saveWorld(t, inst)
+	inst.mu.Lock()
+	inst.failWith = errors.New("broken pipe") // while the world is packed
+	inst.mu.Unlock()
+	release()
 
-	b := waitTask(t, n, 3)
-	if len(b.List) != 0 || b.Failed != nodeapi.TaskBackup || b.FailedAt.IsZero() {
-		t.Errorf("backups = %+v, want no backup and the failure", b)
+	if b := waitTask(t, n, 3); len(b.List) != 1 {
+		t.Errorf("backups = %+v, want the backup: the world was saved", b)
 	}
-	waitSent(t, inst, "save-off", "save-on")
-	if r.packCount() != 0 {
-		t.Error("packed a world that was not saved")
-	}
-	if got := files(t, filepath.Join(n.cfg.backups, "3")); len(got) != 0 {
-		t.Errorf("files after the failure: %q, want none", got)
+	if !strings.Contains(logged.String(), "save-on") || !strings.Contains(logged.String(), "broken pipe") {
+		t.Errorf("log = %q, want the failed save-on and its cause", logged.String())
 	}
 }
 
@@ -611,12 +665,82 @@ func TestShutdownEndsALiveBackupBeforeItStopsTheServer(t *testing.T) {
 }
 
 func TestFreeSpace(t *testing.T) {
-	free, err := freeSpace(t.TempDir())
+	dir := t.TempDir()
+	free, err := freeSpace(dir)
 	if err != nil || free == 0 {
-		t.Errorf("freeSpace = %d, %v; want some", free, err)
+		t.Fatalf("freeSpace = %d, %v; want some", free, err)
 	}
-	if _, err := freeSpace(filepath.Join(t.TempDir(), "missing")); err == nil {
-		t.Error("freeSpace of a missing directory: no error")
+	if free, err := freeSpace(filepath.Join(dir, "missing")); free != 0 || err == nil {
+		t.Errorf("freeSpace of a missing directory = %d, %v; want 0 and an error", free, err)
+	}
+	// df says the same, in bytes, give or take what others write meanwhile.
+	out, err := exec.Command("df", "--output=avail", "-B1", dir).Output()
+	if err != nil {
+		t.Skipf("df: %v", err)
+	}
+	fields := strings.Fields(string(out))
+	avail, err := strconv.ParseUint(fields[len(fields)-1], 10, 64)
+	if err != nil {
+		t.Fatalf("df's answer %q: %v", out, err)
+	}
+	if free < avail/2 || free > avail*2 {
+		t.Errorf("freeSpace = %d bytes, df says %d", free, avail)
+	}
+}
+
+func TestCapWriter(t *testing.T) {
+	const floor = 1 << 30
+	var looks int
+	var out bytes.Buffer
+	free := uint64(floor)
+	c := &capWriter{w: &out, max: 2 * freeCheckEvery, minFree: floor, free: func() (uint64, error) {
+		looks++
+		return free, nil
+	}}
+	big := make([]byte, freeCheckEvery)
+	steps := []struct {
+		name      string
+		write     int
+		wantN     int
+		wantErr   bool
+		wantLooks int
+	}{
+		{name: "the first write looks, and the floor itself is enough", write: 1, wantN: 1, wantLooks: 1},
+		{name: "no look until freeCheckEvery more bytes", write: freeCheckEvery - 1, wantN: freeCheckEvery - 1, wantLooks: 1},
+		{name: "a look once they are written", write: 1, wantN: 1, wantLooks: 2},
+		{name: "then none again for a while", write: 10, wantN: 10, wantLooks: 2},
+		{name: "over the cap: nothing written", write: freeCheckEvery, wantErr: true, wantLooks: 2},
+	}
+	written := 0
+	for _, s := range steps {
+		n, err := c.Write(big[:s.write])
+		written += n
+		if n != s.wantN || (err != nil) != s.wantErr || looks != s.wantLooks || out.Len() != written {
+			t.Fatalf("%s: Write = %d, %v after %d looks, %d bytes out; want %d, error %t, %d looks",
+				s.name, n, err, looks, out.Len(), s.wantN, s.wantErr, s.wantLooks)
+		}
+	}
+
+	free = floor - 1
+	c = &capWriter{w: &out, max: freeCheckEvery, minFree: floor, free: func() (uint64, error) { return free, nil }}
+	if n, err := c.Write([]byte("x")); n != 0 || err == nil {
+		t.Errorf("Write under the floor = %d, %v; want 0 and an error", n, err)
+	}
+}
+
+// vanishing is a directory entry whose file is gone by the time it is
+// looked at.
+type vanishing struct{ name string }
+
+func (v vanishing) Name() string             { return v.name }
+func (vanishing) IsDir() bool                { return false }
+func (vanishing) Type() fs.FileMode          { return 0 }
+func (vanishing) Info() (fs.FileInfo, error) { return nil, fs.ErrNotExist }
+
+func TestABackupDeletedWhileListedIsLeftOut(t *testing.T) {
+	name := nodeapi.NewBackupName(time.Now(), nodeapi.BackupManual).String() + backupSuffix
+	if b, ok := asBackup(vanishing{name}); ok {
+		t.Errorf("asBackup of a deleted backup = %+v, want it left out", b)
 	}
 }
 

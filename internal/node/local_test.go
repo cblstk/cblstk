@@ -204,7 +204,7 @@ func wantEvent(t *testing.T, events <-chan nodeapi.StateEvent, id int64, from, t
 	if ev.ServerID != id || ev.From != from || ev.To != to || ev.At.IsZero() {
 		t.Fatalf("event = %+v, want server %d %s -> %s with a time", ev, id, from, to)
 	}
-	if to.Active() && ev.ExitCode != 0 {
+	if (to.Active() || !from.Active()) && ev.ExitCode != 0 {
 		t.Fatalf("event %s -> %s has exit code %d, want 0: no process exited", from, to, ev.ExitCode)
 	}
 	return ev
