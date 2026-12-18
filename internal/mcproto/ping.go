@@ -65,21 +65,36 @@ func Ping(ctx context.Context, addr string) (Players, error) {
 // readStatus reads a status response and returns its player count. A
 // status without one is an error: the count is never guessed.
 func readStatus(r io.Reader) (Players, error) {
-	p, err := ReadPacket(r, maxStatus)
+	text, err := readStatusText(r)
 	if err != nil {
 		return Players{}, err
 	}
+	return parsePlayers(text)
+}
+
+// readStatusText reads a status response packet and returns its JSON text.
+func readStatusText(r io.Reader) (string, error) {
+	p, err := ReadPacket(r, maxStatus)
+	if err != nil {
+		return "", err
+	}
 	if p.ID != 0 {
-		return Players{}, fmt.Errorf("packet %d, not a status", p.ID)
+		return "", fmt.Errorf("packet %d, not a status", p.ID)
 	}
 	br := bytes.NewReader(p.Data)
 	text, err := ReadString(br, maxStatus)
 	if err != nil {
-		return Players{}, err
+		return "", err
 	}
 	if br.Len() != 0 {
-		return Players{}, errors.New("data after the status")
+		return "", errors.New("data after the status")
 	}
+	return text, nil
+}
+
+// parsePlayers decodes the player count from a status's JSON text, and
+// nothing else of it.
+func parsePlayers(text string) (Players, error) {
 	var status struct {
 		Players *struct {
 			Online *int `json:"online"`

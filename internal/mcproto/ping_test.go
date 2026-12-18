@@ -98,6 +98,7 @@ func TestPingRefuses(t *testing.T) {
 		{name: "another packet", reply: AppendPacket(nil, Packet{ID: 1, Data: []byte{0}}), want: "packet 1"},
 		{name: "a disconnect", reply: []byte{}, want: "EOF"},
 		{name: "a response too long", reply: AppendVarInt(nil, maxStatus+1), want: "longer than"},
+		{name: "a status that is not UTF-8", reply: AppendPacket(nil, Packet{ID: 0, Data: AppendString(nil, "\xff")}), want: "not UTF-8"},
 		{name: "trailing data in the packet", reply: AppendPacket(nil, Packet{ID: 0, Data: append(AppendString(nil, `{"players":{"max":1,"online":0}}`), 0)}), want: "after the status"},
 	}
 	for _, tt := range tests {
