@@ -408,6 +408,8 @@ func TestParseCPUTime(t *testing.T) {
 	}{
 		{name: "java", give: "4242 (java)" + rest, want: 3 * time.Second},
 		{name: "a name with spaces and parens", give: "4242 (a) b (c))" + rest, want: 3 * time.Second},
+		{name: "a name that ends the first byte", give: ")" + rest, want: 3 * time.Second},
+		{name: "one field short of stime", give: "4242 (java) S 1 2 3 0 -1 4194304 100 0 0 0 250", wantErr: true},
 		{name: "no CPU yet", give: "4242 (java) S 1 2 3 0 -1 4194304 100 0 0 0 0 0 0 0 20 0 30 0 12345 1000 200", want: 0},
 		{name: "cut short", give: "4242 (java) S 1 2 3", wantErr: true},
 		{name: "no name", give: "4242 java" + rest, wantErr: true},
@@ -436,6 +438,7 @@ func TestParseVmRSS(t *testing.T) {
 		{name: "missing", give: "Name:\tjava\n", wantErr: true},
 		{name: "not a number", give: "VmRSS:\tlots kB\n", wantErr: true},
 		{name: "unexpected unit", give: "VmRSS:\t12 MB\n", wantErr: true},
+		{name: "a line too long to scan", give: strings.Repeat("x", 100_000) + "\nVmRSS:\t1 kB\n", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

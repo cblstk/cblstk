@@ -158,3 +158,16 @@ func TestProcessRestoreStopsWhenTheContextEndsHalfway(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
+
+func TestCtxWriterStopsWithItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var b bytes.Buffer
+	w := ctxWriter{ctx: ctx, w: &b}
+	if n, err := w.Write([]byte("abc")); n != 3 || err != nil {
+		t.Fatalf("Write = %d, %v; want 3, nil", n, err)
+	}
+	cancel()
+	if n, err := w.Write([]byte("def")); n != 0 || !errors.Is(err, context.Canceled) || b.String() != "abc" {
+		t.Errorf("Write after the context ended = %d, %v, wrote %q; want 0, context.Canceled, nothing", n, err, b.String())
+	}
+}
