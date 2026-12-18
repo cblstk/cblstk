@@ -337,7 +337,7 @@ func TestMigrateRebuildsWithForeignKeysOff(t *testing.T) {
 		{
 			name:    "a dangling key fails the check",
 			second:  "-- cblstk: foreign keys off\n" + rebuild + "\nDELETE FROM p WHERE id = 2;",
-			wantErr: "foreign key check", wantChild: "2", wantVer: "1",
+			wantErr: "foreign key check: a row of c refers to a missing p", wantChild: "2", wantVer: "1",
 		},
 	}
 	for _, tt := range tests {
