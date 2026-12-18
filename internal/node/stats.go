@@ -60,10 +60,10 @@ func (h *history) since(st runner.Stats) (time.Duration, time.Time) {
 // cpuPercent is the share of a machine with ncpu CPUs that cpu seconds of
 // CPU time took over wall: from 0 to 100.
 func cpuPercent(cpu, wall time.Duration, ncpu int) float64 {
-	if wall <= 0 || cpu <= 0 {
+	if wall <= 0 {
 		return 0
 	}
-	return min(100, 100*cpu.Seconds()/(wall.Seconds()*float64(ncpu)))
+	return min(100, max(0, 100*cpu.Seconds()/(wall.Seconds()*float64(ncpu))))
 }
 
 // reading is a sample of one server, taken outside the node's lock.
