@@ -1,6 +1,7 @@
 package systemd
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -21,6 +22,7 @@ const defaultCgroup = "/sys/fs/cgroup"
 type group struct {
 	dir     string // the group's directory under the cgroup2 mount
 	started time.Time
+	proc    string // where procfs is mounted: /proc, or a stand-in
 }
 
 // stats reads the group's CPU time and memory.
@@ -70,7 +72,7 @@ func (g group) processMemory() (int64, error) {
 		if _, err := strconv.ParseUint(pid, 10, 31); err != nil {
 			return 0, fmt.Errorf("cgroup.procs: %w", err)
 		}
-		statm, err := os.ReadFile(filepath.Join("/proc", pid, "statm"))
+		statm, err := os.ReadFile(filepath.Join(cmp.Or(g.proc, "/proc"), pid, "statm"))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

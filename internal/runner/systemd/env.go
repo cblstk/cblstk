@@ -69,9 +69,14 @@ func nodeUID(name string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", envNodeUser, err)
 	}
+	return uidOf(u)
+}
+
+// uidOf is u's UID as a number. On Linux it always is one.
+func uidOf(u *user.User) (int, error) {
 	uid, err := strconv.Atoi(u.Uid)
 	if err != nil {
-		return 0, fmt.Errorf("%s %s: uid %q: %w", envNodeUser, name, u.Uid, err)
+		return 0, fmt.Errorf("%s %s: uid %q: %w", envNodeUser, u.Username, u.Uid, err)
 	}
 	return uid, nil
 }

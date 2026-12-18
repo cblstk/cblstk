@@ -64,9 +64,8 @@ func (r *Runner) withFiles(ctx context.Context, id int64, serve func(*net.UnixCo
 func (r *Runner) runFiles(ctx context.Context, unit string, id int64, serve func(*net.UnixConn) error) error {
 	// A unit that never failed has nothing to reset, which is no reason
 	// not to start it.
-	if _, err := r.systemctl(ctx, "reset-failed", unit); err != nil {
-		r.log().Debug("reset-failed", "unit", unit, "err", err)
-	}
+	_, err := r.systemctl(ctx, "reset-failed", unit)
+	r.log().Debug("reset-failed", "unit", unit, "err", err)
 	// Type=notify: start returns once files.sock listens.
 	if _, err := r.systemctl(ctx, "start", unit); err != nil {
 		return err
@@ -110,8 +109,6 @@ func (r *Runner) dialFiles(ctx context.Context, unit string, id int64) (*net.Uni
 func serveConn(ctx context.Context, conn *net.UnixConn, serve func(*net.UnixConn) error) error {
 	defer func() { _ = conn.Close() }()
 	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
-	if err := serve(conn); err != nil {
-		return errors.Join(ctx.Err(), err)
-	}
-	return ctx.Err()
+	err := serve(conn) // before ctx.Err(): serving is what may outlast ctx
+	return errors.Join(ctx.Err(), err)
 }
