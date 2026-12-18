@@ -205,25 +205,21 @@ func (s *Store) Add(ctx context.Context, serversDir string, ns NewServer) (Serve
 	return s.Server(ctx, id)
 }
 
+// insert adds ns, whose Java arguments are args, and returns its id. The
+// id means nothing with an error.
 func (s *Store) insert(ctx context.Context, ns NewServer, args string) (int64, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback() }() // a no-op after Commit
-	var taken bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE name = ?)`, ns.Name).Scan(&taken); err != nil {
-		return 0, err
-	}
-	if taken {
-		return 0, ErrNameTaken
-	}
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO servers (name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb)
-		VALUES (?, (SELECT id FROM nodes WHERE name = 'local'), ?, ?, ?, ?, ?, ?) RETURNING id`,
-		ns.Name, filepath.Clean(ns.Dir), ns.Jar, ns.JavaPath, args, ns.Port, ns.MemLimitMB).Scan(&id)
-	if err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var taken bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE name = ?)`, ns.Name).Scan(&taken); err != nil {
+			return err
+		}
+		if taken {
+			return ErrNameTaken
+		}
+		return tx.QueryRowContext(ctx, `INSERT INTO servers (name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb)
+			VALUES (?, (SELECT id FROM nodes WHERE name = 'local'), ?, ?, ?, ?, ?, ?) RETURNING id`,
+			ns.Name, filepath.Clean(ns.Dir), ns.Jar, ns.JavaPath, args, ns.Port, ns.MemLimitMB).Scan(&id)
+	})
+	return id, err
 }

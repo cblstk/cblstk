@@ -24,11 +24,12 @@ func (s *Service) Stats(ctx context.Context, by Actor, id int64) (ServerStats, e
 		return ServerStats{}, err
 	}
 	now := s.now()
-	hours, err := s.monthHours(ctx, id, now)
+	from := monthStart(now)
+	runs, err := s.runsSince(ctx, id, from)
 	if err != nil {
 		return ServerStats{}, fmt.Errorf("stats of server %d: %w", id, err)
 	}
-	st := ServerStats{MonthHours: hours}
+	st := ServerStats{MonthHours: hoursIn(runs, from, now)}
 	node, err := s.node.Stats(ctx, id)
 	switch {
 	case errors.Is(err, nodeapi.ErrNotRunning), errors.Is(err, nodeapi.ErrUnknownServer):
@@ -45,14 +46,13 @@ type run struct {
 	start, stop time.Time
 }
 
-// monthHours reads server id's runs of this month and adds up their hours.
-func (s *Service) monthHours(ctx context.Context, id int64, now time.Time) (float64, error) {
-	from := monthStart(now)
+// runsSince reads server id's runs that went on after from.
+func (s *Service) runsSince(ctx context.Context, id int64, from time.Time) ([]run, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT started_at, stopped_at FROM usage
 		WHERE server_id = ? AND (stopped_at IS NULL OR julianday(stopped_at) > julianday(?))`,
 		id, from.Format(timeFormat))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var runs []run
@@ -60,18 +60,15 @@ func (s *Service) monthHours(ctx context.Context, id int64, now time.Time) (floa
 		var start string
 		var stop sql.NullString
 		if err := rows.Scan(&start, &stop); err != nil {
-			return 0, err
+			return nil, err
 		}
 		r, err := parseRun(start, stop)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		runs = append(runs, r)
 	}
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	return hoursIn(runs, from, now), nil
+	return runs, rows.Err()
 }
 
 func parseRun(start string, stop sql.NullString) (run, error) {

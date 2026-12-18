@@ -117,28 +117,28 @@ func (s *Service) runSchedule(ctx context.Context) {
 	now := s.now()
 	list, err := s.Servers(ctx, CLI)
 	if err != nil {
-		s.scheduleFailed(ctx, 0, err)
+		s.scheduleFailed(ctx, err)
 		return
 	}
 	runs, err := s.lastRuns(ctx, now)
 	if err != nil {
-		s.scheduleFailed(ctx, 0, err)
+		s.scheduleFailed(ctx, err)
 		return
 	}
 	for _, srv := range list {
 		sc := backupSchedule{every: time.Duration(srv.Settings.BackupEveryH) * time.Hour, keep: srv.Settings.BackupKeep, lastRun: runs[srv.ID]}
 		if err := s.scheduleOne(ctx, srv, sc, now); err != nil {
-			s.scheduleFailed(ctx, srv.ID, err)
+			s.scheduleFailed(ctx, err, "server_id", srv.ID)
 		}
 	}
 }
 
-// scheduleFailed logs why a run of the schedule failed, for server id or,
-// if 0, for every server, unless ctx has ended: a run that shutdown cuts
-// short has not failed.
-func (s *Service) scheduleFailed(ctx context.Context, id int64, err error) {
+// scheduleFailed logs why a run of the schedule failed, for the server
+// that server's log attributes name, or for every server without them,
+// unless ctx has ended: a run that shutdown cuts short has not failed.
+func (s *Service) scheduleFailed(ctx context.Context, err error, server ...any) {
 	if ctx.Err() == nil {
-		s.log.Warn("scheduled backups", "server_id", id, "err", err)
+		s.log.Warn("scheduled backups", append(server, "err", err)...)
 	}
 }
 
@@ -217,8 +217,5 @@ func (sc backupSchedule) plan(b nodeapi.Backups, now time.Time) (due bool, prune
 		last = autos[0].At()
 	}
 	due = sc.every > 0 && now.Sub(last) >= sc.every && sc.lastRun.After(last)
-	if len(autos) > sc.keep {
-		prune = autos[sc.keep:]
-	}
-	return due, prune
+	return due, autos[min(sc.keep, len(autos)):]
 }
