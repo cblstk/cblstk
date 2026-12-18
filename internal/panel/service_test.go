@@ -26,23 +26,24 @@ import (
 type fakeNode struct {
 	events chan nodeapi.StateEvent
 
-	mu       sync.Mutex
-	err      error // returned by every action when set
-	started  []nodeapi.Server
-	stopped  []int64
-	commands []string
-	history  []byte
-	unknown  bool // StreamConsole reports the server as unknown
-	live     []nodeapi.Status
-	listErr  error
-	calls    []string // ListServers and Watch, in order
-	stats    nodeapi.Stats
-	statsErr error
-	backups  map[int64]nodeapi.Backups // what Backups returns, by server
-	tasks    []string                  // the backup calls, as "backup 1 manual" or "delete 1 <name>"
-	sleeps   []nodeapi.Server          // what SleepServer was handed
-	sleepErr error                     // returned by SleepServer when set
-	updates  []nodeapi.Server          // what UpdateServer was handed
+	mu        sync.Mutex
+	err       error // returned by every action when set
+	started   []nodeapi.Server
+	stopped   []int64
+	commands  []string
+	history   []byte
+	unknown   bool // StreamConsole reports the server as unknown
+	live      []nodeapi.Status
+	listErr   error
+	calls     []string // ListServers and Watch, in order
+	stats     nodeapi.Stats
+	statsErr  error
+	backups   map[int64]nodeapi.Backups // what Backups returns, by server
+	tasks     []string                  // the backup calls, as "backup 1 manual" or "delete 1 <name>"
+	sleeps    []nodeapi.Server          // what SleepServer was handed
+	sleepErr  error                     // returned by SleepServer when set
+	updateErr error                     // returned by UpdateServer when set
+	updates   []nodeapi.Server          // what UpdateServer was handed
 }
 
 func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {
@@ -70,7 +71,7 @@ func (f *fakeNode) UpdateServer(_ context.Context, s nodeapi.Server) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.updates = append(f.updates, s)
-	return f.err
+	return cmp.Or(f.updateErr, f.err)
 }
 
 func (f *fakeNode) SleepServer(_ context.Context, s nodeapi.Server) error {
@@ -409,6 +410,28 @@ func TestReconcileStopsASleeperThatCannotSleep(t *testing.T) {
 	}
 	if !strings.Contains(f.logs.String(), "address already in use") {
 		t.Errorf("log = %q, want why the server could not sleep", f.logs.String())
+	}
+}
+
+func TestReconcileLogsWhatItCouldNotRecord(t *testing.T) {
+	node := &fakeNode{events: make(chan nodeapi.StateEvent), sleepErr: errors.New("address already in use")}
+	refuse := `CREATE TRIGGER refuse BEFORE UPDATE OF state ON servers
+		WHEN NEW.id = 4 AND NEW.state = 'stopped' BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`
+	f := newFixtureNode(t, node, seedDemo, seedSleepers, refuse)
+	if got := f.query(t, "SELECT group_concat(id || '=' || state, ',') FROM (SELECT * FROM servers ORDER BY id)"); got != "1=stopped,3=stopped,4=sleeping" {
+		t.Errorf("states after reconcile = %s, want server 4 as it was", got)
+	}
+	if !strings.Contains(f.logs.String(), "record a server stopped") || !strings.Contains(f.logs.String(), "disk I/O error") {
+		t.Errorf("log = %q, want the failure to record server 4 stopped", f.logs.String())
+	}
+}
+
+func TestReconcileLogsASpecTheNodeRefused(t *testing.T) {
+	live := []nodeapi.Status{{ServerID: 1, State: nodeapi.StateRunning}}
+	node := &fakeNode{events: make(chan nodeapi.StateEvent), live: live, updateErr: errors.New("node busy")}
+	f := newFixtureNode(t, node, seedDemo)
+	if !strings.Contains(f.logs.String(), "hand the node a server's spec") || !strings.Contains(f.logs.String(), "node busy") {
+		t.Errorf("log = %q, want the refused spec and why", f.logs.String())
 	}
 }
 

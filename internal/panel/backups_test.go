@@ -104,6 +104,10 @@ func TestBackupSchedulePlan(t *testing.T) {
 		wantPrune []nodeapi.Backup
 	}{
 		{name: "off", schedule: backupSchedule{every: 0, keep: 7, lastRun: t0}},
+		{
+			name: "any interval at all", schedule: backupSchedule{every: time.Nanosecond, keep: 7, lastRun: t0},
+			backups: nodeapi.Backups{List: []nodeapi.Backup{auto(-1)}}, wantDue: true,
+		},
 		{name: "never ran, never backed up", schedule: backupSchedule{every: hour, keep: 7}},
 		{name: "ran, never backed up", schedule: backupSchedule{every: hour, keep: 7, lastRun: ago(-200)}, wantDue: true},
 		{
