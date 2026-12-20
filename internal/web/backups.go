@@ -66,9 +66,7 @@ func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error,
 	idle := b.Task == nodeapi.TaskNone
 	v.Poll, v.Task = !idle, taskLine(b.Task)
 	v.CanBackUp = idle && srv.State.CanBackUp()
-	if b.Last.Failed {
-		v.Failed = "The last " + string(b.Last.Task) + " failed, at " + b.Last.At.UTC().Format("2006-01-02 15:04 UTC") + "."
-	}
+	v.Last, v.LastFailed = lastLine(b.Last), b.Last.Failed
 	for _, backup := range b.List {
 		url := base + "/" + backup.Name.String()
 		v.Rows = append(v.Rows, templates.BackupRow{
@@ -83,6 +81,23 @@ func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error,
 		}
 	}
 	return v
+}
+
+// endedLabel is how the end of a task is timed on the page.
+const endedLabel = "2006-01-02 15:04 UTC"
+
+// lastLine says how a server's last task ended, if one has.
+func lastLine(l nodeapi.LastTask) string {
+	at := l.At.UTC().Format(endedLabel)
+	switch {
+	case l.Task == nodeapi.TaskNone:
+		return ""
+	case l.Failed:
+		return "The last " + string(l.Task) + " failed, at " + at + "."
+	case l.Task == nodeapi.TaskRestore:
+		return "Restored the backup of " + l.Backup.At().Format(backupLabel) + ", at " + at + "."
+	}
+	return "Backed up at " + at + "."
 }
 
 // taskLine says what the node is doing with a server's world.

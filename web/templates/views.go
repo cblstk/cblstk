@@ -62,17 +62,18 @@ type SettingField struct {
 
 // BackupsView is a server's backups block, for operators and better.
 type BackupsView struct {
-	URL       string // GET: a fresh BackupsView; POST: back up now
-	PageURL   string // the server page, to cancel a restore without JavaScript
-	Poll      bool   // a task runs: refresh until it ends
-	Task      string // what the node is doing with the world, if anything
-	Failed    string // the last task's failure, without its cause
-	Notice    string // what the last action did
-	Error     string // why the last action failed, or why there is no list
-	CanBackUp bool
-	Owner     bool            // show Download, Restore and Delete
-	Confirm   *RestoreConfirm // a restore to confirm, if asked for
-	Rows      []BackupRow     // newest first
+	URL        string // GET: a fresh BackupsView; POST: back up now
+	PageURL    string // the server page, to cancel a restore without JavaScript
+	Poll       bool   // a task runs: refresh until it ends
+	Task       string // what the node is doing with the world, if anything
+	Last       string // how the last task ended, without a failure's cause
+	LastFailed bool   // it failed
+	Notice     string // what the last action did
+	Error      string // why the last action failed, or why there is no list
+	CanBackUp  bool
+	Owner      bool            // show Download, Restore and Delete
+	Confirm    *RestoreConfirm // a restore to confirm, if asked for
+	Rows       []BackupRow     // newest first
 }
 
 // BackupRow is one backup in the list.

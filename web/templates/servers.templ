@@ -176,8 +176,12 @@ templ Backups(v BackupsView) {
 		if v.Task != "" {
 			<p class="notice" role="status" data-testid="backup-task">{ v.Task }</p>
 		}
-		if v.Failed != "" {
-			<p class="error" data-testid="backup-failed">{ v.Failed }</p>
+		if v.Last != "" {
+			if v.LastFailed {
+				<p class="error" data-testid="backup-failed">{ v.Last }</p>
+			} else {
+				<p class="notice" role="status" data-testid="backup-done">{ v.Last }</p>
+			}
 		}
 		if v.Confirm != nil {
 			<form method="post" action={ templ.URL(v.Confirm.URL) } hx-post={ templ.URL(v.Confirm.URL) } hx-target="#server-backups" hx-swap="outerHTML" data-testid="restore-confirm">

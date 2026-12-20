@@ -123,8 +123,8 @@ func TestBackupsView(t *testing.T) {
 	failed := twoBackups()
 	failed.Last = nodeapi.LastTask{Task: nodeapi.TaskBackup, At: time.Date(2026, 12, 15, 9, 5, 0, 0, time.UTC), Failed: true}
 	v = backupsView(owner, stopped, failed, nil, backupNote{})
-	if v.Failed != "The last backup failed, at 2026-12-15 09:05 UTC." {
-		t.Errorf("Failed = %q", v.Failed)
+	if v.Last != "The last backup failed, at 2026-12-15 09:05 UTC." || !v.LastFailed {
+		t.Errorf("Last = %q, LastFailed = %t; want the failure", v.Last, v.LastFailed)
 	}
 
 	v = backupsView(owner, stopped, nodeapi.Backups{}, errors.New("readdir /secret: denied"), backupNote{})
@@ -136,6 +136,30 @@ func TestBackupsView(t *testing.T) {
 	if v.Confirm == nil || v.Confirm.Label != "2026-12-15 10:30:00 UTC" || v.Confirm.URL != "/servers/1/backups/20261215T103000Z-manual/restore" ||
 		v.Notice != "n" || v.Error != "e" {
 		t.Errorf("a restore to confirm: %+v", v)
+	}
+}
+
+// TestLastLine: how the last task ended, as the backups block says it.
+func TestLastLine(t *testing.T) {
+	at := time.Date(2026, 12, 15, 11, 2, 30, 0, time.UTC)
+	tests := []struct {
+		name string
+		last nodeapi.LastTask
+		want string
+	}{
+		{name: "no task yet", last: nodeapi.LastTask{}, want: ""},
+		{name: "backup made", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, Backup: manualName, At: at}, want: "Backed up at 2026-12-15 11:02 UTC."},
+		{name: "restored", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: at}, want: "Restored the backup of 2026-12-15 10:30:00 UTC, at 2026-12-15 11:02 UTC."},
+		{name: "backup failed", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, Backup: manualName, At: at, Failed: true}, want: "The last backup failed, at 2026-12-15 11:02 UTC."},
+		{name: "restore failed", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: at, Failed: true}, want: "The last restore failed, at 2026-12-15 11:02 UTC."},
+		{name: "in another zone", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, At: at.In(time.FixedZone("CET", 3600))}, want: "Backed up at 2026-12-15 11:02 UTC."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := lastLine(tt.last); got != tt.want {
+				t.Errorf("lastLine(%+v) = %q, want %q", tt.last, got, tt.want)
+			}
+		})
 	}
 }
 
@@ -155,11 +179,19 @@ func TestBackupsFragment(t *testing.T) {
 		`href="/servers/1/backups/20261215T103000Z-manual"`,
 		`2026-12-15 10:30:00 UTC`,
 	)
+	// The poll after the restore ended: it says so.
 	p.backups.Task = nodeapi.TaskNone
+	p.backups.Last = nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: time.Date(2026, 12, 15, 11, 2, 0, 0, time.UTC)}
 	rec, _ = serve(p, http.MethodGet, "/servers/1/backups", true)
-	if strings.Contains(rec.Body.String(), "hx-trigger") {
-		t.Errorf("polls with no task: %q", rec.Body.String())
+	if strings.Contains(rec.Body.String(), "hx-trigger") || strings.Contains(rec.Body.String(), "backup-failed") {
+		t.Errorf("polls with no task, or reports a failure: %q", rec.Body.String())
 	}
+	wantBody(t, rec.Body.String(),
+		`<p class="notice" role="status" data-testid="backup-done">Restored the backup of 2026-12-15 10:30:00 UTC, at 2026-12-15 11:02 UTC.</p>`)
+	p.backups.Last.Failed = true
+	rec, _ = serve(p, http.MethodGet, "/servers/1/backups", true)
+	wantBody(t, rec.Body.String(),
+		`<p class="error" data-testid="backup-failed">The last restore failed, at 2026-12-15 11:02 UTC.</p>`)
 	p.backupsErr = errors.New("readdir /secret/backups: denied")
 	rec, logs := serve(p, http.MethodGet, "/servers/1/backups", true)
 	if body := rec.Body.String(); rec.Code != http.StatusOK || strings.Contains(body, "/secret") || !strings.Contains(logs, "/secret") {
