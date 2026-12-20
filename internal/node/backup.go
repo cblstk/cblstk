@@ -107,10 +107,10 @@ func (n *Local) RestoreBackup(_ context.Context, s nodeapi.Server, name nodeapi.
 	return nil
 }
 
-// Backups returns server id's backups, newest first, its task, and its
-// last failure. It reads the task before the list: a task that has ended
-// has renamed its backup, so the list never lacks the backup of a task it
-// reports done.
+// Backups returns server id's backups, newest first, its task, and how its
+// last task ended. It reads the task before the list: a task that has
+// ended has renamed its backup, so the list never lacks the backup of a
+// task it reports done.
 func (n *Local) Backups(_ context.Context, id int64) (nodeapi.Backups, error) {
 	var b nodeapi.Backups
 	n.mu.Lock()
@@ -181,18 +181,16 @@ func (n *Local) startTask(srv *server, task nodeapi.Task, backup nodeapi.BackupN
 	n.tasks.Go(func() { n.endTask(srv, task, backup, work()) })
 }
 
-// endTask records how srv's task ended: a failure is kept, and logged with
-// its cause, until a task succeeds.
+// endTask records how srv's task ended, until the next one ends, and logs
+// a failure's cause.
 func (n *Local) endTask(srv *server, task nodeapi.Task, backup nodeapi.BackupName, err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	srv.task = nodeapi.TaskNone
-	if err == nil {
-		srv.last = nodeapi.LastTask{}
-		return
+	srv.last = nodeapi.LastTask{Task: task, Backup: backup, At: time.Now(), Failed: err != nil}
+	if err != nil {
+		n.cfg.log.Warn("server task failed", "server", srv.id, "task", task, "err", err)
 	}
-	srv.last = nodeapi.LastTask{Task: task, Backup: backup, At: time.Now(), Failed: true}
-	n.cfg.log.Warn("server task failed", "server", srv.id, "task", task, "err", err)
 }
 
 // saved wraps pack so that it packs a running server's world once the

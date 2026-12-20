@@ -354,7 +354,7 @@ func TestBackupAtTheSizeCap(t *testing.T) {
 	}
 }
 
-func TestASuccessClearsTheLastFailure(t *testing.T) {
+func TestASuccessReplacesTheLastFailure(t *testing.T) {
 	n, r, _ := newTestNode(t)
 	r.setWorld("", errors.New("disk on fire"))
 	if err := n.Backup(t.Context(), testServer(5), nodeapi.BackupManual); err != nil {
@@ -369,8 +369,12 @@ func TestASuccessClearsTheLastFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if b := waitTask(t, n, 5); b.Last.Failed || len(b.List) != 1 {
-		t.Errorf("backups = %+v, want one and no failure", b)
+	b := waitTask(t, n, 5)
+	if len(b.List) != 1 {
+		t.Fatalf("backups = %+v, want one", b.List)
+	}
+	if b.Last.Task != nodeapi.TaskBackup || b.Last.Backup != b.List[0].Name || b.Last.Failed {
+		t.Errorf("last task = %+v, want the backup %s, done", b.Last, b.List[0].Name)
 	}
 }
 
@@ -491,13 +495,14 @@ func backUp(t *testing.T, n *Local, r *fakeRunner, id int64, world string) nodea
 func TestRestoreBackup(t *testing.T) {
 	n, r, events := newTestNode(t)
 	name := backUp(t, n, r, 10, "backed up")
+	before := time.Now()
 
 	if err := n.RestoreBackup(t.Context(), testServer(10), name); err != nil {
 		t.Fatalf("RestoreBackup: %v", err)
 	}
 
-	if b := waitTask(t, n, 10); b.Last.Failed {
-		t.Errorf("a failure: %+v", b)
+	if b := waitTask(t, n, 10); b.Last.Task != nodeapi.TaskRestore || b.Last.Backup != name || b.Last.Failed || b.Last.At.Before(before) {
+		t.Errorf("last task = %+v, want the restore from %s, done just now", b.Last, name)
 	}
 	r.mu.Lock()
 	restored, specs := r.restored, slices.Clone(r.restores)
