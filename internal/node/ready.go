@@ -23,14 +23,20 @@ const logLine = `^\[[^\]]*\](?: \[[^\]]*\])?(?:: | \([^)]*\) )`
 // type "help"`.
 var donePattern = regexp.MustCompile(logLine + `Done \(\d+(?:\.\d+)?s\)! For help`)
 
+// answer is the start of a server's answer to a console command: logLine,
+// then "System chat: " on Fabric 26.4 (`[21:40:37] [Server thread/INFO]:
+// System chat: Automatic saving is now disabled`), or nothing on older
+// servers. A player's chat still never matches: it starts with its sender.
+const answer = logLine + `(?:System chat: )?`
+
 // saveOffPattern matches the line a server logs in answer to save-off:
 // autosaving is now off, or it already was (1.13 and later), or 1.12's
 // wording.
-var saveOffPattern = regexp.MustCompile(logLine + `(?:Automatic saving is now disabled|Saving is already turned off|Turned off world auto-saving)\r?$`)
+var saveOffPattern = regexp.MustCompile(answer + `(?:Automatic saving is now disabled|Saving is already turned off|Turned off world auto-saving)\r?$`)
 
 // savedPattern matches the line a server logs once save-all has written its
 // world.
-var savedPattern = regexp.MustCompile(logLine + `Saved the game\r?$`)
+var savedPattern = regexp.MustCompile(answer + `Saved the game\r?$`)
 
 // lineDetector finds a line that matches pattern in console output that
 // arrives in arbitrary chunks.
