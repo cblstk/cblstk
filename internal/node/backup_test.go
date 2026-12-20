@@ -355,13 +355,17 @@ func TestBackupAtTheSizeCap(t *testing.T) {
 }
 
 func TestASuccessReplacesTheLastFailure(t *testing.T) {
-	n, r, _ := newTestNode(t)
+	var logged bytes.Buffer
+	n, r, _ := newTestNodeWith(t, config{numCPU: 1, ping: noPing, log: slog.New(slog.NewTextHandler(&logged, nil))})
 	r.setWorld("", errors.New("disk on fire"))
 	if err := n.Backup(t.Context(), testServer(5), nodeapi.BackupManual); err != nil {
 		t.Fatal(err)
 	}
 	if b := waitTask(t, n, 5); !b.Last.Failed {
 		t.Fatal("no failure recorded")
+	}
+	if !strings.Contains(logged.String(), `msg="server task failed" server=5 task=backup err="disk on fire"`) {
+		t.Fatalf("log = %q, want the failure with its cause", logged.String())
 	}
 	r.setWorld("world", nil) // the failure left no file, so the name is free
 
@@ -375,6 +379,9 @@ func TestASuccessReplacesTheLastFailure(t *testing.T) {
 	}
 	if b.Last.Task != nodeapi.TaskBackup || b.Last.Backup != b.List[0].Name || b.Last.Failed {
 		t.Errorf("last task = %+v, want the backup %s, done", b.Last, b.List[0].Name)
+	}
+	if got := strings.Count(logged.String(), "server task failed"); got != 1 {
+		t.Errorf("%d failures logged, want only the first backup's: %q", got, logged.String())
 	}
 }
 
