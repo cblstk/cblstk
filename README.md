@@ -141,6 +141,8 @@ deletes the oldest scheduled backups beyond K. Manual backups stay until an owne
 A running server is told `save-off` and `save-all flush` first and backed up once it logs that
 it saved, then `save-on`; a server that does not answer within 2 minutes is not backed up. A
 restore replaces the whole world, and only while the server is stopped, crashed or sleeping.
+The Backups section says when the last backup or restore finished, or that it failed (the
+log says why).
 Backups are gzipped tar files in `backups/<id>/` of the data directory, written whole or not at
 all. One may take at most `-backup-max-mb` (of `cblstk all`, default 10240), and a backup stops
 while the disk has less than 1 GiB free. Off-site copies are up to you: copy that directory.

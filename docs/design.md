@@ -105,7 +105,8 @@
 	capped by `-backup-max-mb` and a 1 GiB free-space floor
 - A running server is flushed first through its console: `save-off`, wait for its answer,
 	`save-all flush`, wait for `Saved the game`, pack, `save-on`. Only a save logged after the
-	answer to `save-off` counts: an earlier one may still be on its way to the node
+	answer to `save-off` counts: an earlier one may still be on its way to the node. An answer
+	follows the server's log prefix, bare or as `System chat: ` (Fabric 26.4)
 - Runners pack and restore worlds (`runner.Worlds`). The process runner does it itself; under
 	systemd a second unit per server, `cblstk-files@<id>.service`, runs `cblstk run-files` as the
 	server's own dynamic user and serves one pack or restore on `files.sock`, with the same peer
