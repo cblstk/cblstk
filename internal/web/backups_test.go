@@ -121,7 +121,7 @@ func TestBackupsView(t *testing.T) {
 	}
 
 	failed := twoBackups()
-	failed.Failed, failed.FailedAt = nodeapi.TaskBackup, time.Date(2026, 12, 15, 9, 5, 0, 0, time.UTC)
+	failed.Last = nodeapi.LastTask{Task: nodeapi.TaskBackup, At: time.Date(2026, 12, 15, 9, 5, 0, 0, time.UTC), Failed: true}
 	v = backupsView(owner, stopped, failed, nil, backupNote{})
 	if v.Failed != "The last backup failed, at 2026-12-15 09:05 UTC." {
 		t.Errorf("Failed = %q", v.Failed)

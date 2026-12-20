@@ -92,13 +92,20 @@ type Backup struct {
 }
 
 // Backups is what a node knows of a server's backups: the backups,
-// newest first, the task it runs, and when its last task failed, if the
-// task after it has not succeeded. The node logs why.
+// newest first, the task it runs, and how its last task ended.
 type Backups struct {
-	List     []Backup
-	Task     Task
-	FailedAt time.Time // zero when the last task did not fail
-	Failed   Task      // the task that failed
+	List []Backup
+	Task Task
+	Last LastTask
+}
+
+// LastTask is how a server's last task ended, since the node started. The
+// node logs why a task failed.
+type LastTask struct {
+	Task   Task       // TaskNone until a task has ended
+	Backup BackupName // the backup it made, or restored the world from
+	At     time.Time  // when it ended
+	Failed bool
 }
 
 // Errors of the backup methods, wrapped with context.

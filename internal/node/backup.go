@@ -67,7 +67,7 @@ func (n *Local) Backup(_ context.Context, s nodeapi.Server, kind nodeapi.BackupK
 	if inst != nil {
 		pack = n.saved(inst, srv.console, pack)
 	}
-	n.startTask(srv, nodeapi.TaskBackup, func() error { return n.store(s.ID, name, pack) })
+	n.startTask(srv, nodeapi.TaskBackup, name, func() error { return n.store(s.ID, name, pack) })
 	return nil
 }
 
@@ -96,7 +96,7 @@ func (n *Local) RestoreBackup(_ context.Context, s nodeapi.Server, name nodeapi.
 		return fmt.Errorf("restore server %d: %w", s.ID, nodeapi.ErrBusy)
 	}
 	spec := runnerSpec(s)
-	n.startTask(srv, nodeapi.TaskRestore, func() error {
+	n.startTask(srv, nodeapi.TaskRestore, name, func() error {
 		f, err := os.Open(path)
 		if err != nil {
 			return err
@@ -115,7 +115,7 @@ func (n *Local) Backups(_ context.Context, id int64) (nodeapi.Backups, error) {
 	var b nodeapi.Backups
 	n.mu.Lock()
 	if srv := n.servers[id]; srv != nil {
-		b.Task, b.FailedAt, b.Failed = srv.task, srv.failedAt, srv.failed
+		b.Task, b.Last = srv.task, srv.last
 	}
 	n.mu.Unlock()
 	list, err := n.listBackups(id)
@@ -174,23 +174,24 @@ func (n *Local) taskServer(id int64) (*server, error) {
 	return srv, nil
 }
 
-// startTask runs work as srv's task in the background. n.mu must be held.
-func (n *Local) startTask(srv *server, task nodeapi.Task, work func() error) {
+// startTask runs work as srv's task on its backup in the background. n.mu
+// must be held.
+func (n *Local) startTask(srv *server, task nodeapi.Task, backup nodeapi.BackupName, work func() error) {
 	srv.task = task
-	n.tasks.Go(func() { n.endTask(srv, task, work()) })
+	n.tasks.Go(func() { n.endTask(srv, task, backup, work()) })
 }
 
 // endTask records how srv's task ended: a failure is kept, and logged with
 // its cause, until a task succeeds.
-func (n *Local) endTask(srv *server, task nodeapi.Task, err error) {
+func (n *Local) endTask(srv *server, task nodeapi.Task, backup nodeapi.BackupName, err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	srv.task = nodeapi.TaskNone
 	if err == nil {
-		srv.failedAt, srv.failed = time.Time{}, nodeapi.TaskNone
+		srv.last = nodeapi.LastTask{}
 		return
 	}
-	srv.failedAt, srv.failed = time.Now(), task
+	srv.last = nodeapi.LastTask{Task: task, Backup: backup, At: time.Now(), Failed: true}
 	n.cfg.log.Warn("server task failed", "server", srv.id, "task", task, "err", err)
 }
 

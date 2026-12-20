@@ -66,8 +66,8 @@ func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error,
 	idle := b.Task == nodeapi.TaskNone
 	v.Poll, v.Task = !idle, taskLine(b.Task)
 	v.CanBackUp = idle && srv.State.CanBackUp()
-	if !b.FailedAt.IsZero() {
-		v.Failed = "The last " + string(b.Failed) + " failed, at " + b.FailedAt.UTC().Format("2006-01-02 15:04 UTC") + "."
+	if b.Last.Failed {
+		v.Failed = "The last " + string(b.Last.Task) + " failed, at " + b.Last.At.UTC().Format("2006-01-02 15:04 UTC") + "."
 	}
 	for _, backup := range b.List {
 		url := base + "/" + backup.Name.String()

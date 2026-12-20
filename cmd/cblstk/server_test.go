@@ -221,7 +221,7 @@ func liveBackup(t *testing.T, nd *node.Local, s nodeapi.Server) {
 			t.Fatalf("Backups: %v", err)
 		}
 		if b.Task == nodeapi.TaskNone {
-			if len(b.List) != 1 || !b.FailedAt.IsZero() {
+			if len(b.List) != 1 || b.Last.Failed {
 				t.Fatalf("after a live backup: %+v, want one backup and no failure", b)
 			}
 			return

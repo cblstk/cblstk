@@ -185,8 +185,8 @@ func TestBackupOfAStoppedServer(t *testing.T) {
 	if at := b.List[0].Name.At(); at.Before(before) || at.After(time.Now()) {
 		t.Errorf("backup made at %v, want about now", at)
 	}
-	if !b.FailedAt.IsZero() {
-		t.Errorf("a failure at %v, want none", b.FailedAt)
+	if b.Last.Failed {
+		t.Errorf("last task = %+v, want no failure", b.Last)
 	}
 	path := filepath.Join(n.cfg.backups, "1", b.List[0].Name.String()+".tar.gz")
 	data, err := os.ReadFile(path)
@@ -228,7 +228,7 @@ func TestLiveBackupSavesTheWorldFirst(t *testing.T) {
 	inst.emit(savedLine[30:])
 	b := waitTask(t, n, 2)
 	waitSent(t, inst, "save-off", "save-all flush", "save-on")
-	if len(b.List) != 1 || b.List[0].Name.Kind() != nodeapi.BackupAuto || !b.FailedAt.IsZero() {
+	if len(b.List) != 1 || b.List[0].Name.Kind() != nodeapi.BackupAuto || b.Last.Failed {
 		t.Fatalf("backups = %+v, want one auto backup and no failure", b)
 	}
 	if data, err := os.ReadFile(n.backupPath(2, b.List[0].Name)); err != nil || string(data) != "live world" {
@@ -272,7 +272,7 @@ func TestLiveBackupFailsWhenTheWorldIsNotSaved(t *testing.T) {
 			tt.answer(inst)
 
 			b := waitTask(t, n, 3)
-			if len(b.List) != 0 || b.Failed != nodeapi.TaskBackup || b.FailedAt.IsZero() {
+			if len(b.List) != 0 || b.Last.Task != nodeapi.TaskBackup || !b.Last.Failed || b.Last.At.IsZero() {
 				t.Errorf("backups = %+v, want no backup and the failure", b)
 			}
 			waitSent(t, inst, tt.wantSent...)
@@ -331,7 +331,7 @@ func TestBackupFailuresLeaveNoFile(t *testing.T) {
 			}
 
 			b := waitTask(t, n, 4)
-			if len(b.List) != 0 || b.Failed != nodeapi.TaskBackup || b.FailedAt.IsZero() {
+			if len(b.List) != 0 || b.Last.Task != nodeapi.TaskBackup || !b.Last.Failed || b.Last.At.IsZero() {
 				t.Errorf("backups = %+v, want none and the failure", b)
 			}
 			if got := files(t, filepath.Join(n.cfg.backups, "4")); len(got) != 0 {
@@ -360,7 +360,7 @@ func TestASuccessClearsTheLastFailure(t *testing.T) {
 	if err := n.Backup(t.Context(), testServer(5), nodeapi.BackupManual); err != nil {
 		t.Fatal(err)
 	}
-	if b := waitTask(t, n, 5); b.FailedAt.IsZero() {
+	if b := waitTask(t, n, 5); !b.Last.Failed {
 		t.Fatal("no failure recorded")
 	}
 	r.setWorld("world", nil) // the failure left no file, so the name is free
@@ -369,7 +369,7 @@ func TestASuccessClearsTheLastFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if b := waitTask(t, n, 5); !b.FailedAt.IsZero() || b.Failed != nodeapi.TaskNone || len(b.List) != 1 {
+	if b := waitTask(t, n, 5); b.Last.Failed || len(b.List) != 1 {
 		t.Errorf("backups = %+v, want one and no failure", b)
 	}
 }
@@ -496,7 +496,7 @@ func TestRestoreBackup(t *testing.T) {
 		t.Fatalf("RestoreBackup: %v", err)
 	}
 
-	if b := waitTask(t, n, 10); !b.FailedAt.IsZero() {
+	if b := waitTask(t, n, 10); b.Last.Failed {
 		t.Errorf("a failure: %+v", b)
 	}
 	r.mu.Lock()

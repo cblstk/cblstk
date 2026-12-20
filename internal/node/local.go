@@ -83,9 +83,8 @@ type server struct {
 	sleepAfterExit bool         // inst is stopping to sleep
 	sleeper        net.Listener // the port it holds while it sleeps
 
-	task     nodeapi.Task // the backup or restore it runs, if any
-	failedAt time.Time    // when its last task failed, unless one succeeded since
-	failed   nodeapi.Task // that task
+	task nodeapi.Task     // the backup or restore it runs, if any
+	last nodeapi.LastTask // how its last task failed, unless one succeeded since
 }
 
 // Open returns a node that starts servers with r. When r's servers outlive
