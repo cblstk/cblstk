@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -127,15 +128,25 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	render(w, r, p.log, status, templates.Server(page))
 }
 
+// stateEvent is the htmx event that tells a server page its server's state
+// changed: blocks that depend on the state, such as the backups, listen for
+// it and fetch a fresh copy.
+const stateEvent = "server-state"
+
+// serverState answers the state block's poll, which names the state the
+// page shows: if the server is in another, the answer fires stateEvent.
 func (p *pages) serverState(w http.ResponseWriter, r *http.Request) {
 	if srv, ok := p.server(w, r); ok {
+		if r.URL.Query().Get("shown") != string(srv.State) {
+			w.Header().Set("HX-Trigger", stateEvent)
+		}
 		p.render(w, r, templates.State(stateView(actor(r), srv, "")))
 	}
 }
 
 // action runs act on the server in the path. htmx gets the new state block,
-// with the failure if act failed; a plain form post is redirected back to
-// the server page.
+// with the failure if act failed, and fires stateEvent; a plain form post
+// is redirected back to the server page.
 func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(r)
@@ -162,6 +173,7 @@ func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64
 			fail(w, r, p.log, err)
 			return
 		}
+		w.Header().Set("HX-Trigger", stateEvent)
 		p.render(w, r, templates.State(stateView(by, srv, message)))
 	}
 }
@@ -280,13 +292,14 @@ func stateClass(s nodeapi.State) string {
 
 // stateView is srv's state block for by. Start and Stop are shown to
 // operators and better, and enabled exactly when the lifecycle allows them.
+// Its poll names the state it shows (see serverState).
 func stateView(by panel.Actor, srv panel.Server, errMessage string) templates.StateView {
 	base := serverURL(srv.ID)
 	_, startErr := nodeapi.Transition(srv.State, nodeapi.EventStart)
 	_, stopErr := nodeapi.Transition(srv.State, nodeapi.EventStop)
 	return templates.StateView{
 		Label: string(srv.State), Class: stateClass(srv.State),
-		StateURL: base + "/state", StartURL: base + "/start", StopURL: base + "/stop",
+		StateURL: base + "/state?" + url.Values{"shown": {string(srv.State)}}.Encode(), StartURL: base + "/start", StopURL: base + "/stop",
 		Control:  panel.Can(by, srv.Role, panel.RoleOperator),
 		CanStart: startErr == nil, CanStop: stopErr == nil, Error: errMessage,
 	}

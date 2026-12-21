@@ -64,7 +64,10 @@ func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error,
 		return v
 	}
 	idle := b.Task == nodeapi.TaskNone
-	v.Poll, v.Task = !idle, taskLine(b.Task)
+	v.Refresh, v.Task = stateEvent+" from:body", taskLine(b.Task)
+	if !idle {
+		v.Refresh = "every 2s, " + v.Refresh
+	}
 	v.CanBackUp = idle && srv.State.CanBackUp()
 	v.Last, v.LastFailed = lastLine(b.Last), b.Last.Failed
 	for _, backup := range b.List {

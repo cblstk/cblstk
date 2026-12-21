@@ -153,18 +153,16 @@ templ access(a AccessView) {
 
 // Backups lists a server's backups, with Back up now and, for owners,
 // Download, Restore and Delete. A restore is confirmed first. It refreshes
-// itself every 2 s while the node runs a task for the server. The forms
-// also work without JavaScript.
+// itself when the server's state changes, and every 2 s while the node runs
+// a task for the server. The forms also work without JavaScript.
 templ Backups(v BackupsView) {
 	<section
 		id="server-backups"
 		class="settings"
 		data-testid="backups"
-		if v.Poll {
-			hx-get={ templ.URL(v.URL) }
-			hx-trigger="every 2s"
-			hx-swap="outerHTML"
-		}
+		hx-get={ templ.URL(v.URL) }
+		hx-trigger={ v.Refresh }
+		hx-swap="outerHTML"
 	>
 		<h2>Backups</h2>
 		if v.Notice != "" {

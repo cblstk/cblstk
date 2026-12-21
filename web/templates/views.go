@@ -64,7 +64,7 @@ type SettingField struct {
 type BackupsView struct {
 	URL        string // GET: a fresh BackupsView; POST: back up now
 	PageURL    string // the server page, to cancel a restore without JavaScript
-	Poll       bool   // a task runs: refresh until it ends
+	Refresh    string // hx-trigger: on a new state, and every 2 s while a task runs
 	Task       string // what the node is doing with the world, if anything
 	Last       string // how the last task ended, without a failure's cause
 	LastFailed bool   // it failed

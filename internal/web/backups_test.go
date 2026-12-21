@@ -85,7 +85,7 @@ func TestBackupsView(t *testing.T) {
 	running := panel.Server{ID: 1, State: nodeapi.StateRunning, Role: panel.RoleOwner}
 
 	v := backupsView(owner, stopped, twoBackups(), nil, backupNote{})
-	if v.URL != "/servers/1/backups" || v.Poll || v.Task != "" || !v.CanBackUp || !v.Owner || len(v.Rows) != 2 {
+	if v.URL != "/servers/1/backups" || v.Refresh != "server-state from:body" || v.Task != "" || !v.CanBackUp || !v.Owner || len(v.Rows) != 2 {
 		t.Fatalf("owner, stopped: %+v", v)
 	}
 	row := v.Rows[0]
@@ -112,7 +112,7 @@ func TestBackupsView(t *testing.T) {
 	busy := twoBackups()
 	busy.Task = nodeapi.TaskRestore
 	v = backupsView(owner, stopped, busy, nil, backupNote{})
-	if !v.Poll || v.Task != "Restoring a backup..." || v.CanBackUp || v.Rows[0].CanRestore {
+	if v.Refresh != "every 2s, server-state from:body" || v.Task != "Restoring a backup..." || v.CanBackUp || v.Rows[0].CanRestore {
 		t.Errorf("while a restore runs: %+v", v)
 	}
 	v = backupsView(owner, panel.Server{ID: 1, State: nodeapi.StateStarting, Role: panel.RoleOwner}, twoBackups(), nil, backupNote{})
@@ -174,7 +174,7 @@ func TestBackupsFragment(t *testing.T) {
 	}
 	wantBody(t, body,
 		`id="server-backups"`,
-		`hx-get="/servers/1/backups" hx-trigger="every 2s"`,
+		`hx-get="/servers/1/backups" hx-trigger="every 2s, server-state from:body"`,
 		`data-testid="backup-task">Backing up...</p>`,
 		`href="/servers/1/backups/20261215T103000Z-manual"`,
 		`2026-12-15 10:30:00 UTC`,
@@ -183,10 +183,11 @@ func TestBackupsFragment(t *testing.T) {
 	p.backups.Task = nodeapi.TaskNone
 	p.backups.Last = nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: time.Date(2026, 12, 15, 11, 2, 0, 0, time.UTC)}
 	rec, _ = serve(p, http.MethodGet, "/servers/1/backups", true)
-	if strings.Contains(rec.Body.String(), "hx-trigger") || strings.Contains(rec.Body.String(), "backup-failed") {
+	if strings.Contains(rec.Body.String(), "every 2s") || strings.Contains(rec.Body.String(), "backup-failed") {
 		t.Errorf("polls with no task, or reports a failure: %q", rec.Body.String())
 	}
 	wantBody(t, rec.Body.String(),
+		`hx-get="/servers/1/backups" hx-trigger="server-state from:body"`,
 		`<p class="notice" role="status" data-testid="backup-done">Restored the backup of 2026-12-15 10:30:00 UTC, at 2026-12-15 11:02 UTC.</p>`)
 	p.backups.Last.Failed = true
 	rec, _ = serve(p, http.MethodGet, "/servers/1/backups", true)

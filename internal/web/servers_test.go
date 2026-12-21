@@ -169,7 +169,7 @@ func TestServerPage(t *testing.T) {
 		"<title>demo - Cobblestack</title>",
 		`<h1 data-testid="server-name">demo</h1>`,
 		"/data/servers/demo", "2048 MB",
-		`hx-get="/servers/1/state" hx-trigger="every 2s"`,
+		`hx-get="/servers/1/state?shown=running" hx-trigger="every 2s"`,
 		`action="/servers/1/start" hx-post="/servers/1/start"`,
 		`<button type="submit" data-testid="start" disabled>Start</button>`,
 		`<button type="submit" data-testid="stop">Stop</button>`,
@@ -250,6 +250,31 @@ func TestServerNotFound(t *testing.T) {
 	}
 }
 
+// TestStatePollTellsThePageOfANewState: the state block's poll names the
+// state the page shows, and the answer fires server-state when the server
+// is in another, so the rest of the page (its backups) catches up.
+func TestStatePollTellsThePageOfANewState(t *testing.T) {
+	tests := []struct {
+		name, path  string
+		wantTrigger string
+	}{
+		{name: "same state", path: "/servers/2/state?shown=crashed", wantTrigger: ""},
+		{name: "it stopped", path: "/servers/1/state?shown=stopping", wantTrigger: "server-state"},
+		{name: "page names no state", path: "/servers/2/state", wantTrigger: "server-state"},
+		{name: "page names a bogus one", path: "/servers/2/state?shown=%3Cx%3E", wantTrigger: "server-state"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, _ := serve(demoPanel(), http.MethodGet, tt.path, true)
+			if got := rec.Header().Get("HX-Trigger"); got != tt.wantTrigger {
+				t.Errorf("HX-Trigger = %q, want %q", got, tt.wantTrigger)
+			}
+		})
+	}
+	rec, _ := serve(demoPanel(), http.MethodGet, "/servers/2/state?shown=running", true)
+	wantBody(t, rec.Body.String(), `hx-get="/servers/2/state?shown=crashed"`)
+}
+
 func TestStateFragment(t *testing.T) {
 	rec, _ := serve(demoPanel(), http.MethodGet, "/servers/2/state", true)
 	body := rec.Body.String()
@@ -303,6 +328,9 @@ func TestActions(t *testing.T) {
 				}
 			}
 			wantBody(t, rec.Body.String(), tt.wantBody...)
+			if got, want := rec.Header().Get("HX-Trigger"), map[bool]string{true: "server-state"}[tt.htmx]; got != want {
+				t.Errorf("HX-Trigger = %q, want %q", got, want)
+			}
 			if !strings.Contains(logs, tt.wantLog) {
 				t.Errorf("logs %q, want %q", logs, tt.wantLog)
 			}
@@ -402,7 +430,7 @@ func TestStateView(t *testing.T) {
 			if v.Label != string(tt.state) || v.Class != tt.wantClass || v.CanStart != tt.wantStart || v.CanStop != tt.wantStop {
 				t.Errorf("stateView = %+v; want class %q, start %t, stop %t", v, tt.wantClass, tt.wantStart, tt.wantStop)
 			}
-			if v.StateURL != "/servers/7/state" || v.StartURL != "/servers/7/start" || v.StopURL != "/servers/7/stop" || v.Error != "oops" {
+			if v.StateURL != "/servers/7/state?shown="+string(tt.state) || v.StartURL != "/servers/7/start" || v.StopURL != "/servers/7/stop" || v.Error != "oops" {
 				t.Errorf("stateView URLs or error = %+v", v)
 			}
 		})
