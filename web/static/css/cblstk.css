@@ -320,7 +320,8 @@ button:disabled {
 	gap: 1rem;
 }
 
-.settings form + form {
+.settings form + form,
+.settings .fields + form {
 	margin-top: 1rem;
 }
 

@@ -115,7 +115,7 @@ templ deleteServer(v DeleteView) {
 		</p>
 		<form method="post" action={ templ.URL(v.URL) }>
 			<label>
-				Type <strong>{ v.Name }</strong> to delete it
+				<span>Type <strong>{ v.Name }</strong> to delete it</span>
 				<input name="confirm" maxlength="32" autocomplete="off" required/>
 			</label>
 			<button type="submit">Delete the server</button>
