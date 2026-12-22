@@ -17,21 +17,21 @@ const (
 	MaxBackupKeep    = 100
 )
 
-// ErrInvalidSettings is what every SettingsError is.
+// ErrInvalidSettings means a server's settings are out of their bounds.
 var ErrInvalidSettings = errors.New("invalid settings")
 
-// SettingsError lists every problem with a server's settings, in the order
-// of the settings form, as sentences a user can act on.
-type SettingsError struct {
+// ProblemsError lists everything wrong with what a user typed, in the order
+// of the form, so that they can fix it all at once.
+type ProblemsError struct {
+	What     error // ErrInvalidSettings or ErrInvalidServer
 	Problems []string
 }
 
-func (e *SettingsError) Error() string {
-	return ErrInvalidSettings.Error() + ": " + strings.Join(e.Problems, "; ")
+func (e *ProblemsError) Error() string {
+	return e.What.Error() + ": " + strings.Join(e.Problems, "; ")
 }
 
-// Is makes a SettingsError match ErrInvalidSettings.
-func (e *SettingsError) Is(target error) bool { return target == ErrInvalidSettings }
+func (e *ProblemsError) Unwrap() error { return e.What }
 
 // setting is one of a server's settings, with its bounds and the problem
 // a value out of them is.
@@ -52,7 +52,7 @@ func (st *ServerSettings) settings() []setting {
 
 // ParseSettings reads the settings form: minutes empty before a server
 // sleeps, hours between scheduled backups, and how many of those to keep.
-// It reports every problem at once, as a SettingsError.
+// It reports every problem at once, as a ProblemsError.
 func ParseSettings(sleepAfterMin, backupEveryH, backupKeep string) (ServerSettings, error) {
 	var st ServerSettings
 	for i, raw := range []string{sleepAfterMin, backupEveryH, backupKeep} {
@@ -68,7 +68,7 @@ func ParseSettings(sleepAfterMin, backupEveryH, backupKeep string) (ServerSettin
 	return st, nil
 }
 
-// validate reports every setting out of its bounds, as a SettingsError.
+// validate reports every setting out of its bounds, as a ProblemsError.
 func (st ServerSettings) validate() error {
 	var problems []string
 	for _, s := range st.settings() {
@@ -77,7 +77,7 @@ func (st ServerSettings) validate() error {
 		}
 	}
 	if len(problems) > 0 {
-		return &SettingsError{Problems: problems}
+		return &ProblemsError{What: ErrInvalidSettings, Problems: problems}
 	}
 	return nil
 }

@@ -115,7 +115,7 @@ func (s *Service) upgrade(ctx context.Context, by Actor, from, to Server, game s
 	}
 	newer, err := s.loaders.Newer(ctx, from.Software, to.Software)
 	if err != nil {
-		return err
+		return sourceError(err)
 	}
 	if !newer {
 		return fmt.Errorf("%w: %s", ErrNotNewer, from.Software)
@@ -170,7 +170,7 @@ func (s *Service) lookUp(ctx context.Context, srv Server, game string) (Server, 
 	}
 	software, d, err := s.loaders.Resolve(ctx, srv.Software.Loader, game)
 	if err != nil {
-		return Server{}, nodeapi.Download{}, err
+		return Server{}, nodeapi.Download{}, sourceError(err)
 	}
 	srv.Software, srv.Jar = software, d.File()
 	return srv, d, nil
@@ -193,7 +193,7 @@ func (s *Service) Upgrades(ctx context.Context, by Actor, id int64) ([]string, e
 	}
 	list, err := s.loaders.Versions(ctx, srv.Software.Loader)
 	if err != nil {
-		return nil, fmt.Errorf("upgrades of server %d: %w", id, err)
+		return nil, fmt.Errorf("upgrades of server %d: %w", id, sourceError(err))
 	}
 	if i := slices.Index(list, srv.Software.Game); i >= 0 {
 		list = list[:i+1]

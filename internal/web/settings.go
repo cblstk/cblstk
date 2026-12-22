@@ -42,7 +42,7 @@ func (p *pages) changeSettings(w http.ResponseWriter, r *http.Request) {
 	note := templates.SettingsView{Notice: "Saved."}
 	status := http.StatusOK
 	if err != nil {
-		se, ok := errors.AsType[*panel.SettingsError](err)
+		se, ok := errors.AsType[*panel.ProblemsError](err)
 		if !ok {
 			fail(w, r, p.log, err)
 			return

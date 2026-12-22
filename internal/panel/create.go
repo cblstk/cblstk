@@ -17,6 +17,10 @@ import (
 // which the node writes down as accepted.
 var ErrEULA = errors.New("the Minecraft EULA must be accepted")
 
+// ErrSource means a loader's metadata could not be read: its site is down,
+// or answers something else.
+var ErrSource = errors.New("the list of versions can't be read right now")
+
 // firstPort is Minecraft's own port, and the first FreePort suggests.
 const firstPort = 25565
 
@@ -26,6 +30,16 @@ type Loaders interface {
 	Versions(ctx context.Context, l loaders.Loader) ([]string, error)
 	Resolve(ctx context.Context, l loaders.Loader, game string) (loaders.Pinned, nodeapi.Download, error)
 	Newer(ctx context.Context, from, to loaders.Pinned) (bool, error)
+	Java(ctx context.Context, game string) (int, error)
+}
+
+// sourceError is err, from a lookup, as an ErrSource unless the answer was
+// that there is no such loader or build.
+func sourceError(err error) error {
+	if err == nil || errors.Is(err, loaders.ErrNoBuild) || errors.Is(err, loaders.ErrUnknownLoader) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrSource, err)
 }
 
 // CreateServer is a server to create, its software downloaded for it.
@@ -94,7 +108,7 @@ func (s *Service) newServer(ctx context.Context, by Actor, cs CreateServer) (Ser
 	}
 	software, d, err := s.loaders.Resolve(ctx, cs.Loader, cs.Game)
 	if err != nil {
-		return Server{}, nodeapi.Download{}, err
+		return Server{}, nodeapi.Download{}, sourceError(err)
 	}
 	srv.Software, srv.Jar = software, d.File()
 	return srv, d, nil
@@ -106,7 +120,15 @@ func (s *Service) Versions(ctx context.Context, by Actor, l loaders.Loader) ([]s
 	if !by.Admin {
 		return nil, fmt.Errorf("versions of %s: %w", l, ErrForbidden)
 	}
-	return s.loaders.Versions(ctx, l)
+	list, err := s.loaders.Versions(ctx, l)
+	return list, sourceError(err)
+}
+
+// Java returns the major Java version a Minecraft version needs, or 0 if
+// Mojang does not say. Anyone may ask: it is about no server.
+func (s *Service) Java(ctx context.Context, game string) (int, error) {
+	major, err := s.loaders.Java(ctx, game)
+	return major, sourceError(err)
 }
 
 // FreePort returns the lowest port from Minecraft's own that no server has,

@@ -19,6 +19,8 @@ type fakeLoaders struct {
 	err   error // returned by every lookup when set
 	asked int   // how many lookups there were
 
+	newerErr error // returned by Newer when set
+
 	onResolve func() // called by Resolve when set
 }
 
@@ -47,8 +49,10 @@ func (f *fakeLoaders) Resolve(_ context.Context, l loaders.Loader, game string) 
 // Newer goes by the order of games, then by the build.
 func (f *fakeLoaders) Newer(_ context.Context, from, to loaders.Pinned) (bool, error) {
 	older, newer := slices.Index(f.games, from.Game), slices.Index(f.games, to.Game)
-	return newer < older || newer == older && to.Build > from.Build, f.err
+	return newer < older || newer == older && to.Build > from.Build, f.newerErr
 }
+
+func (f *fakeLoaders) Java(context.Context, string) (int, error) { return 25, f.err }
 
 func validCreate() CreateServer {
 	return CreateServer{
@@ -220,6 +224,47 @@ func TestVersions(t *testing.T) {
 	f.source.asked = 0
 	if _, err := f.svc.Versions(t.Context(), accessActors["owner"], loaders.Paper); !errors.Is(err, ErrForbidden) || f.source.asked != 0 {
 		t.Errorf("Versions by an owner: %v after %d lookups, want ErrForbidden after none", err, f.source.asked)
+	}
+}
+
+func TestJava(t *testing.T) {
+	f := newAccessFixture(t)
+	if got, err := f.svc.Java(t.Context(), "26.4"); err != nil || got != 25 {
+		t.Errorf("Java = %d, %v; want 25", got, err)
+	}
+}
+
+// TestSourceErrors checks that every lookup tells a source that is down from
+// one that answers no.
+func TestSourceErrors(t *testing.T) {
+	down := errors.New("dial tcp: no route to host")
+	lookups := map[string]func(*Service) error{
+		"Create":       func(s *Service) error { _, err := s.Create(t.Context(), CLI, validCreate()); return err },
+		"Edit":         func(s *Service) error { return s.Edit(t.Context(), CLI, 1, Edit{Game: new("26.4")}) },
+		"RetryInstall": func(s *Service) error { return s.RetryInstall(t.Context(), CLI, 1) },
+		"Versions":     func(s *Service) error { _, err := s.Versions(t.Context(), CLI, loaders.Paper); return err },
+		"Upgrades":     func(s *Service) error { _, err := s.Upgrades(t.Context(), CLI, 1); return err },
+		"Java":         func(s *Service) error { _, err := s.Java(t.Context(), "26.4"); return err },
+	}
+	for name, do := range lookups {
+		t.Run(name, func(t *testing.T) {
+			f := newEditFixture(t)
+			for _, tt := range []struct {
+				give       error
+				wantSource bool
+			}{{down, true}, {loaders.ErrNoBuild, false}, {loaders.ErrUnknownLoader, false}} {
+				f.source.err = tt.give
+				if err := do(f.svc); !errors.Is(err, tt.give) || errors.Is(err, ErrSource) != tt.wantSource {
+					t.Errorf("%v: %v, want an ErrSource: %v", tt.give, err, tt.wantSource)
+				}
+			}
+		})
+	}
+	// Newer is asked only after Resolve has answered.
+	f := newEditFixture(t)
+	f.source.newerErr = down
+	if err := f.svc.Edit(t.Context(), CLI, 1, Edit{Game: new("26.4")}); !errors.Is(err, ErrSource) {
+		t.Errorf("Newer down: %v, want ErrSource", err)
 	}
 }
 

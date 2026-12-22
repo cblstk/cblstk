@@ -181,17 +181,17 @@ func (s Server) checks() []check {
 	}
 }
 
-// invalid reports every problem in checks at once, as an ErrInvalidServer,
-// or nil.
+// invalid reports every problem in checks at once, as a ProblemsError, or
+// nil.
 func invalid(checks []check) error {
-	var problems []error
+	var problems []string
 	for _, c := range checks {
 		if !c.ok {
-			problems = append(problems, errors.New(c.problem))
+			problems = append(problems, c.problem)
 		}
 	}
 	if len(problems) > 0 {
-		return fmt.Errorf("%w: %w", ErrInvalidServer, errors.Join(problems...))
+		return &ProblemsError{What: ErrInvalidServer, Problems: problems}
 	}
 	return nil
 }
