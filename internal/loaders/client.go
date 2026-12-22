@@ -15,7 +15,7 @@ const (
 	maxMetadata  = 16 << 20 // bytes of one response
 	fetchTimeout = 20 * time.Second
 	cacheFor     = time.Hour
-	userAgent    = "minecraft-server-panel"
+	userAgent    = "cblstk (https://git.h0stb3rry.org/cblstk/cblstk)"
 )
 
 // versionPattern is what a version or a build looks like. Both end up in

@@ -435,6 +435,20 @@ func TestNewer(t *testing.T) {
 	}
 }
 
+// TestRequestsNameCblstk: Paper asks its API's users to say what they are and
+// where to reach them.
+func TestRequestsNameCblstk(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.UserAgent() }))
+	defer srv.Close()
+	c := NewClient()
+	c.Mojang = srv.URL
+	_, _ = c.Versions(t.Context(), Vanilla) // the empty answer is an error
+	if want := "cblstk (https://git.h0stb3rry.org/cblstk/cblstk)"; got != want {
+		t.Errorf("User-Agent = %q, want %q", got, want)
+	}
+}
+
 func TestFetchStopsWithItsContext(t *testing.T) {
 	c, _ := newTestClient(t)
 	ctx, cancel := context.WithCancel(t.Context())
