@@ -55,10 +55,25 @@ func NewClient() *Client {
 		ForgeFiles:    "https://files.minecraftforge.net",
 		ForgeMaven:    forgeMaven,
 		NeoForgeMaven: neoForgeMaven,
-		http:          &http.Client{Timeout: fetchTimeout},
+		http:          &http.Client{Timeout: fetchTimeout, CheckRedirect: checkRedirect},
 		now:           time.Now,
 		cache:         map[string]page{},
 	}
+}
+
+// maxRedirects is how many redirects one request follows.
+const maxRedirects = 5
+
+// checkRedirect keeps a request that started on https there: the metadata
+// says which hash a download must have.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	switch {
+	case len(via) > maxRedirects:
+		return fmt.Errorf("more than %d redirects", maxRedirects)
+	case via[0].URL.Scheme == "https" && req.URL.Scheme != "https":
+		return fmt.Errorf("a redirect from https to %s", req.URL)
+	}
+	return nil
 }
 
 // cached parses url's body, from the last hour if it was read then. Only a

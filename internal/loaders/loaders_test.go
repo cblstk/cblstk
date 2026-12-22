@@ -3,6 +3,7 @@ package loaders
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -567,6 +568,104 @@ func TestPinnedString(t *testing.T) {
 	for _, tt := range tests {
 		if got := tt.give.String(); got != tt.want {
 			t.Errorf("%#v.String() = %q, want %q", tt.give, got, tt.want)
+		}
+	}
+}
+
+// TestMetadataStaysOnHTTPS checks that no redirect leads a source's metadata,
+// with the hashes in it, onto plain http.
+func TestMetadataStaysOnHTTPS(t *testing.T) {
+	manifest, err := os.ReadFile("testdata/mojang-manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(manifest) })
+	plain, secure := httptest.NewServer(serve), httptest.NewTLSServer(serve)
+	defer plain.Close()
+	defer secure.Close()
+	for _, tt := range []struct {
+		name, to string
+		wantErr  bool
+	}{
+		{name: "to https", to: secure.URL},
+		{name: "to http", to: plain.URL, wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			source := httptest.NewTLSServer(http.RedirectHandler(tt.to, http.StatusFound))
+			defer source.Close()
+			c := NewClient()
+			c.Mojang, c.http.Transport = source.URL, source.Client().Transport // it trusts every httptest server
+			if _, err := c.Versions(t.Context(), Vanilla); (err != nil) != tt.wantErr {
+				t.Errorf("Versions = %v, want an error: %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestMetadataRedirectsEnd(t *testing.T) {
+	via := func(n int) []*http.Request {
+		return slices.Repeat([]*http.Request{httptest.NewRequest(http.MethodGet, "https://a.example/", nil)}, n)
+	}
+	if err := checkRedirect(via(1)[0], via(maxRedirects)); err != nil {
+		t.Errorf("redirect %d = %v, want it followed", maxRedirects, err)
+	}
+	if err := checkRedirect(via(1)[0], via(maxRedirects+1)); err == nil {
+		t.Errorf("redirect %d is followed, want an error", maxRedirects+1)
+	}
+}
+
+func TestParseForge(t *testing.T) {
+	got, err := parseForge([]byte(`{"promos": {"27.1-latest": "70.0.1", "../x-latest": "1.0", "26.4-latest": "../x", "26.3": "66.0"}}`))
+	if want := map[string]string{"27.1": "70.0.1"}; err != nil || !maps.Equal(got, want) {
+		t.Errorf("parseForge = %v, %v; want %v: nothing that is no version", got, err, want)
+	}
+}
+
+func TestParseNeoForge(t *testing.T) {
+	metadata := func(builds ...string) []byte {
+		return []byte("<metadata><versioning><versions><version>" + strings.Join(builds, "</version><version>") + "</version></versions></versioning></metadata>")
+	}
+	for _, tt := range []struct {
+		name string
+		give []byte
+		want map[string]string
+	}{
+		{name: "one build", give: metadata("26.4.1.5-beta"), want: map[string]string{"26.4.1": "26.4.1.5-beta"}},
+		{name: "the first of two alike", give: metadata("26.3.0.5", "26.3.0.05"), want: map[string]string{"26.3": "26.3.0.5"}},
+		{name: "not a snapshot's", give: metadata("26.3.0.5", "0.27w01a.1"), want: map[string]string{"26.3": "26.3.0.5"}},
+	} {
+		if got, err := parseNeoForge(tt.give); err != nil || !maps.Equal(got, tt.want) {
+			t.Errorf("%s: parseNeoForge = %v, %v; want %v", tt.name, got, err, tt.want)
+		}
+	}
+	if game, beta, ok := neoForgeGame("0.27w01a.1"); game != "" || beta || ok {
+		t.Errorf("a snapshot's build is for %q, beta %v, %v; want nothing", game, beta, ok)
+	}
+}
+
+// TestParseOne checks that a source with a single entry has one.
+func TestParseOne(t *testing.T) {
+	if got, err := parseManifest([]byte(`{"versions": [{"id": "27.1", "type": "release"}]}`)); err != nil || len(got) != 1 {
+		t.Errorf("parseManifest = %v, %v; want one release", got, err)
+	}
+	if got, err := parsePaperGames([]byte(`{"versions": {"27": ["27.1"]}}`)); err != nil || len(got) != 1 {
+		t.Errorf("parsePaperGames = %v, %v; want one version", got, err)
+	}
+}
+
+func TestMetadataSizeLimit(t *testing.T) {
+	const list = `{"versions": [{"id": "27.1", "type": "release"}]}`
+	for name, tt := range map[string]struct {
+		size    int
+		wantErr bool
+	}{
+		"as big as allowed": {size: maxMetadata},
+		"a byte more":       {size: maxMetadata + 1, wantErr: true},
+	} {
+		c, s := newTestClient(t)
+		s.set(manifestPath, list+strings.Repeat(" ", tt.size-len(list)))
+		if _, err := c.releases(t.Context()); (err != nil) != tt.wantErr {
+			t.Errorf("%s: %v, want an error: %v", name, err, tt.wantErr)
 		}
 	}
 }
