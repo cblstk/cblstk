@@ -310,8 +310,9 @@ WantedBy=multi-user.target
 var polkitFile = newFile("50-cblstk.rules", `// {{.Marker}}; do not edit
 // The {{.NodeUser}} user may start, stop, reset and set the memory limit of its own
 // server units, cblstk-server@<id>.service, and clean one, which removes a
-// deleted server's world; start, stop and reset its files units,
-// cblstk-files@<id>.service; and manage no other unit.
+// deleted server's world ("ref" is systemctl clean holding the unit while it
+// waits); start, stop and reset its files units, cblstk-files@<id>.service;
+// and manage no other unit.
 polkit.addRule(function (action, subject) {
 	if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "{{.NodeUser}}") {
 		return polkit.Result.NOT_HANDLED;
@@ -319,7 +320,7 @@ polkit.addRule(function (action, subject) {
 	var unit = action.lookup("unit");
 	var verb = action.lookup("verb");
 	if (/^cblstk-server@[0-9]+\.service$/.test(unit) &&
-		["start", "stop", "reset-failed", "set-property", "clean"].indexOf(verb) >= 0) {
+		["start", "stop", "reset-failed", "set-property", "clean", "ref"].indexOf(verb) >= 0) {
 		return polkit.Result.YES;
 	}
 	if (/^cblstk-files@[0-9]+\.service$/.test(unit) &&

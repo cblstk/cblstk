@@ -92,7 +92,8 @@
 
 ## systemd runner (M3, details in docs/plans/M3.md)
 - One template unit, `cblstk-server@<id>.service`, installed once by the admin. The `cblstk`
-	user may only start, stop, reset-failed and set-property units matching
+	user may only start, stop, reset-failed, set-property and clean (with the ref that
+	`systemctl clean` takes first) units matching
 	`cblstk-server@<digits>.service` (a polkit rule). Not `systemd-run`: polkit can't limit a
 	transient unit by name, so that right would be root
 - Each server runs as `cblstk-s<id>` (`DynamicUser=`), in its own `StateDirectory`

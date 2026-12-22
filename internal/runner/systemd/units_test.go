@@ -133,7 +133,9 @@ func TestUnitsSystem(t *testing.T) {
 		`action.id !== "org.freedesktop.systemd1.manage-units"`,
 		`subject.user !== "cblstk"`,
 		`/^cblstk-server@[0-9]+\.service$/`,
-		`["start", "stop", "reset-failed", "set-property", "clean"]`,
+		// systemctl clean asks for "ref" before "clean": it holds the unit
+		// while it waits for the clean to end.
+		`["start", "stop", "reset-failed", "set-property", "clean", "ref"]`,
 		// The files unit gets no set-property: its limits are its own. Nor
 		// clean: a world is removed through its server's unit.
 		`/^cblstk-files@[0-9]+\.service$/`,
