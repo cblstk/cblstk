@@ -112,18 +112,23 @@ func unitExit(props map[string]string) (code int, done bool) {
 const (
 	templateUnit      = unitPrefix + unitSuffix
 	filesTemplateUnit = filesUnitPrefix + unitSuffix
+	limitTemplateUnit = limitUnitPrefix + unitSuffix
 )
 
 // CheckUnit makes sure the installed server unit runs cblstk run-server -id
 // %i, so each instance supervises the server its name gives, and that it
 // gets its spec and template from the node: a unit from before
 // provision.sock passes -specs, which run-server no longer takes. It makes
-// sure the files unit runs cblstk run-files -id %i too.
+// sure the files unit runs cblstk run-files -id %i too, and the limit unit
+// cblstk set-limit, for the runner's manager.
 func (r *Runner) CheckUnit(ctx context.Context) error {
 	if err := r.checkTemplate(ctx, templateUnit, serverExec); err != nil {
 		return err
 	}
-	return r.checkTemplate(ctx, filesTemplateUnit, filesExec)
+	if err := r.checkTemplate(ctx, filesTemplateUnit, filesExec); err != nil {
+		return err
+	}
+	return r.checkTemplate(ctx, limitTemplateUnit, []string{"set-limit", "-mode", r.Mode.String(), "-limit", "%i"})
 }
 
 // checkTemplate makes sure the installed template unit runs the cblstk

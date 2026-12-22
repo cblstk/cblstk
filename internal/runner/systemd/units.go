@@ -37,6 +37,14 @@ func ParseMode(s string) (Mode, error) {
 	}
 }
 
+// String is the mode as ParseMode reads it.
+func (m Mode) String() string {
+	if m == ModeUser {
+		return "user"
+	}
+	return "system"
+}
+
 // Names every unit file and the runner agree on.
 const (
 	// GeneratedMarker is on the first line of every generated file, so the
@@ -86,9 +94,10 @@ type File struct {
 var unitPath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 
 // Units returns the files that run cblstk with binary and data under the
-// manager mode. ModeSystem: the server and files units, cblstk.service,
-// the polkit rule, the D-Bus policy and the sysusers file, with data inside /var/lib.
-// ModeUser: the server and files units only.
+// manager mode. ModeSystem: the server, files and limit units,
+// cblstk.service, the polkit rule, the D-Bus policy and the sysusers file,
+// with data inside /var/lib. ModeUser: the server, files and limit units
+// only.
 func Units(mode Mode, binary, data string) ([]File, error) {
 	if err := checkUnitPath("binary", binary); err != nil {
 		return nil, err
@@ -97,6 +106,7 @@ func Units(mode Mode, binary, data string) ([]File, error) {
 		return nil, err
 	}
 	v := unitValues{
+		Mode:        mode,
 		Marker:      GeneratedMarker,
 		Binary:      binary,
 		Data:        data,
@@ -109,14 +119,14 @@ func Units(mode Mode, binary, data string) ([]File, error) {
 	}
 	switch mode {
 	case ModeUser:
-		return render(v, serverFile, filesFile)
+		return render(v, serverFile, filesFile, limitFile)
 	case ModeSystem:
 		state, ok := strings.CutPrefix(data, systemState)
 		if !ok || state == "" {
 			return nil, fmt.Errorf("data directory %s: under the system manager it must be inside %s", data, systemState)
 		}
 		v.System, v.State = true, state
-		return render(v, serverFile, filesFile, panelFile, polkitFile, dbusFile, sysusersFile)
+		return render(v, serverFile, filesFile, limitFile, panelFile, polkitFile, dbusFile, sysusersFile)
 	default:
 		return nil, errors.New("unknown systemd mode")
 	}
@@ -132,6 +142,7 @@ func checkUnitPath(what, path string) error {
 // unitValues are what the templates fill in.
 type unitValues struct {
 	System      bool
+	Mode        Mode
 	Marker      string
 	Binary      string
 	Data        string
@@ -275,6 +286,34 @@ RestrictAddressFamilies=AF_UNIX
 {{- end}}
 `)
 
+var limitFile = newFile(limitUnitPrefix+".service", `# {{.Marker}}; do not edit
+[Unit]
+Description=cblstk memory limit %i (server ID-MB)
+Documentation=https://git.h0stb3rry.org/cblstk/cblstk
+# A server started often is not refused, and no unit stays loaded, failed or
+# not: there is one for every limit a server ever had.
+StartLimitIntervalSec=0
+CollectMode=inactive-or-failed
+
+[Service]
+# cblstk starts this before a server. cblstk set-limit sets MemoryMax= on the
+# server's unit{{if .System}}, as root{{end}}. Its name is all it takes from cblstk: it reads no
+# file, and refuses a name that is not <server ID>-<MB>.
+Type=oneshot
+ExecStart={{.Binary}} set-limit -mode {{.Mode}} -limit %i
+TimeoutStartSec=30s
+{{- if .System}}
+
+# Root's user ID is all systemd asks of it, so it keeps no capability.
+{{template "hardening" .}}
+MemoryDenyWriteExecute=yes
+# It talks to systemd's own socket only.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+{{template "private" .}}
+{{- end}}
+`)
+
 var panelFile = newFile("cblstk.service", `# {{.Marker}}; do not edit
 [Unit]
 Description=cblstk panel and node
@@ -312,7 +351,8 @@ var polkitFile = newFile("50-cblstk.rules", `// {{.Marker}}; do not edit
 // server units, cblstk-server@<id>.service, and clean one, which removes a
 // deleted server's world ("ref" is systemctl clean holding the unit while it
 // waits); start, stop and reset its files units, cblstk-files@<id>.service;
-// and manage no other unit.
+// start a limit unit, cblstk-limit@<id>-<MB>.service, which sets a server
+// unit's memory limit; and manage no other unit.
 polkit.addRule(function (action, subject) {
 	if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "{{.NodeUser}}") {
 		return polkit.Result.NOT_HANDLED;
@@ -325,6 +365,9 @@ polkit.addRule(function (action, subject) {
 	}
 	if (/^cblstk-files@[0-9]+\.service$/.test(unit) &&
 		["start", "stop", "reset-failed"].indexOf(verb) >= 0) {
+		return polkit.Result.YES;
+	}
+	if (/^cblstk-limit@[0-9]+-[0-9]+\.service$/.test(unit) && verb === "start") {
 		return polkit.Result.YES;
 	}
 	return polkit.Result.NO;

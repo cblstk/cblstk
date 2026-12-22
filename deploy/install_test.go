@@ -177,6 +177,7 @@ var installed = map[string]fs.FileMode{
 	"etc/systemd/system/cblstk.service":                    0o644,
 	"etc/systemd/system/cblstk-server@.service":            0o644,
 	"etc/systemd/system/cblstk-files@.service":             0o644,
+	"etc/systemd/system/cblstk-limit@.service":             0o644,
 	"etc/systemd/system/cblstk.service.d/proxy-group.conf": 0o644,
 	"etc/polkit-1/rules.d/50-cblstk.rules":                 0o644,
 	"etc/dbus-1/system.d/cblstk-dbus.conf":                 0o644,
@@ -200,7 +201,7 @@ func TestInstall(t *testing.T) {
 		}
 	}
 	// The unit files are the binary's own.
-	for _, f := range []string{"cblstk.service", "cblstk-server@.service", "cblstk-files@.service", "50-cblstk.rules", "cblstk-dbus.conf", "cblstk.conf"} {
+	for _, f := range []string{"cblstk.service", "cblstk-server@.service", "cblstk-files@.service", "cblstk-limit@.service", "50-cblstk.rules", "cblstk-dbus.conf", "cblstk.conf"} {
 		dst := map[string]string{"50-cblstk.rules": "etc/polkit-1/rules.d/", "cblstk-dbus.conf": "etc/dbus-1/system.d/", "cblstk.conf": "etc/sysusers.d/"}[f]
 		if dst == "" {
 			dst = "etc/systemd/system/"
@@ -263,9 +264,10 @@ func TestUpdate(t *testing.T) {
 	if err := os.Rename(old, in.path("usr/local/bin/cblstk")); err != nil {
 		t.Fatal(err)
 	}
-	// An install from before M4 has no files unit, and one from before v0.5.2
-	// no D-Bus policy; the update adds them.
-	added := []string{"etc/systemd/system/cblstk-files@.service", "etc/dbus-1/system.d/cblstk-dbus.conf"}
+	// An install from before M4 has no files unit, one from before v0.5.2 no
+	// D-Bus policy, and one from before v0.5.3 no limit unit; the update adds
+	// them.
+	added := []string{"etc/systemd/system/cblstk-files@.service", "etc/dbus-1/system.d/cblstk-dbus.conf", "etc/systemd/system/cblstk-limit@.service"}
 	for _, p := range added {
 		if err := os.Remove(in.path(p)); err != nil {
 			t.Fatal(err)

@@ -3,7 +3,8 @@
 // server units, cblstk-server@<id>.service, and clean one, which removes a
 // deleted server's world ("ref" is systemctl clean holding the unit while it
 // waits); start, stop and reset its files units, cblstk-files@<id>.service;
-// and manage no other unit.
+// start a limit unit, cblstk-limit@<id>-<MB>.service, which sets a server
+// unit's memory limit; and manage no other unit.
 polkit.addRule(function (action, subject) {
 	if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "cblstk") {
 		return polkit.Result.NOT_HANDLED;
@@ -16,6 +17,9 @@ polkit.addRule(function (action, subject) {
 	}
 	if (/^cblstk-files@[0-9]+\.service$/.test(unit) &&
 		["start", "stop", "reset-failed"].indexOf(verb) >= 0) {
+		return polkit.Result.YES;
+	}
+	if (/^cblstk-limit@[0-9]+-[0-9]+\.service$/.test(unit) && verb === "start") {
 		return polkit.Result.YES;
 	}
 	return polkit.Result.NO;

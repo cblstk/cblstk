@@ -51,7 +51,7 @@ func TestUnitsSystem(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"50-cblstk.rules", "cblstk-dbus.conf", "cblstk-files@.service", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
+	if want := []string{"50-cblstk.rules", "cblstk-dbus.conf", "cblstk-files@.service", "cblstk-limit@.service", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
 		t.Errorf("files = %q, want %q", names, want)
 	}
 
@@ -115,6 +115,31 @@ func TestUnitsSystem(t *testing.T) {
 		"RestrictAddressFamilies=AF_UNIX",
 	}, []string{"RuntimeDirectory=cblstk-servers/%i", "WantedBy=multi-user.target"})
 
+	// The limit unit is the one cblstk runs as root: it takes nothing but its
+	// name, may be started as often as servers are, and leaves nothing
+	// loaded. It keeps no capability and reaches no network.
+	wantLines(t, "cblstk-limit@.service", files["cblstk-limit@.service"], []string{
+		"Type=oneshot",
+		"ExecStart=/usr/local/bin/cblstk set-limit -mode system -limit %i",
+		"TimeoutStartSec=30s",
+		"StartLimitIntervalSec=0",
+		"CollectMode=inactive-or-failed",
+		"NoNewPrivileges=yes",
+		"ProtectSystem=strict",
+		"ProtectHome=yes",
+		"PrivateTmp=yes",
+		"PrivateDevices=yes",
+		"CapabilityBoundingSet=",
+		"InaccessiblePaths=-/run/cblstk",
+		"InaccessiblePaths=-/var/lib/cblstk",
+		"MemoryDenyWriteExecute=yes",
+		"PrivateNetwork=yes",
+		"RestrictAddressFamilies=AF_UNIX",
+	}, []string{"WantedBy=multi-user.target"})
+	if unit := files["cblstk-limit@.service"]; strings.Contains(unit, "EnvironmentFile=") || strings.Contains(unit, "User=") {
+		t.Errorf("cblstk-limit@.service reads a file or runs as another user:\n%s", unit)
+	}
+
 	wantLines(t, "cblstk.service", files["cblstk.service"], []string{
 		"User=cblstk",
 		"Group=cblstk",
@@ -141,6 +166,7 @@ func TestUnitsSystem(t *testing.T) {
 		// clean: a world is removed through its server's unit.
 		`/^cblstk-files@[0-9]+\.service$/`,
 		`["start", "stop", "reset-failed"]`,
+		`/^cblstk-limit@[0-9]+-[0-9]+\.service$/.test(unit) && verb === "start"`,
 	} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("polkit rule lacks %q:\n%s", want, rule)
@@ -193,9 +219,14 @@ func TestUnitsOtherDataDirectory(t *testing.T) {
 func TestUnitsUser(t *testing.T) {
 	files := unitFiles(t, ModeUser, "/home/dev/cblstk/dist/cblstk", "/home/dev/cblstk/dev-data")
 
-	if len(files) != 2 {
-		t.Errorf("user mode makes %d files, want the server and files units", len(files))
+	if len(files) != 3 {
+		t.Errorf("user mode makes %d files, want the server, files and limit units", len(files))
 	}
+	wantLines(t, "cblstk-limit@.service", files["cblstk-limit@.service"], []string{
+		"Type=oneshot",
+		"ExecStart=/home/dev/cblstk/dist/cblstk set-limit -mode user -limit %i",
+		"StartLimitIntervalSec=0",
+	}, []string{"PrivateNetwork=yes", "InaccessiblePaths=-/home/dev/cblstk/dev-data"})
 	wantLines(t, "cblstk-files@.service", files["cblstk-files@.service"], []string{
 		"Type=notify",
 		"ExecStart=/home/dev/cblstk/dist/cblstk run-files -id %i",

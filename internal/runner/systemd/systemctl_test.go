@@ -3,6 +3,7 @@ package systemd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"reflect"
 	"strings"
@@ -135,12 +136,62 @@ func TestExecSystemctlReportsStderr(t *testing.T) {
 	}
 }
 
-// filesInstalled is the files unit as cblstk units writes it.
-const filesInstalled = "# /etc/systemd/system/cblstk-files@.service\n[Service]\nExecStart=/usr/local/bin/cblstk run-files -id %i\n"
+// The server's units as cblstk units writes them.
+const (
+	serverInstalled = "# /etc/systemd/system/cblstk-server@.service\n[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i\n"
+	filesInstalled  = "# /etc/systemd/system/cblstk-files@.service\n[Service]\nExecStart=/usr/local/bin/cblstk run-files -id %i\n"
+	limitInstalled  = "# /etc/systemd/system/cblstk-limit@.service\n[Service]\nExecStart=/usr/local/bin/cblstk set-limit -mode system -limit %i\n"
+)
+
+// catUnits stands in for systemctl cat: units holds each installed unit's
+// text, and a unit it lacks is not installed.
+func catUnits(units map[string]string) func(context.Context, ...string) (string, error) {
+	return func(_ context.Context, args ...string) (string, error) {
+		if args[0] == "--user" {
+			args = args[1:]
+		}
+		out, ok := units[args[1]]
+		if args[0] != "cat" || !ok {
+			return "", fmt.Errorf("No files found for %s.", args[1])
+		}
+		return out, nil
+	}
+}
+
+func TestRunnerCheckUnitChecksTheLimitUnit(t *testing.T) {
+	const user = "[Service]\nExecStart=/home/dev/cblstk set-limit -mode user -limit %i\n"
+	tests := []struct {
+		name    string
+		mode    Mode
+		out     string // empty: not installed
+		wantErr string
+	}{
+		{name: "as cblstk units writes it", mode: ModeSystem, out: limitInstalled},
+		{name: "the user manager's", mode: ModeUser, out: user},
+		{name: "not installed, as before v0.5.3", mode: ModeSystem, wantErr: "is not installed"},
+		{name: "for the other manager", mode: ModeSystem, out: user, wantErr: "does not run cblstk set-limit -mode system -limit %i"},
+		{name: "every instance the same limit", mode: ModeSystem, out: "[Service]\nExecStart=/opt/cblstk set-limit -mode system -limit 1-512\n", wantErr: "does not run cblstk set-limit"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			units := map[string]string{"cblstk-server@.service": serverInstalled, "cblstk-files@.service": filesInstalled}
+			if tt.out != "" {
+				units["cblstk-limit@.service"] = tt.out
+			}
+			err := (&Runner{Mode: tt.mode, Systemctl: catUnits(units)}).CheckUnit(t.Context())
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("CheckUnit: %v", err)
+			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "cblstk-limit@.service")):
+				t.Errorf("CheckUnit = %v, want an error naming the unit and %q", err, tt.wantErr)
+			}
+		})
+	}
+}
 
 func TestRunnerCheckUnit(t *testing.T) {
 	const (
-		installed = "# /etc/systemd/system/cblstk-server@.service\n[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i\n"
+		installed = serverInstalled
 		older     = "[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i -specs /var/lib/cblstk/specs\n"
 		dropIn    = "# /etc/systemd/system/cblstk-server@.service.d/x.conf\n[Service]\nExecStart=\n"
 	)
@@ -165,8 +216,11 @@ func TestRunnerCheckUnit(t *testing.T) {
 			var asked [][]string
 			r := &Runner{Mode: ModeSystem, Systemctl: func(_ context.Context, args ...string) (string, error) {
 				asked = append(asked, args)
-				if args[1] == "cblstk-files@.service" {
+				switch args[1] {
+				case "cblstk-files@.service":
 					return filesInstalled, nil
+				case "cblstk-limit@.service":
+					return limitInstalled, nil
 				}
 				return tt.out, tt.err
 			}}
@@ -185,7 +239,7 @@ func TestRunnerCheckUnit(t *testing.T) {
 }
 
 func TestRunnerCheckUnitChecksTheFilesUnit(t *testing.T) {
-	const server = "[Service]\nExecStart=/usr/local/bin/cblstk run-server -id %i\n"
+	const server = serverInstalled
 	tests := []struct {
 		name    string
 		out     string
@@ -201,8 +255,11 @@ func TestRunnerCheckUnitChecksTheFilesUnit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var asked []string
 			r := &Runner{Mode: ModeSystem, Systemctl: func(_ context.Context, args ...string) (string, error) {
-				if args[1] == "cblstk-server@.service" {
+				switch args[1] {
+				case "cblstk-server@.service":
 					return server, nil
+				case "cblstk-limit@.service":
+					return limitInstalled, nil
 				}
 				asked = args
 				return tt.out, tt.err

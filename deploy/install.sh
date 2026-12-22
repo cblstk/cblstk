@@ -12,8 +12,9 @@
 #   /etc/polkit-1/rules.d/50-cblstk.rules
 #   /etc/dbus-1/system.d/cblstk-dbus.conf   lets cblstk ask systemd to clean up
 #     a deleted server; the polkit rule says which units
-#   /etc/systemd/system/cblstk.service, cblstk-server@.service and
-#     cblstk-files@.service, which backs up and restores a server's world
+#   /etc/systemd/system/cblstk.service, cblstk-server@.service,
+#     cblstk-files@.service, which backs up and restores a server's world, and
+#     cblstk-limit@.service, which sets a server's memory limit
 #   /etc/systemd/system/cblstk.service.d/proxy-group.conf
 #   /etc/cblstk/cblstk.env              the public URL and the proxy's group
 # and enables and (re)starts cblstk.service. Servers keep running through a
@@ -153,6 +154,7 @@ units/cblstk-dbus.conf $DBUS $GENERATED
 units/cblstk.service $UNITS/cblstk.service $GENERATED
 units/cblstk-server@.service $UNITS/cblstk-server@.service $GENERATED
 units/cblstk-files@.service $UNITS/cblstk-files@.service $GENERATED
+units/cblstk-limit@.service $UNITS/cblstk-limit@.service $GENERATED
 EOF
 	if [ -z "$update" ]; then
 		printf 'cblstk.env %s %s\nproxy-group.conf %s %s\n' "$ENV" "$WRITTEN" "$DROPIN" "$WRITTEN"
