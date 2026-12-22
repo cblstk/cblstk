@@ -43,8 +43,8 @@ func TestOpenSettings(t *testing.T) {
 		{query: "PRAGMA foreign_keys", want: "1"},
 		{query: "PRAGMA journal_mode", want: "wal"},
 		{query: "PRAGMA busy_timeout", want: "5000"},
-		{query: "PRAGMA user_version", want: "3"},
-		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,nodes,server_roles,servers,sessions,sqlite_sequence,usage,users"},
+		{query: "PRAGMA user_version", want: "4"},
+		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,server_roles,servers,sessions,sqlite_sequence,usage,users"},
 		{query: "SELECT group_concat(name, ',') FROM nodes", want: "local"},
 	}
 	for _, tt := range tests {
@@ -384,20 +384,26 @@ func dump(t *testing.T, db *sql.DB) string {
 		(SELECT group_concat(id || coalesce(user_id, '-') || coalesce(server_id, '-') || action || detail || at, ';') FROM audit_log)`)
 }
 
-func TestMigration0003(t *testing.T) {
-	ctx := context.Background()
-	db := keysDB(t)
-	before := fstest.MapFS{}
-	for _, name := range []string{"0001_init.sql", "0002_auth.sql"} {
+// migrateWith brings db to the last of the named embedded migrations.
+func migrateWith(t *testing.T, db *sql.DB, names ...string) {
+	t.Helper()
+	fsys := fstest.MapFS{}
+	for _, name := range names {
 		data, err := fs.ReadFile(migrations.FS, name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		before[name] = &fstest.MapFile{Data: data}
+		fsys[name] = &fstest.MapFile{Data: data}
 	}
-	if err := migrate(ctx, db, before); err != nil {
-		t.Fatalf("migrate to 0002: %v", err)
+	if err := migrate(context.Background(), db, fsys); err != nil {
+		t.Fatalf("migrate to %s: %v", names[len(names)-1], err)
 	}
+}
+
+func TestMigration0003(t *testing.T) {
+	ctx := context.Background()
+	db := keysDB(t)
+	migrateWith(t, db, "0001_init.sql", "0002_auth.sql")
 	mustExecAll(t, db,
 		`INSERT INTO users (id, username, password_hash) VALUES (1, 'ana', 'x'), (2, 'bo', 'y')`,
 		`INSERT INTO servers (id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb, state)
@@ -410,9 +416,7 @@ func TestMigration0003(t *testing.T) {
 	)
 	want := dump(t, db)
 
-	if err := migrate(ctx, db, migrations.FS); err != nil {
-		t.Fatalf("migrate to 0003: %v", err)
-	}
+	migrateWith(t, db, "0001_init.sql", "0002_auth.sql", "0003_m4.sql")
 	if got := dump(t, db); got != want {
 		t.Errorf("rows after 0003:\n%s\nwant\n%s", got, want)
 	}
@@ -450,6 +454,54 @@ func TestMigration0003(t *testing.T) {
 			_, err := db.ExecContext(ctx, "UPDATE servers SET "+tt.set+" WHERE id = 1")
 			if (err != nil) != tt.wantErr {
 				t.Errorf("SET %s: %v, want error %t", tt.set, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestMigration0004(t *testing.T) {
+	ctx := context.Background()
+	db := keysDB(t)
+	migrateWith(t, db, "0001_init.sql", "0002_auth.sql", "0003_m4.sql")
+	mustExecAll(t, db,
+		`INSERT INTO users (id, username, password_hash) VALUES (1, 'ana', 'x')`,
+		`INSERT INTO servers (id, name, node_id, dir, jar, java_path, port, mem_limit_mb, state)
+			VALUES (1, 'a', 1, '/srv/a', 'a.jar', 'java', 25565, 1024, 'sleeping')`,
+		`INSERT INTO server_roles VALUES (1, 1, 'owner')`,
+		`INSERT INTO usage VALUES (1, '2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z', 1024)`,
+		`INSERT INTO audit_log (user_id, server_id, action) VALUES (1, 1, 'start')`,
+	)
+	want := dump(t, db)
+
+	migrateWith(t, db, "0001_init.sql", "0002_auth.sql", "0003_m4.sql", "0004_m5.sql")
+	if got := dump(t, db); got != want {
+		t.Errorf("rows after 0004:\n%s\nwant\n%s", got, want)
+	}
+	if got := queryString(t, db, "SELECT '[' || loader || game_version || build || ']' FROM servers"); got != "[]" {
+		t.Errorf("loader, game version and build = %s, want all empty for a server from before M5", got)
+	}
+
+	tests := []struct {
+		name    string
+		give    string
+		wantErr bool
+	}{
+		{name: "vanilla", give: `UPDATE servers SET loader = 'vanilla', game_version = '26.4', build = ''`},
+		{name: "fabric", give: `UPDATE servers SET loader = 'fabric'`},
+		{name: "paper", give: `UPDATE servers SET loader = 'paper'`},
+		{name: "forge", give: `UPDATE servers SET loader = 'forge'`},
+		{name: "neoforge", give: `UPDATE servers SET loader = 'neoforge'`},
+		{name: "a jar of its own", give: `UPDATE servers SET loader = ''`},
+		{name: "unknown loader", give: `UPDATE servers SET loader = 'quilt'`, wantErr: true},
+		{name: "usage of a server that is gone", give: `INSERT INTO deleted_usage VALUES
+			(99, 'gone', 'ana', '2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z', 1024)`},
+		{name: "a run without an end", give: `INSERT INTO deleted_usage VALUES
+			(99, 'gone', 'ana', '2026-01-01T00:00:00Z', NULL, 1024)`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := db.ExecContext(ctx, tt.give); (err != nil) != tt.wantErr {
+				t.Errorf("%s: %v, want error %t", tt.give, err, tt.wantErr)
 			}
 		})
 	}
