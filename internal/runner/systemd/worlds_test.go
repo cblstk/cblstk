@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -99,6 +100,78 @@ func TestRunnerRefusesToRestoreARunningServer(t *testing.T) {
 		t.Error("the files unit started for a running server")
 	}
 	wantTree(t, f.world(1), map[string]string{jar: "", templateMarker: ""})
+}
+
+func TestRunnerRemovesAWorld(t *testing.T) {
+	f := newFakeSystemd(t)
+	r := f.runner()
+	t.Setenv("FAKEMC_CRASH_AFTER", "1ms")
+	spec := newTemplateSpec(t, 1)
+	inst, err := r.Start(t.Context(), spec)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	collect(inst).waitClosed(t)
+	_, _ = waitExit(t, inst)
+	if got := f.state("cblstk-server@1.service"); got != "failed" {
+		t.Fatalf("the crashed server's unit is %s, want failed", got)
+	}
+
+	for range 2 { // again after a delete that failed later on
+		if err := r.Remove(t.Context(), spec); err != nil {
+			t.Fatalf("Remove: %v", err)
+		}
+	}
+
+	if _, err := os.Lstat(f.world(1)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the world: %v, want it gone", err)
+	}
+	if got := f.callsOf("clean"); len(got) == 0 || !slices.Equal(got[0], []string{"clean", "--what=state", "cblstk-server@1.service"}) {
+		t.Errorf("cleans = %q, want the state of the server's unit", got)
+	}
+	var reset []string
+	for _, call := range f.callsOf("reset-failed") {
+		reset = append(reset, call[1])
+	}
+	if !slices.Contains(reset, "cblstk-files@1.service") {
+		t.Errorf("reset-failed = %q, want the files unit forgotten too", reset)
+	}
+	wantTree(t, spec.Dir, map[string]string{jar: ""}) // the template is the node's to remove
+}
+
+func TestRunnerRefusesToRemove(t *testing.T) {
+	tests := []struct {
+		name    string
+		id      int64
+		units   map[string]*fakeUnit
+		failing string
+		want    string
+	}{
+		{name: "a running server", id: 2, units: map[string]*fakeUnit{"cblstk-server@2.service": {active: "active"}}, want: "active"},
+		{name: "a server being backed up", id: 2, units: map[string]*fakeUnit{"cblstk-files@2.service": {active: "activating"}}, want: "activating"},
+		{name: "no ID", id: 0, want: runner.ErrInvalidSpec.Error()},
+		{name: "systemd that says no", id: 2, failing: "clean", want: "Access denied"},
+		{name: "a state it can't read", id: 2, failing: "show", want: "Access denied"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSystemd(t)
+			for name, u := range tt.units {
+				f.units[name] = u
+			}
+			writeFiles(t, f.world(2), map[string]string{"world/level.dat": "level"})
+			if tt.failing != "" {
+				f.fail[tt.failing] = errors.New("Access denied")
+			}
+
+			err := f.runner().Remove(t.Context(), runner.Spec{ID: tt.id})
+
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Remove = %v, want an error with %q", err, tt.want)
+			}
+			wantTree(t, f.world(2), map[string]string{"world/level.dat": "level"})
+		})
+	}
 }
 
 func TestRunnerFailsWhatTheFilesUnitFails(t *testing.T) {

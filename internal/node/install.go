@@ -11,11 +11,11 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
 )
@@ -68,9 +68,9 @@ func (n *Local) install(dir string, d nodeapi.Download) (err error) {
 // makeServerDir opens dir, which must be strictly inside servers, and makes
 // it first if it is missing. No symlink leads it out of servers.
 func makeServerDir(servers, dir string) (*os.Root, error) {
-	rel, err := filepath.Rel(servers, dir)
-	if err != nil || rel == "." || !filepath.IsLocal(rel) {
-		return nil, fmt.Errorf("directory %s is not inside %s", dir, servers)
+	rel, err := runner.RelDir(servers, dir)
+	if err != nil {
+		return nil, err
 	}
 	root, err := os.OpenRoot(servers)
 	if err != nil {

@@ -114,6 +114,7 @@ type fakeRunner struct {
 	packs    []runner.Spec // what Pack was asked for
 	restores []runner.Spec // what Restore was asked for
 	restored string        // what Restore read last
+	removes  []runner.Spec // what Remove was asked for
 }
 
 func (r *fakeRunner) Start(_ context.Context, s runner.Spec) (runner.Instance, error) {

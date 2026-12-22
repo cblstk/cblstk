@@ -11,14 +11,18 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
 )
 
-// Worlds is a runner that can pack its servers' worlds into backups and
-// restore them. Both stop when ctx ends.
+// Worlds is a runner that can pack its servers' worlds into backups, restore
+// them and remove them. Packing and restoring stop when ctx ends.
 type Worlds interface {
 	// Pack writes the world of s to w, as world.Pack does.
 	Pack(ctx context.Context, s Spec, w io.Writer) error
 	// Restore replaces the world of s with the backup r holds, as
 	// world.Restore does. The server must not be running.
 	Restore(ctx context.Context, s Spec, r io.Reader) error
+	// Remove removes the world of s for good. The server must not be
+	// running. A world that is not there is no error, so a removal that
+	// failed halfway can be tried again.
+	Remove(ctx context.Context, s Spec) error
 }
 
 var _ Worlds = (*Process)(nil)
@@ -37,6 +41,19 @@ func (p *Process) Restore(ctx context.Context, s Spec, r io.Reader) error {
 	return p.inWorld(ctx, s, func(dir *os.Root) error {
 		return world.Restore(ctxReader{ctx: ctx, r: r}, dir)
 	})
+}
+
+// Remove removes s.Dir, which must be inside the root: here a server's
+// world is its directory. As in Restore, the caller makes sure the server is
+// not running.
+func (p *Process) Remove(ctx context.Context, s Spec) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := RemoveDir(p.Root, s.Dir); err != nil {
+		return fmt.Errorf("remove world: %w", err)
+	}
+	return nil
 }
 
 // inWorld calls f with the world of s, once s.Dir is checked.

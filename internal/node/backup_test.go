@@ -76,6 +76,14 @@ func (r *fakeRunner) Restore(ctx context.Context, s runner.Spec, backup io.Reade
 	return err
 }
 
+// Remove returns r.err, as Start does.
+func (r *fakeRunner) Remove(_ context.Context, s runner.Spec) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.removes = append(r.removes, s)
+	return r.err
+}
+
 func (r *fakeRunner) setWorld(world string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
