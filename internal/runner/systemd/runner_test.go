@@ -534,6 +534,34 @@ func TestRunnerStopWhileStarting(t *testing.T) {
 	}
 }
 
+// TestRunnerInstallsInTheUnit: the unit's own supervisor runs the installer,
+// so it has the server's user and sandbox, and only on the first start.
+func TestRunnerInstallsInTheUnit(t *testing.T) {
+	const argsFile = "libraries/net/fake/1/unix_args.txt"
+	t.Setenv("FAKEMC_INSTALLS", argsFile)
+	f := newFakeSystemd(t)
+	r := f.runner()
+	spec := newTemplateSpec(t, 5)
+	spec.ArgsFile = argsFile
+	for _, wantInstall := range []bool{true, false} {
+		inst, err := r.Start(t.Context(), spec)
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		out := collect(inst)
+		out.waitFor(t, doneLine)
+		if err := inst.Stop(t.Context()); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		out.waitClosed(t)
+		got := out.String()
+		if strings.Contains(got, "--installServer") != wantInstall || !strings.Contains(got, "@"+argsFile) {
+			t.Errorf("console:\n%s\nwant the server from its args file, installed first: %t", got, wantInstall)
+		}
+	}
+	wantTree(t, spec.Dir, map[string]string{jar: ""}) // the template gets nothing of it
+}
+
 func TestRunnerStartRefuses(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -546,6 +574,7 @@ func TestRunnerStartRefuses(t *testing.T) {
 		{name: "no java", change: func(s *runner.Spec) { s.JavaPath = "" }, wantErr: runner.ErrInvalidSpec},
 		{name: "no port", change: func(s *runner.Spec) { s.Port = 0 }, wantErr: runner.ErrInvalidSpec},
 		{name: "no jar in the template", change: func(s *runner.Spec) { s.Jar = "other.jar" }, wantErr: runner.ErrInvalidSpec},
+		{name: "an args file outside libraries", change: func(s *runner.Spec) { s.ArgsFile = "../unix_args.txt" }, wantErr: runner.ErrInvalidSpec},
 		{name: "systemd refuses the memory limit", change: func(*runner.Spec) {}, failing: "set-property"},
 	}
 	for _, tt := range tests {

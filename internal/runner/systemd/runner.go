@@ -100,6 +100,9 @@ func checkSpec(s runner.Spec) error {
 	if err := runner.CheckPort(s.Port); err != nil {
 		return err
 	}
+	if err := runner.CheckArgsFile(s.ArgsFile); err != nil {
+		return err
+	}
 	return runner.CheckJar(s.Dir, s.Jar)
 }
 
