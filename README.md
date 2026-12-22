@@ -7,7 +7,7 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> Status: early development, M5 built but not released (the latest release is v0.4.2): the
+> Status: early development, M5 released (the latest release is v0.5.0): the
 > panel creates, upgrades and deletes servers (Vanilla, Fabric, Paper, Forge, NeoForge), starts
 > and stops them, and shows a live console and stats in the browser, with local accounts,
 > two-factor login and per-server roles. It backs worlds up by hand or on a schedule,
@@ -407,7 +407,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M2](docs/plans/M2.md) | Accounts, two-factor login, sessions, per-server roles, admin pages, running behind a reverse proxy | done, released as v0.2.0 |
 | [M3](docs/plans/M3.md) | The systemd runner (memory limit and a dedicated user per server), servers that outlive cblstk, the panel on a Unix socket, install.sh and update.sh | done, released as v0.3.0; v0.3.1 fixes what the first install on a Pi found |
 | [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | done, released as v0.4.0; v0.4.1 and v0.4.2 fix live backups and the backup buttons |
-| [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | built, not released yet |
+| [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | released as v0.5.0 |
 | M6 | Server files: a `server.properties` editor and a file manager | later |
 | M7 | Modrinth mods and modpacks | later |
 | M8 | OIDC login (Forgejo) | later |
