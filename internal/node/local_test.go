@@ -110,7 +110,7 @@ type fakeRunner struct {
 	// its worlds, in backup_test.go
 	world    string        // what Pack writes
 	packErr  error         // what Pack returns instead
-	hold     chan struct{} // Pack and Restore wait for it to close, when set
+	hold     chan struct{} // Pack, Restore and Remove wait for it to close, when set
 	packs    []runner.Spec // what Pack was asked for
 	restores []runner.Spec // what Restore was asked for
 	restored string        // what Restore read last

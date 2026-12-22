@@ -44,6 +44,12 @@ type API interface {
 	// installed. Backups says how it went.
 	InstallServer(ctx context.Context, s Server, d Download) error
 
+	// DeleteServer removes s's world, directory and backups for good, and
+	// forgets s. It returns once they are gone. Only a server without a
+	// process or a task is deleted. After an error it can be called again,
+	// whatever is left.
+	DeleteServer(ctx context.Context, s Server) error
+
 	// Backup starts a backup of s's world, of kind, and returns; a running
 	// server's world is saved first. Backups says how it went.
 	Backup(ctx context.Context, s Server, kind BackupKind) error

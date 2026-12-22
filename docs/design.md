@@ -182,6 +182,7 @@
 - M4: UpdateServer, SleepServer, Backup, Backups, OpenBackup, RestoreBackup, DeleteBackup; a
 	server's spec carries its port and sleep setting, and its status the task running
 - M5: InstallServer and DeleteServer; a spec carries its args file, and a task can be `install`
+	or `delete`
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)

@@ -119,6 +119,10 @@ func TestBackupsView(t *testing.T) {
 	if v = backupsView(owner, stopped, busy, nil, backupNote{}); v.Task != "Installing..." || v.CanBackUp {
 		t.Errorf("while an install runs: %+v", v)
 	}
+	busy.Task = nodeapi.TaskDelete
+	if v = backupsView(owner, stopped, busy, nil, backupNote{}); v.Task != "Deleting the server..." || v.CanBackUp {
+		t.Errorf("while a delete runs: %+v", v)
+	}
 	v = backupsView(owner, panel.Server{ID: 1, State: nodeapi.StateStarting, Role: panel.RoleOwner}, twoBackups(), nil, backupNote{})
 	if v.CanBackUp || v.Rows[0].CanRestore {
 		t.Errorf("while starting: %+v; want nothing enabled", v)

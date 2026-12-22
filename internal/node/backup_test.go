@@ -36,19 +36,16 @@ func saveWorld(t *testing.T, inst *fakeInstance) {
 }
 
 // The fake runner's worlds: Pack writes r.world, Restore keeps what it
-// read. Both wait for r.hold to close, when it is set.
+// read, and Remove what it was asked for. All wait for r.hold to close, when
+// it is set.
 
 func (r *fakeRunner) Pack(ctx context.Context, s runner.Spec, w io.Writer) error {
 	r.mu.Lock()
 	r.packs = append(r.packs, s)
 	world, err, hold := r.world, r.packErr, r.hold
 	r.mu.Unlock()
-	if hold != nil {
-		select {
-		case <-hold:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	if err := waitHold(ctx, hold); err != nil {
+		return err
 	}
 	if err != nil {
 		return err
@@ -61,12 +58,8 @@ func (r *fakeRunner) Restore(ctx context.Context, s runner.Spec, backup io.Reade
 	r.mu.Lock()
 	hold := r.hold
 	r.mu.Unlock()
-	if hold != nil {
-		select {
-		case <-hold:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	if err := waitHold(ctx, hold); err != nil {
+		return err
 	}
 	data, err := io.ReadAll(backup)
 	r.mu.Lock()
@@ -76,8 +69,28 @@ func (r *fakeRunner) Restore(ctx context.Context, s runner.Spec, backup io.Reade
 	return err
 }
 
-// Remove returns r.err, as Start does.
-func (r *fakeRunner) Remove(_ context.Context, s runner.Spec) error {
+// waitHold waits for hold to close, unless it is nil, or for ctx to end.
+func waitHold(ctx context.Context, hold <-chan struct{}) error {
+	if hold == nil {
+		return nil
+	}
+	select {
+	case <-hold:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Remove returns r.err, as Start does, and leaves s.Dir alone, as the
+// systemd runner does.
+func (r *fakeRunner) Remove(ctx context.Context, s runner.Spec) error {
+	r.mu.Lock()
+	hold := r.hold
+	r.mu.Unlock()
+	if err := waitHold(ctx, hold); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.removes = append(r.removes, s)
@@ -90,7 +103,7 @@ func (r *fakeRunner) setWorld(world string, err error) {
 	r.world, r.packErr = world, err
 }
 
-// holdWorlds makes Pack and Restore wait until the returned func is called.
+// holdWorlds makes Pack, Restore and Remove wait until the returned func is called.
 func (r *fakeRunner) holdWorlds() (release func()) {
 	hold := make(chan struct{})
 	r.mu.Lock()

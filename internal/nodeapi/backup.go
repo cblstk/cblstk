@@ -17,6 +17,7 @@ const (
 	TaskBackup  Task = "backup"
 	TaskRestore Task = "restore"
 	TaskInstall Task = "install"
+	TaskDelete  Task = "delete"
 )
 
 // BackupKind says who asked for a backup: someone, by hand, or the

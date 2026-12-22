@@ -109,6 +109,10 @@ func (f *fakeNode) InstallServer(_ context.Context, s nodeapi.Server, d nodeapi.
 	return f.task("install %d %s", s.ID, d.File())
 }
 
+func (f *fakeNode) DeleteServer(_ context.Context, s nodeapi.Server) error {
+	return f.task("delete server %d", s.ID)
+}
+
 func (f *fakeNode) Backup(_ context.Context, s nodeapi.Server, kind nodeapi.BackupKind) error {
 	return f.task("backup %d %v", s.ID, kind)
 }

@@ -114,6 +114,8 @@ func taskLine(t nodeapi.Task) string {
 		return "Restoring a backup..."
 	case nodeapi.TaskInstall:
 		return "Installing..."
+	case nodeapi.TaskDelete:
+		return "Deleting the server..."
 	}
 	return ""
 }
