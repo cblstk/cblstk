@@ -281,6 +281,20 @@ func internalError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err
 	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
+// maxForm caps the body of a form.
+const maxForm = 4 << 10
+
+// readForm parses r's form into r.PostForm. It answers 400 itself, and
+// reports false, when the form is broken or too big.
+func readForm(w http.ResponseWriter, r *http.Request) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
 // pathID reads a positive server id from the path.
 func pathID(r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

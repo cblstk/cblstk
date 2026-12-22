@@ -160,9 +160,7 @@ func (p *pages) backupAction(verb string, act backupAct) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, "bad form", http.StatusBadRequest)
+		if !readForm(w, r) {
 			return
 		}
 		by := actor(r)

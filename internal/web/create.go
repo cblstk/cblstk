@@ -73,9 +73,7 @@ func (p *pages) newServerVersions(w http.ResponseWriter, r *http.Request) {
 // createServer creates the server the form describes and goes to its page.
 // What the panel refuses comes back as typed, with every problem.
 func (p *pages) createServer(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+	if !readForm(w, r) {
 		return
 	}
 	form := r.PostForm
