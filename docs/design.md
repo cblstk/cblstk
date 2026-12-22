@@ -1,4 +1,4 @@
-# Design - M0 to M4
+# Design - M0 to M5
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -10,14 +10,19 @@
 	outlive cblstk) and installing on a Raspberry Pi; details in docs/plans/M3.md
 - M4: server stats, backups (by hand or scheduled; download, restore, delete) and servers
 	that sleep when empty and wake when a player joins; details in docs/plans/M4.md
+- M5: a server's whole lifecycle in the panel and the CLI: create (the jar or installer
+	downloaded for the chosen loader and version), edit, upgrade and delete; details in
+	docs/plans/M5.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
 	disabled, created_at)  -- users are disabled, never deleted
 - sessions(token_hash, user_id, created_at, last_seen_at, expires_at)  -- SHA-256 of the token
 - servers(id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb,
-	state, sleep_after_min, backup_every_h, backup_keep, created_at)  -- AUTOINCREMENT ids
-	(M4): an id is never reused, so a new server never inherits another's world or backups
+	state, sleep_after_min, backup_every_h, backup_keep, loader, game_version, build,
+	created_at)  -- AUTOINCREMENT ids (M4): an id is never reused, so a new server never
+	inherits another's world or backups. loader is '' for a CLI server with its own jar (M5).
+	Deleting a server deletes its row and every row about it, usage and audit_log included
 - server_roles(user_id, server_id, role)  -- owner | operator | viewer
 - nodes(id, name, api_url, token_hash)    -- one row "local" in v1
 - usage(server_id, started_at, stopped_at, mem_limit_mb)  -- for quotas/billing later
@@ -45,6 +50,10 @@
 | see backups, back up now | | yes | yes | yes |
 | download, restore, delete a backup | | | yes | yes |
 | change sleep and backup settings | | | yes | yes |
+| create a server (with an optional owner) | | | | yes |
+| rename, upgrade to a newer version or build, retry an install | | | yes | yes |
+| change memory, port, Java path and arguments | | | | yes |
+| delete a server | | | | yes |
 | manage users | | | | yes |
 
 - Exposure: loopback only by default. With `-public-url https://...` cblstk listens on any
@@ -115,6 +124,26 @@
 	schedule and prunes only scheduled backups. A server that has not run since its last backup
 	is not backed up again
 
+## Creating, upgrading and deleting (M5, details in docs/plans/M5.md)
+- Loaders: Vanilla, Fabric and Paper are one jar, run with `-jar`. Forge (MC 1.17 on) and
+	NeoForge (1.20.2 on) are an installer: the server's own process runs it once on the first
+	start after an install or upgrade, inside the server's sandbox, then starts the server
+	from its args file (`@libraries/.../unix_args.txt`). It shows as `starting`
+- internal/loaders reads each loader's metadata. The panel lists versions and pins a build;
+	the node downloads it as a task (`install`): https only, from a fixed list of hosts, at most
+	256 MiB, checked against the source's hash where it has one, written to `.part` and renamed.
+	It writes `eula.txt` once an admin has accepted the EULA. "Needs Java N" comes from
+	Mojang's version JSON; the Java path stays the admin's choice
+- A server the panel creates lives in `<data>/servers/<id>`. Ports are unique among servers.
+	An upgrade keeps the loader and must be newer: Minecraft can't load a world a newer version
+	saved
+- Delete: a stopped, crashed or sleeping server, by an admin who types its name. The node
+	removes the world (under systemd `systemctl clean --what=state`, the polkit rule's `clean`
+	verb for server units only), the template or dir and the backups; then the panel deletes
+	every row about it and audits the deletion with no server id
+- The CLI asks the running cblstk on `<data>/control.sock` (0600, the peer's UID must be
+	cblstk's), as the CLI actor, through the same panel methods as the web
+
 ## Stats (M4)
 - The node samples every server with a process every 10 s: memory (cgroup memory.current, or
 	the RSS of its processes without a memory controller), CPU, and players by a Server List
@@ -134,6 +163,8 @@
 	the player to join again. Stop on a sleeping server lets the port go. The panel's port is the
 	server's real one: the runner passes `--port`
 - Each start/stop writes a usage row
+- Create (M5): a new server is stopped, with an install task; a start waits for it (busy).
+	Delete (M5) only from stopped, crashed or sleeping
 
 ## Console transport
 - WebSocket at /servers/{id}/console
@@ -144,10 +175,14 @@
 - ListServers, StartServer, StopServer, SendCommand, StreamConsole, Stats, Watch
 - M4: UpdateServer, SleepServer, Backup, Backups, OpenBackup, RestoreBackup, DeleteBackup; a
 	server's spec carries its port and sleep setting, and its status the task running
+- M5: InstallServer and DeleteServer; a spec carries its args file, and a task can be `install`
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
-- M5 the server's whole lifecycle in the panel: create (the jar downloaded for the chosen
-	version and loader), edit and delete; Modrinth, OIDC, Docker image. Deleting needs the node
-	to remove the server's files (a node API change; under systemd through the files unit);
-	ids are never reused since M4
+- M6 server files: the files unit reads and writes a world for the node; a `server.properties`
+	editor, a file manager, and clearing what an upgrade left behind (an old jar, old libraries)
+- M7 Modrinth, built on M6's file access; it knows which mods are server-side only
+- M8 OIDC login (Forgejo)
+- M9 the Docker image
+
+M8 and M9 depend on neither M6 nor M7 and can move up
