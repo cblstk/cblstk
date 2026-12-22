@@ -13,7 +13,6 @@ import (
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/control"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/db"
-	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/node"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
@@ -93,7 +92,7 @@ func openStack(ctx context.Context, dataDir string, kind runnerKind, backupMaxMB
 	if err != nil {
 		return nil, err
 	}
-	st.panel, err = panel.New(ctx, database, st.node, panel.Options{Servers: serversDir, Loaders: loaders.NewClient(), Log: log})
+	st.panel, err = panel.New(ctx, database, st.node, panel.Options{Servers: serversDir, Loaders: newLoaders(), Log: log})
 	if err != nil {
 		return nil, err
 	}

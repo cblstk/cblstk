@@ -38,7 +38,7 @@ Commands:
   all       run the panel and a local node in one process
   panel     run the panel only
   node      run a node only
-  server    add and list servers
+  server    create, edit, delete, add and list servers
   user      manage users and their roles on servers
   units     write the systemd unit files, the polkit rule and the sysusers file
   version   print version information

@@ -15,26 +15,36 @@ import (
 const serverUsage = `Usage: cblstk server <command> [flags]
 
 Commands:
-  add    add a server
-  list   list every server
+  create     create a server: its software is downloaded and installed
+  edit       rename, upgrade or change a server
+  install    install a server's software again, after a failed install
+  delete     delete a server, its world and its backups
+  versions   list the Minecraft versions a loader has
+  add        add a server with a jar of its own
+  list       list every server
+
+create, edit, install and delete ask the running cblstk, so run them as the
+user it runs as.
 
 Run "cblstk server <command> -h" for a command's flags.
 `
+
+// serverCommands are the commands of cblstk server, by name.
+var serverCommands = map[string]command{
+	"create": runServerCreate, "edit": runServerEdit, "install": runServerInstall, "delete": runServerDelete,
+	"versions": runServerVersions, "add": runServerAdd, "list": runServerList,
+}
 
 func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, serverUsage)
 		return exitUsage
 	}
-	switch cmd := args[0]; cmd {
-	case "add":
-		return runServerAdd(ctx, args[1:], stdout, stderr)
-	case "list":
-		return runServerList(ctx, args[1:], stdout, stderr)
-	default:
-		fmt.Fprintf(stderr, "cblstk: unknown server command %q\n\n%s", cmd, serverUsage)
-		return exitUsage
+	cmd, ok := serverCommands[args[0]]
+	if !ok {
+		return usageError(stderr, "cblstk: unknown server command %q\n\n%s", args[0], serverUsage)
 	}
+	return cmd(ctx, args[1:], stdout, stderr)
 }
 
 func runServerAdd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
