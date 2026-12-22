@@ -49,7 +49,7 @@ func openAdopting(t *testing.T, insts map[int64]*detachable) (*Local, *persisten
 	for id, inst := range insts {
 		r.running = append(r.running, runner.Adopted{ID: id, Inst: inst})
 	}
-	n, err := Open(context.Background(), r, Options{Backups: t.TempDir()})
+	n, err := Open(context.Background(), r, Options{Servers: t.TempDir(), Backups: t.TempDir()})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -111,13 +111,13 @@ func TestOpenTakesBackRunningServers(t *testing.T) {
 
 func TestOpenReportsTheRunner(t *testing.T) {
 	r := &persistentRunner{err: errors.New("Failed to connect to bus")}
-	if _, err := Open(context.Background(), r, Options{Backups: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "bus") {
+	if _, err := Open(context.Background(), r, Options{Servers: t.TempDir(), Backups: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "bus") {
 		t.Errorf("Open = %v, want the runner's error", err)
 	}
 }
 
 func TestOpenWithAPlainRunnerRunsNothing(t *testing.T) {
-	n, err := Open(context.Background(), &fakeRunner{}, Options{Backups: t.TempDir()})
+	n, err := Open(context.Background(), &fakeRunner{}, Options{Servers: t.TempDir(), Backups: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

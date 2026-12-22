@@ -9,13 +9,14 @@ import (
 	"regexp"
 	"sync"
 	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
 )
 
 const (
 	maxMetadata  = 16 << 20 // bytes of one response
 	fetchTimeout = 20 * time.Second
 	cacheFor     = time.Hour
-	userAgent    = "cblstk (https://git.h0stb3rry.org/cblstk/cblstk)"
 )
 
 // versionPattern is what a version or a build looks like. Both end up in
@@ -90,7 +91,7 @@ func (c *Client) fetch(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", version.UserAgent)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err

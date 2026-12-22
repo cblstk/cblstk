@@ -115,6 +115,10 @@ func TestBackupsView(t *testing.T) {
 	if v.Refresh != "every 2s, server-state from:body" || v.Task != "Restoring a backup..." || v.CanBackUp || v.Rows[0].CanRestore {
 		t.Errorf("while a restore runs: %+v", v)
 	}
+	busy.Task = nodeapi.TaskInstall
+	if v = backupsView(owner, stopped, busy, nil, backupNote{}); v.Task != "Installing..." || v.CanBackUp {
+		t.Errorf("while an install runs: %+v", v)
+	}
 	v = backupsView(owner, panel.Server{ID: 1, State: nodeapi.StateStarting, Role: panel.RoleOwner}, twoBackups(), nil, backupNote{})
 	if v.CanBackUp || v.Rows[0].CanRestore {
 		t.Errorf("while starting: %+v; want nothing enabled", v)
@@ -152,6 +156,7 @@ func TestLastLine(t *testing.T) {
 		{name: "restored", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: at}, want: "Restored the backup of 2026-12-15 10:30:00 UTC, at 2026-12-15 11:02 UTC."},
 		{name: "backup failed", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, Backup: manualName, At: at, Failed: true}, want: "The last backup failed, at 2026-12-15 11:02 UTC."},
 		{name: "restore failed", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: at, Failed: true}, want: "The last restore failed, at 2026-12-15 11:02 UTC."},
+		{name: "installed", last: nodeapi.LastTask{Task: nodeapi.TaskInstall, At: at}, want: "Installed at 2026-12-15 11:02 UTC."},
 		{name: "in another zone", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, At: at.In(time.FixedZone("CET", 3600))}, want: "Backed up at 2026-12-15 11:02 UTC."},
 	}
 	for _, tt := range tests {

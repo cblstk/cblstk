@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"runtime"
 	"slices"
 	"sync"
@@ -28,7 +29,7 @@ type Local struct {
 	runner      runner.Runner
 	cfg         config
 	supervisors sync.WaitGroup // and the sampler
-	tasks       sync.WaitGroup // backups and restores
+	tasks       sync.WaitGroup // backups, restores and installs
 	// background is the sampler's and the tasks' context, which Shutdown
 	// ends with stopBackground.
 	background     context.Context
@@ -42,8 +43,8 @@ type Local struct {
 
 var _ nodeapi.API = (*Local)(nil)
 
-// config is how a node samples its servers and keeps their backups. Tests
-// set their own.
+// config is how a node samples its servers, keeps their backups and installs
+// them. Tests set their own.
 type config struct {
 	sampleEvery time.Duration // 0: only when the test calls sample
 	ping        pingFunc
@@ -55,11 +56,20 @@ type config struct {
 	minFree     uint64 // bytes a backup leaves free on its filesystem
 	free        func(dir string) (uint64, error)
 	saveTimeout time.Duration // 0: saveTimeout
-	log         *slog.Logger
+
+	servers        string            // the directory every server's directory is in
+	installMax     int64             // bytes one jar may take; 0: installMaxBytes
+	installTimeout time.Duration     // 0: installTimeout
+	transport      http.RoundTripper // what downloads go through; nil: http.DefaultTransport
+
+	log *slog.Logger
 }
 
 // Options are how Open sets up a node.
 type Options struct {
+	// Servers is the directory every server's directory is in: a server is
+	// installed nowhere else.
+	Servers string
 	// Backups is the directory each server's backups go in, by ID. Open
 	// makes it, mode 0700.
 	Backups string
@@ -83,7 +93,7 @@ type server struct {
 	sleepAfterExit bool         // inst is stopping to sleep
 	sleeper        net.Listener // the port it holds while it sleeps
 
-	task nodeapi.Task     // the backup or restore it runs, if any
+	task nodeapi.Task     // what it does to the server's files, if anything
 	last nodeapi.LastTask // how its last task ended
 }
 
@@ -103,6 +113,9 @@ func Open(ctx context.Context, r runner.Runner, opts Options) (*Local, error) {
 	if opts.Backups == "" {
 		return nil, errors.New("open node: no backups directory")
 	}
+	if opts.Servers == "" {
+		return nil, errors.New("open node: no servers directory")
+	}
 	return open(ctx, r, config{
 		sampleEvery: sampleEvery,
 		ping:        mcproto.Ping,
@@ -111,6 +124,7 @@ func Open(ctx context.Context, r runner.Runner, opts Options) (*Local, error) {
 		backups:     opts.Backups,
 		backupMax:   int64(opts.BackupMaxMB) << 20,
 		minFree:     minFreeBytes,
+		servers:     opts.Servers,
 		log:         opts.Log,
 	})
 }
@@ -118,6 +132,8 @@ func Open(ctx context.Context, r runner.Runner, opts Options) (*Local, error) {
 func open(ctx context.Context, r runner.Runner, cfg config) (*Local, error) {
 	cfg.backupMax = cmp.Or(cfg.backupMax, DefaultBackupMaxMB<<20)
 	cfg.saveTimeout = cmp.Or(cfg.saveTimeout, saveTimeout)
+	cfg.installMax = cmp.Or(cfg.installMax, installMaxBytes)
+	cfg.installTimeout = cmp.Or(cfg.installTimeout, installTimeout)
 	if cfg.free == nil {
 		cfg.free = freeSpace
 	}
@@ -323,7 +339,7 @@ func stopInBackground(inst runner.Instance) {
 	go func() { _ = inst.Stop(context.Background()) }()
 }
 
-// Shutdown ends every backup and restore, then lets go of every server
+// Shutdown ends every backup, restore and install, then lets go of every server
 // that outlives the node (runner.Detacher) and stops the others. A
 // sleeping server lets its port go and stays sleeping. It waits
 // until they have exited and their last state changes are queued, or until

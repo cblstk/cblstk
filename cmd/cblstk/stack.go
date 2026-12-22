@@ -79,7 +79,7 @@ func openStack(ctx context.Context, dataDir string, kind runnerKind, backupMaxMB
 		_ = database.Close()
 		return nil, err
 	}
-	nd, err := node.Open(ctx, r, node.Options{Backups: filepath.Join(data, "backups"), BackupMaxMB: backupMaxMB, Log: log})
+	nd, err := node.Open(ctx, r, node.Options{Servers: serversDir, Backups: filepath.Join(data, "backups"), BackupMaxMB: backupMaxMB, Log: log})
 	if err != nil {
 		_ = database.Close()
 		return nil, err

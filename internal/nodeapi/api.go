@@ -38,6 +38,12 @@ type API interface {
 	// Watch returns every state change from now on, until ctx ends.
 	Watch(ctx context.Context) <-chan StateEvent
 
+	// InstallServer starts downloading d into s's directory, which it makes
+	// if it is missing, and returns. It accepts the Minecraft EULA there: the
+	// panel asks an admin first. Only a server without a process is
+	// installed. Backups says how it went.
+	InstallServer(ctx context.Context, s Server, d Download) error
+
 	// Backup starts a backup of s's world, of kind, and returns; a running
 	// server's world is saved first. Backups says how it went.
 	Backup(ctx context.Context, s Server, kind BackupKind) error

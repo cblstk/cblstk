@@ -105,6 +105,10 @@ func (f *fakeNode) Stats(context.Context, int64) (nodeapi.Stats, error) {
 	return f.stats, f.statsErr
 }
 
+func (f *fakeNode) InstallServer(_ context.Context, s nodeapi.Server, d nodeapi.Download) error {
+	return f.task("install %d %s", s.ID, d.File())
+}
+
 func (f *fakeNode) Backup(_ context.Context, s nodeapi.Server, kind nodeapi.BackupKind) error {
 	return f.task("backup %d %v", s.ID, kind)
 }
@@ -130,7 +134,7 @@ func (f *fakeNode) DeleteBackup(_ context.Context, id int64, name nodeapi.Backup
 	return f.task("delete %d %v", id, name)
 }
 
-// task records a backup call and returns f.err.
+// task records a call that starts a task or works on a backup and returns f.err.
 func (f *fakeNode) task(format string, args ...any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

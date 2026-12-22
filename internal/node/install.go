@@ -1,0 +1,169 @@
+package node
+
+import (
+	"context"
+	"crypto/sha1" // Mojang and the mavens publish nothing stronger
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
+)
+
+const (
+	// installMaxBytes caps one downloaded jar.
+	installMaxBytes = 256 << 20
+	// installTimeout bounds one download, its body included.
+	installTimeout = 15 * time.Minute
+	maxRedirects   = 5
+	eulaFile       = "eula.txt"
+)
+
+// InstallServer starts downloading d into s's directory, inside the servers
+// directory, and returns. The directory is made if it is missing, and an
+// eula.txt that accepts the EULA is written if it has none. The jar replaces
+// one of the same name only once it is whole and its hash is right. Backups
+// reports how it went.
+func (n *Local) InstallServer(_ context.Context, s nodeapi.Server, d nodeapi.Download) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	srv, err := n.idleServer(s.ID)
+	if err != nil {
+		return fmt.Errorf("install server %d: %w", s.ID, err)
+	}
+	n.startTask(srv, nodeapi.TaskInstall, nodeapi.BackupName{}, func() error { return n.install(s.Dir, d) })
+	return nil
+}
+
+// install downloads d into dir. It leaves no part file behind, not even one
+// of an install a crash cut short.
+func (n *Local) install(dir string, d nodeapi.Download) (err error) {
+	root, err := makeServerDir(n.cfg.servers, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, removeParts(root), root.Close()) }()
+	body, err := n.fetch(d)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = body.Close() }()
+	jar := &checkedReader{r: body, left: n.cfg.installMax, want: d.Hash(), sum: newHash(d.Hash())}
+	if err := world.CopyFile(root, d.File(), 0o600, time.Now(), jar); err != nil {
+		return fmt.Errorf("download %s: %w", d.URL(), err)
+	}
+	return acceptEULA(root)
+}
+
+// makeServerDir opens dir, which must be strictly inside servers, and makes
+// it first if it is missing. No symlink leads it out of servers.
+func makeServerDir(servers, dir string) (*os.Root, error) {
+	rel, err := filepath.Rel(servers, dir)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return nil, fmt.Errorf("directory %s is not inside %s", dir, servers)
+	}
+	root, err := os.OpenRoot(servers)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.MkdirAll(rel, 0o700); err != nil {
+		return nil, err
+	}
+	return root.OpenRoot(rel)
+}
+
+// removeParts removes the part files directly in root.
+func removeParts(root *os.Root) error {
+	parts, err := fs.Glob(root.FS(), "*"+world.PartSuffix)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, p := range parts {
+		errs = append(errs, root.Remove(p))
+	}
+	return errors.Join(errs...)
+}
+
+// fetch asks for d and returns its body, until the node shuts down or the
+// install's time is up.
+func (n *Local) fetch(d nodeapi.Download) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(n.background, http.MethodGet, d.URL(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", version.UserAgent)
+	client := &http.Client{Transport: n.cfg.transport, Timeout: n.cfg.installTimeout, CheckRedirect: checkRedirect}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("download %s: %s", d.URL(), resp.Status)
+	}
+	return resp.Body, nil
+}
+
+// checkRedirect lets a download go only where one may start.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	switch {
+	case len(via) > maxRedirects:
+		return fmt.Errorf("more than %d redirects", maxRedirects)
+	case !nodeapi.Downloadable(req.URL):
+		return fmt.Errorf("%w: a redirect to %s", nodeapi.ErrInvalidDownload, req.URL)
+	}
+	return nil
+}
+
+// newHash is the hash want is of: SHA-1, or else SHA-256.
+func newHash(want string) hash.Hash {
+	if strings.HasPrefix(want, "sha1:") {
+		return sha1.New()
+	}
+	return sha256.New()
+}
+
+// checkedReader reads r, and fails instead of ending when what it read is
+// not what want says, or as soon as it is more than left bytes.
+type checkedReader struct {
+	r    io.Reader
+	left int64
+	want string // as nodeapi.Download.Hash; "" for anything
+	sum  hash.Hash
+}
+
+func (c *checkedReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.sum.Write(p[:n]) // never fails
+	c.left -= int64(n)
+	switch {
+	case c.left < 0:
+		return 0, errors.New("the file is too big")
+	case errors.Is(err, io.EOF) && c.want != "":
+		if got := fmt.Sprintf("%x", c.sum.Sum(nil)); !strings.HasSuffix(c.want, ":"+got) {
+			return 0, fmt.Errorf("the file's hash is %s, want %s", got, c.want)
+		}
+	}
+	return n, err
+}
+
+// acceptEULA writes the eula.txt a server asks for, unless root has one.
+func acceptEULA(root *os.Root) error {
+	_, err := root.Lstat(eulaFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return world.CopyFile(root, eulaFile, 0o600, time.Now(), strings.NewReader("eula=true\n"))
+	}
+	return err
+}

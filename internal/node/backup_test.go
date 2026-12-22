@@ -756,8 +756,13 @@ func TestABackupDeletedWhileListedIsLeftOut(t *testing.T) {
 	}
 }
 
-func TestOpenWithoutABackupsDirectory(t *testing.T) {
-	if _, err := Open(t.Context(), &fakeRunner{}, Options{}); err == nil || !strings.Contains(err.Error(), "backups") {
-		t.Errorf("Open = %v, want an error naming the backups directory", err)
+func TestOpenNeedsItsDirectories(t *testing.T) {
+	for missing, opts := range map[string]Options{
+		"backups": {Servers: t.TempDir()},
+		"servers": {Backups: t.TempDir()},
+	} {
+		if _, err := Open(t.Context(), &fakeRunner{}, opts); err == nil || !strings.Contains(err.Error(), missing) {
+			t.Errorf("Open = %v, want an error naming the %s directory", err, missing)
+		}
 	}
 }
