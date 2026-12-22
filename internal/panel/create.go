@@ -25,6 +25,7 @@ const firstPort = 25565
 type Loaders interface {
 	Versions(ctx context.Context, l loaders.Loader) ([]string, error)
 	Resolve(ctx context.Context, l loaders.Loader, game string) (loaders.Pinned, nodeapi.Download, error)
+	Newer(ctx context.Context, from, to loaders.Pinned) (bool, error)
 }
 
 // CreateServer is a server to create, its software downloaded for it.

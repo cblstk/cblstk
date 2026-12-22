@@ -36,6 +36,7 @@ func TestServerAccess(t *testing.T) {
 	view := map[string]error{"admin": nil, "owner": nil, "operator": nil, "viewer": nil, "stranger": ErrNotFound}
 	control := map[string]error{"admin": nil, "owner": nil, "operator": nil, "viewer": ErrForbidden, "stranger": ErrNotFound}
 	own := map[string]error{"admin": nil, "owner": nil, "operator": ErrForbidden, "viewer": ErrForbidden, "stranger": ErrNotFound}
+	admin := map[string]error{"admin": nil, "owner": ErrForbidden, "operator": ErrForbidden, "viewer": ErrForbidden, "stranger": ErrNotFound}
 	name, err := nodeapi.ParseBackupName("20261215T103000Z-manual")
 	if err != nil {
 		t.Fatal(err)
@@ -81,11 +82,25 @@ func TestServerAccess(t *testing.T) {
 		{name: "SetSettings", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
 			return s.SetSettings(ctx, by, 1, ServerSettings{SleepAfterMin: 10, BackupEveryH: 6, BackupKeep: 3})
 		}},
+		{name: "rename", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.Edit(ctx, by, 1, Edit{Name: new("smp")})
+		}},
+		{name: "upgrade", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.Edit(ctx, by, 1, Edit{Game: new("26.4")})
+		}},
+		{name: "Edit memory", want: admin, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.Edit(ctx, by, 1, Edit{MemLimitMB: new(4096)})
+		}},
+		{name: "RetryInstall", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.RetryInstall(ctx, by, 1) }},
+		{name: "Upgrades", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			_, err := s.Upgrades(ctx, by, 1)
+			return err
+		}},
 	}
 	for _, act := range actions {
 		for who, want := range act.want {
 			t.Run(act.name+"/"+who, func(t *testing.T) {
-				f := newAccessFixture(t)
+				f := newEditFixture(t)
 				err := act.do(t.Context(), f.svc, accessActors[who])
 				if !errors.Is(err, want) || (want == nil && err != nil) {
 					t.Errorf("%s by %s: %v, want %v", act.name, who, err, want)

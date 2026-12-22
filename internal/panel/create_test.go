@@ -18,6 +18,8 @@ type fakeLoaders struct {
 	build string
 	err   error // returned by every lookup when set
 	asked int   // how many lookups there were
+
+	onResolve func() // called by Resolve when set
 }
 
 func (f *fakeLoaders) Versions(context.Context, loaders.Loader) ([]string, error) {
@@ -27,6 +29,9 @@ func (f *fakeLoaders) Versions(context.Context, loaders.Loader) ([]string, error
 
 func (f *fakeLoaders) Resolve(_ context.Context, l loaders.Loader, game string) (loaders.Pinned, nodeapi.Download, error) {
 	f.asked++
+	if f.onResolve != nil {
+		f.onResolve()
+	}
 	if f.err != nil {
 		return loaders.Pinned{}, nodeapi.Download{}, f.err
 	}
@@ -37,6 +42,12 @@ func (f *fakeLoaders) Resolve(_ context.Context, l loaders.Loader, game string) 
 	jar, _ := p.Files()
 	d, err := nodeapi.ParseDownload("https://maven.neoforged.net/"+jar, jar, "")
 	return p, d, err
+}
+
+// Newer goes by the order of games, then by the build.
+func (f *fakeLoaders) Newer(_ context.Context, from, to loaders.Pinned) (bool, error) {
+	older, newer := slices.Index(f.games, from.Game), slices.Index(f.games, to.Game)
+	return newer < older || newer == older && to.Build > from.Build, f.err
 }
 
 func validCreate() CreateServer {

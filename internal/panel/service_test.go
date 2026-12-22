@@ -40,6 +40,7 @@ type fakeNode struct {
 	statsErr  error
 	backups   map[int64]nodeapi.Backups // what Backups returns, by server
 	tasks     []string                  // the backup calls, as "backup 1 manual" or "delete 1 <name>"
+	taskErr   error                     // returned by the calls in tasks when set
 	sleeps    []nodeapi.Server          // what SleepServer was handed
 	sleepErr  error                     // returned by SleepServer when set
 	updateErr error                     // returned by UpdateServer when set
@@ -143,7 +144,7 @@ func (f *fakeNode) task(format string, args ...any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tasks = append(f.tasks, fmt.Sprintf(format, args...))
-	return f.err
+	return cmp.Or(f.taskErr, f.err)
 }
 
 func (f *fakeNode) Watch(context.Context) <-chan nodeapi.StateEvent {
@@ -196,7 +197,7 @@ func newFixtureNode(t *testing.T, node *fakeNode, seed ...string) *fixture {
 	}
 	f := &fixture{
 		db: database, node: node, logs: &bytes.Buffer{},
-		source: &fakeLoaders{games: []string{"26.4", "26.3"}, build: "7"},
+		source: &fakeLoaders{games: []string{"26.4", "26.3", "26.2"}, build: "7"},
 	}
 	log := slog.New(slog.NewTextHandler(f.logs, nil))
 	f.svc, err = New(ctx, database, f.node, Options{Servers: serversDir, Loaders: f.source, Log: log})

@@ -240,15 +240,8 @@ func nextID(ctx context.Context, tx *sql.Tx) (int64, error) {
 // insert stores srv, whose id is from nextID, unless another server holds
 // its name, port or directory.
 func insert(ctx context.Context, tx *sql.Tx, srv Server) error {
-	held, err := claims(ctx, tx)
-	if err != nil {
+	if err := (claim{name: srv.Name, dir: srv.Dir, port: srv.Port}).free(ctx, tx); err != nil {
 		return err
-	}
-	mine := claim{name: srv.Name, dir: srv.Dir, port: srv.Port}
-	for _, other := range held {
-		if err := mine.clash(other); err != nil {
-			return err
-		}
 	}
 	args, err := encodeArgs(srv.JavaArgs)
 	if err != nil {
@@ -261,6 +254,19 @@ func insert(ctx context.Context, tx *sql.Tx, srv Server) error {
 	return err
 }
 
+// update stores everything an edit or an install can change of srv.
+func update(ctx context.Context, tx *sql.Tx, srv Server) error {
+	args, err := encodeArgs(srv.JavaArgs)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE servers SET name = ?, jar = ?, java_path = ?, java_args = ?, port = ?, mem_limit_mb = ?,
+		loader = ?, game_version = ?, build = ? WHERE id = ?`,
+		srv.Name, srv.Jar, srv.JavaPath, args, srv.Port, srv.MemLimitMB,
+		srv.Software.Loader, srv.Software.Game, srv.Software.Build, srv.ID)
+	return err
+}
+
 // encodeArgs is how Java arguments are stored: JSON, "" for none.
 func encodeArgs(args []string) (string, error) {
 	if len(args) == 0 {
@@ -270,11 +276,26 @@ func encodeArgs(args []string) (string, error) {
 	return string(b), err
 }
 
-// claim is what one server holds and no other may.
+// claim is what one server holds and no other may. A zero field claims
+// nothing.
 type claim struct {
 	name string
 	dir  string // clean and absolute
 	port int
+}
+
+// free checks that no stored server holds anything of c.
+func (c claim) free(ctx context.Context, tx *sql.Tx) error {
+	held, err := claims(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, other := range held {
+		if err := c.clash(other); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // claims returns what every stored server holds.

@@ -26,6 +26,7 @@ type Service struct {
 	node       nodeapi.API
 	serversDir string
 	loaders    Loaders
+	locks      serverLocks
 	log        *slog.Logger
 	done       chan struct{}
 	now        func() time.Time // the clock, for this month's hours
@@ -290,15 +291,13 @@ func (s *Service) liveStates(ctx context.Context) map[int64]nodeapi.State {
 // Start asks the node to start server id with its stored spec. by needs
 // operator or better.
 func (s *Service) Start(ctx context.Context, by Actor, id int64) error {
-	srv, err := s.allowed(ctx, by, id, RoleOperator)
-	if err != nil {
-		return err
-	}
-	if err := s.node.StartServer(ctx, srv.spec()); err != nil {
-		return fmt.Errorf("start server %d: %w", id, err)
-	}
-	s.audit(ctx, by, id, "server_start", "")
-	return nil
+	return s.alone(ctx, by, id, RoleOperator, func(srv Server) error {
+		if err := s.node.StartServer(ctx, srv.spec()); err != nil {
+			return fmt.Errorf("start server %d: %w", id, err)
+		}
+		s.audit(ctx, by, id, "server_start", "")
+		return nil
+	})
 }
 
 // Stop asks the node to stop server id. by needs operator or better.
