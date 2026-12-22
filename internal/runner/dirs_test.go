@@ -71,3 +71,23 @@ func TestProcessRemovesAWorld(t *testing.T) {
 		t.Errorf("the directory: %v, want it gone", err)
 	}
 }
+
+func TestRelDir(t *testing.T) {
+	for _, tt := range []struct{ dir, want string }{
+		{"/data/servers/7", "7"},
+		{"/data/servers/smp/creative", "smp/creative"},
+		{"/data/servers/smp/../7", "7"},
+		{"/data/servers", ""},
+		{"/data/servers/.", ""},
+		{"/data/servers/..", ""},
+		{"/data/servers2", ""},
+		{"/", ""},
+		{"7", ""},
+		{"", ""},
+	} {
+		got, err := RelDir("/data/servers", tt.dir)
+		if got != tt.want || errors.Is(err, ErrInvalidSpec) != (tt.want == "") {
+			t.Errorf("RelDir(%q) = %q, %v; want %q", tt.dir, got, err, tt.want)
+		}
+	}
+}

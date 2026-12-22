@@ -336,11 +336,12 @@ func (p *process) escalate() {
 	p.stopping = true // from here on p's process stays the same
 	installing := p.installing
 	p.mu.Unlock()
-	termAfter := p.stopTimeout
-	if installing {
-		termAfter = 0
-	} else if err := p.SendCommand("stop"); errors.Is(err, ErrExited) {
-		return
+	var termAfter time.Duration
+	if !installing {
+		if err := p.SendCommand("stop"); errors.Is(err, ErrExited) {
+			return
+		}
+		termAfter = p.stopTimeout
 	}
 	steps := []struct {
 		wait time.Duration

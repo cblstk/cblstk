@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -183,5 +184,19 @@ func TestTheConsoleNamesNoPath(t *testing.T) {
 	}
 	if got := consoleText(errors.New("the installer left nothing")); got != "the installer left nothing" {
 		t.Errorf("console: %q, want the error as it is", got)
+	}
+}
+
+// TestAServerThatCannotStartAfterItsInstall covers a java that is gone by
+// then: the exit has no code of the server's.
+func TestAServerThatCannotStartAfterItsInstall(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "args.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in := &install{dir: dir, jar: "forge.jar", argsFile: "args.txt"}
+	code, err := (&process{installing: true}).serve(in, exec.Command(filepath.Join(dir, "java")), nil)
+	if code != -1 || !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("serve = %d, %v; want -1 and why", code, err)
 	}
 }

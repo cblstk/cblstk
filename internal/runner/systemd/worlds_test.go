@@ -275,3 +275,29 @@ func TestWaitForEndStopsWithItsContext(t *testing.T) {
 		t.Errorf("waitForEnd of a running unit = %d, %v; want -1 and context.Canceled", code, err)
 	}
 }
+
+// TestRunnerRemovesAWorldThatNeverFailed checks that a unit with nothing to
+// reset is no reason to keep its world, and that only that is logged.
+func TestRunnerRemovesAWorldThatNeverFailed(t *testing.T) {
+	for name, failing := range map[string]error{"reset": nil, "nothing to reset": errors.New("Unit not loaded")} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeSystemd(t)
+			writeFiles(t, f.world(2), map[string]string{"world/level.dat": "level"})
+			if failing != nil {
+				f.fail["reset-failed"] = failing
+			}
+			r, log := f.runner(), &logs{}
+			r.Log = log.logger()
+
+			if err := r.Remove(t.Context(), runner.Spec{ID: 2}); err != nil {
+				t.Errorf("Remove: %v", err)
+			}
+			if _, err := os.Lstat(f.world(2)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the world: %v, want it gone", err)
+			}
+			if got := strings.Contains(log.String(), "reset-failed"); got != (failing != nil) {
+				t.Errorf("logs = %q after %v", log, failing)
+			}
+		})
+	}
+}
