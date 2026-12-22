@@ -231,6 +231,11 @@ socket that only the proxy can open closes that gap, and is what the installed s
 cblstk all -addr unix:/run/cblstk/panel.sock -socket-group caddy -public-url https://panel.example
 ```
 
+Started by hand like this, cblstk runs the servers as its own user: a malicious mod or plugin
+could read the panel's database and the other servers. For a panel others can reach, use the
+[installed service](#run-it-as-a-service-raspberry-pi-or-any-systemd-machine), which gives each
+server a user of its own.
+
 On the socket only the public host is accepted in `Host`, and every request's last
 `X-Forwarded-For` entry is the client.
 
