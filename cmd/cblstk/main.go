@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -89,18 +90,23 @@ func notYet(name string) command {
 // run executes the command line in args and returns the process exit code.
 // Long-running commands stop when ctx is canceled.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && slices.Contains([]string{"help", "-h", "-help", "--help"}, args[0]) {
+		fmt.Fprint(stdout, usage)
+		return exitOK
+	}
+	return dispatch(ctx, commands, "command", usage, args, stdout, stderr)
+}
+
+// dispatch runs the command of commands that args names. kind and usage are
+// for the message if there is none.
+func dispatch(ctx context.Context, commands map[string]command, kind, usage string, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
-	switch args[0] {
-	case "help", "-h", "-help", "--help":
-		fmt.Fprint(stdout, usage)
-		return exitOK
-	}
 	cmd, ok := commands[args[0]]
 	if !ok {
-		return usageError(stderr, "cblstk: unknown command %q\n\n%s", args[0], usage)
+		return usageError(stderr, "cblstk: unknown %s %q\n\n%s", kind, args[0], usage)
 	}
 	return cmd(ctx, args[1:], stdout, stderr)
 }

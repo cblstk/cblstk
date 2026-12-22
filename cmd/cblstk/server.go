@@ -36,15 +36,7 @@ var serverCommands = map[string]command{
 }
 
 func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprint(stderr, serverUsage)
-		return exitUsage
-	}
-	cmd, ok := serverCommands[args[0]]
-	if !ok {
-		return usageError(stderr, "cblstk: unknown server command %q\n\n%s", args[0], serverUsage)
-	}
-	return cmd(ctx, args[1:], stdout, stderr)
+	return dispatch(ctx, serverCommands, "server command", serverUsage, args, stdout, stderr)
 }
 
 func runServerAdd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
