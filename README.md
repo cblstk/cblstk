@@ -7,9 +7,10 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> Status: early development, M5 planned (the latest release is v0.4.2): the panel
-> starts and stops servers and shows a live console and stats in the browser, with local
-> accounts, two-factor login and per-server roles. It backs worlds up by hand or on a schedule,
+> Status: early development, M5 built but not released (the latest release is v0.4.2): the
+> panel creates, upgrades and deletes servers (Vanilla, Fabric, Paper, Forge, NeoForge), starts
+> and stops them, and shows a live console and stats in the browser, with local accounts,
+> two-factor login and per-server roles. It backs worlds up by hand or on a schedule,
 > and puts a server nobody plays on to sleep until a player joins. On a systemd machine, such
 > as a Raspberry Pi, each server runs as its own unit with a memory limit and a user of its own,
 > and keeps running when cblstk restarts. The panel listens on loopback or on a Unix socket,
@@ -76,9 +77,59 @@ Start demo, then stop cblstk with Ctrl-C: demo keeps running (`systemctl --user 
 cblstk-server@1`). Run cblstk again and the console shows demo's history, still running. Stop
 it from the panel, or with `systemctl --user stop 'cblstk-server@*'`.
 
-## Add a real server
+## Create, upgrade and delete servers
 
-Put the server jar in its own directory under `dev-data/servers/` and register it:
+An admin creates a server with New server on the servers page: a name, a loader, a Minecraft
+version, memory, port, Java and, if someone else should run it, an owner. cblstk downloads the
+software from the loader's own site, checks it against the site's hash where there is one, and
+writes `eula.txt`, which is why the form asks you to accept the
+[Minecraft EULA](https://aka.ms/MinecraftEULA).
+
+| Loader | Versions | What is installed |
+|---|---|---|
+| Vanilla | 1.2.5 and later | Mojang's server jar |
+| Fabric | what Fabric supports | the latest stable loader (Fabric publishes no hash: HTTPS only) |
+| Paper | what Paper supports | the latest stable build; a version with only alpha or beta builds is refused |
+| Forge | 1.17 and later | the recommended build, else the latest |
+| NeoForge | 1.20.2 and later | the latest build that is not a beta, else the latest |
+
+Forge and NeoForge come as an installer. It runs once, on the first start after an install or
+an upgrade, with its output on the console, so that start takes longer.
+
+**Java.** cblstk does not install Java. The form and the server page say which version a
+Minecraft version needs; install that one, and give its path under Java if it is not the `java`
+on the PATH.
+
+**Change.** An owner renames a server in any state, and upgrades a stopped one to a newer
+Minecraft version, or to a newer build for the version it has. Never to an older one: Minecraft
+cannot load a world that a newer version saved. Back up first, since going back means restoring
+a backup. Admins also change memory, port and Java. If a download fails the server page says so,
+and Install again retries it.
+
+**Delete.** An admin deletes a server that is not running by typing its name. Its world, its
+files and all its backups are gone for good; only its hours of use are kept.
+
+The same from the command line, through the running cblstk, as the user it runs as:
+
+| Command | Does |
+|---|---|
+| `server versions -loader L` | list the Minecraft versions a loader has |
+| `server create -name N -loader L -version V -accept-eula [-mem MB] [-port P] [-owner U] [-java PATH] [-java-args ARGS]` | create a server and wait until it is installed |
+| `server edit -id ID [-name N] [-version V] [-mem MB] [-port P] [-java PATH] [-java-args ARGS]` | rename, upgrade or change a server |
+| `server install -id ID` | install its software again |
+| `server delete -id ID -confirm NAME` | delete a server, its world and its backups |
+| `server list` | list servers and their ids |
+
+```sh
+go run ./cmd/cblstk server create -name survival -loader fabric -version 26.3 -port 25566 -accept-eula
+```
+
+They reach cblstk on `control.sock` in the data directory, which only its own user can use, so
+they need the same `-data` as `cblstk all`.
+
+## Add a server with your own jar
+
+For software cblstk does not install, put the server jar in its own directory under `dev-data/servers/` and register it:
 
 ```sh
 mkdir -p dev-data/servers/survival            # copy server.jar here and accept eula.txt
@@ -91,7 +142,8 @@ go run ./cmd/cblstk server list
 if the demo server has it). The panel runs
 `java [args] -Xmx<mem>M -jar <jar> --port <port> nogui` in the server directory, so `--port` wins
 over `server-port` in `server.properties`: the port the panel shows is the one the server
-listens on, which is the one cblstk holds while the server sleeps.
+listens on, which is the one cblstk holds while the server sleeps. Such a server can be edited
+and deleted like any other, but not upgraded: its jar is yours.
 
 ## Users and roles
 
@@ -119,13 +171,14 @@ Each user sees only the servers they have a role on:
 
 - **viewer**: the server, its state, its stats and its console output
 - **operator**: also start, stop, console commands, the list of backups and Back up now
-- **owner**: also download, restore and delete backups, the sleep and backup settings, and
-	granting and revoking viewer and operator, in the server page's Access section
+- **owner**: also rename and upgrade the server, download, restore and delete backups, the
+	sleep and backup settings, and granting and revoking viewer and operator, in the server page's Access section
 
 A backup holds everything in the server's directory, `server.properties` and any RCON password
 included, which is why only owners may download one.
 
-Admins see and do everything on every server, grant and revoke owner, and manage users on the
+Admins see and do everything on every server, create and delete servers, change their memory,
+port and Java, grant and revoke owner, and manage users on the
 Users page. Users are disabled, never deleted, so the audit log keeps who did what.
 
 ## Stats, backups and sleep
@@ -228,19 +281,20 @@ count against.
 `deploy/install.sh` installs cblstk as `cblstk.service`, running as its own `cblstk` user, with
 the systemd runner: each server runs as `cblstk-server@<id>.service`, as a user systemd makes for
 it (`cblstk-s<id>`), with a memory limit, no swap, and no access to the other servers' files or
-the panel's database. A polkit rule lets the `cblstk` user start, stop and limit those units and
-no others. The panel listens on a Unix socket, `/run/cblstk/panel.sock`, that only the reverse
+the panel's database. A polkit rule lets the `cblstk` user start, stop, limit and clean up those
+units and no others. The panel listens on a Unix socket, `/run/cblstk/panel.sock`, that only the reverse
 proxy's group can open, so no other local process can reach it or choose the address its login
 attempts count against.
 
 It needs systemd, polkit 0.106 or later (Raspberry Pi OS and Debian 12 have it) and a TLS
-reverse proxy on the same machine. Servers need Java 21. The memory limit needs the kernel's
+reverse proxy on the same machine. Servers need the Java their Minecraft version asks for (the panel
+says which). The memory limit needs the kernel's
 memory controller, which a Raspberry Pi's kernel leaves off: without it install.sh warns, and
 servers run with no limit but java's heap. To turn it on, add `cgroup_enable=memory
 cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
-sudo apt install openjdk-21-jre-headless
+sudo apt install openjdk-21-jre-headless   # or the version your servers need
 curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.1/deploy/install.sh
 curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.1/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
@@ -274,6 +328,10 @@ the socket, so with the other one nginx answers 502:
 ```
 
 ### Servers under systemd
+
+Servers created in the panel, or with `sudo -u cblstk cblstk server create -data /var/lib/cblstk`,
+need nothing more. The rest of this section is how their files are laid out, and how to add a
+server with a jar of your own.
 
 A server's directory under `/var/lib/cblstk/servers` is its template: the jar and the files it
 starts with (`eula.txt`, `server.properties`, `mods/`). The first start copies it into the
@@ -316,8 +374,12 @@ connected; cblstk takes them back, console history included, when it starts.
 **Updating from v0.3 to M4's release:** cblstk now starts each server with `--port`, the port
 `cblstk server list` shows, and that wins over `server-port` in `server.properties`. Before
 updating, check each server's two ports match: one that differs moves to the panel's port at
-its next start (editing a server's port comes with M5). The update also installs
+its next start. The update also installs
 `cblstk-files@.service`, which backups need.
+
+**Updating to M5's release:** update.sh also installs a new polkit rule, which lets cblstk
+remove a deleted server's world. A binary swapped by hand, without it, cannot delete servers.
+Servers added before keep working as they are.
 
 ## Releases
 
@@ -340,7 +402,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M2](docs/plans/M2.md) | Accounts, two-factor login, sessions, per-server roles, admin pages, running behind a reverse proxy | done, released as v0.2.0 |
 | [M3](docs/plans/M3.md) | The systemd runner (memory limit and a dedicated user per server), servers that outlive cblstk, the panel on a Unix socket, install.sh and update.sh | done, released as v0.3.0; v0.3.1 fixes what the first install on a Pi found |
 | [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | done, released as v0.4.0; v0.4.1 and v0.4.2 fix live backups and the backup buttons |
-| [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | planned |
+| [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | built, not released yet |
 | M6 | Server files: a `server.properties` editor and a file manager | later |
 | M7 | Modrinth mods and modpacks | later |
 | M8 | OIDC login (Forgejo) | later |
