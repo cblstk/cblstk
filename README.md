@@ -424,6 +424,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | M7 | Modrinth mods and modpacks | later |
 | M8 | OIDC login (Forgejo) | later |
 | M9 | A Docker image | later |
+| [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |
 
 ## Contributing
 
