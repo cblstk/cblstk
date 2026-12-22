@@ -31,10 +31,11 @@ type fakeSystemd struct {
 	mu     sync.Mutex
 	calls  [][]string
 	units  map[string]*fakeUnit
-	worlds map[int64]string // each server's world, by ID
-	fail   map[string]error // a verb that fails, with its error
-	mem    string           // memory.current of each unit's group
-	pid    int              // MainPID of units that run; 0 means this process, where the supervisors run
+	worlds map[int64]string    // each server's world, by ID
+	fail   map[string]error    // a verb that fails, alone or with its unit ("start <unit>"), with its error
+	limits map[string][]string // the properties root set on each unit
+	mem    string              // memory.current of each unit's group
+	pid    int                 // MainPID of units that run; 0 means this process, where the supervisors run
 	// startedEarlier has show report a starting unit as active, as for a
 	// start that hit a unit whose old java still runs.
 	startedEarlier bool
@@ -60,6 +61,7 @@ func newFakeSystemd(t *testing.T) *fakeSystemd {
 		units:   map[string]*fakeUnit{},
 		worlds:  map[int64]string{},
 		fail:    map[string]error{},
+		limits:  map[string][]string{},
 		mem:     "123456789",
 	}
 }
@@ -79,14 +81,14 @@ func (f *fakeSystemd) runner() *Runner {
 func (f *fakeSystemd) run(ctx context.Context, args ...string) (string, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, slices.Clone(args))
-	err := f.fail[args[0]]
+	err := cmp.Or(f.fail[args[0]], f.fail[args[0]+" "+args[len(args)-1]])
 	f.mu.Unlock()
 	if err != nil {
 		return "", err
 	}
 	switch args[0] {
 	case "set-property":
-		return "", nil
+		return "", errors.New("Access denied") // the polkit rule has no such verb
 	case "reset-failed":
 		f.resetFailed(args[1])
 		return "", nil
@@ -113,6 +115,9 @@ func (f *fakeSystemd) run(ctx context.Context, args ...string) (string, error) {
 func (f *fakeSystemd) start(ctx context.Context, unit string) error {
 	if id, ok := fakeFilesID(unit); ok {
 		return f.startFiles(ctx, unit, id)
+	}
+	if name, ok := strings.CutPrefix(unit, limitUnitPrefix); ok {
+		return f.startLimit(ctx, strings.TrimSuffix(name, unitSuffix))
 	}
 	id, ok := unitID(unit)
 	if !ok {
@@ -142,6 +147,32 @@ func (f *fakeSystemd) start(ctx context.Context, unit string) error {
 		}
 		return sup.Run(ctx)
 	})
+}
+
+// startLimit runs a limit unit: cblstk set-limit, as root, so its systemctl
+// may set properties.
+func (f *fakeSystemd) startLimit(ctx context.Context, name string) error {
+	limit, err := ParseLimit(name)
+	if err != nil {
+		return err
+	}
+	root := &Runner{Mode: ModeSystem, Systemctl: func(_ context.Context, args ...string) (string, error) {
+		if len(args) < 3 || args[0] != "set-property" || args[1] != "--runtime" {
+			return "", fmt.Errorf("fake systemctl: root ran %q", args)
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.limits[args[2]] = args[3:]
+		return "", nil
+	}}
+	return root.ApplyLimit(ctx, limit)
+}
+
+// limitOf returns the properties root set on unit.
+func (f *fakeSystemd) limitOf(unit string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.limits[unit]
 }
 
 // fakeFilesID reads the server ID from a files unit's name.
@@ -425,7 +456,7 @@ func TestRunnerLifecycle(t *testing.T) {
 	// The template the unit got, and what systemctl was asked.
 	wantTree(t, f.unit("cblstk-server@1.service").world, map[string]string{jar: "", templateMarker: ""})
 	wantCalls := [][]string{
-		{"set-property", "--runtime", "cblstk-server@1.service", "MemoryMax=1024M", "MemorySwapMax=0"},
+		{"start", "cblstk-limit@1-1024.service"},
 		{"reset-failed", "cblstk-server@1.service"},
 		{"start", "cblstk-server@1.service"},
 	}
@@ -433,6 +464,10 @@ func TestRunnerLifecycle(t *testing.T) {
 		if got := f.callsOf(want[0]); !slices.ContainsFunc(got, func(c []string) bool { return slices.Equal(c, want) }) {
 			t.Errorf("systemctl %s calls = %q, want %q", want[0], got, want)
 		}
+	}
+
+	if got, want := f.limitOf("cblstk-server@1.service"), []string{"MemoryMax=1024M", "MemorySwapMax=0"}; !slices.Equal(got, want) {
+		t.Errorf("the server's unit has %q, want %q", got, want)
 	}
 
 	if err := inst.SendCommand("say hi"); err != nil {
@@ -535,7 +570,7 @@ func TestRunnerCrash(t *testing.T) {
 
 func TestRunnerStartThatFails(t *testing.T) {
 	f := newFakeSystemd(t)
-	f.fail["start"] = errors.New("Job for cblstk-server@3.service failed")
+	f.fail["start cblstk-server@3.service"] = errors.New("Job for cblstk-server@3.service failed")
 	inst, err := f.runner().Start(context.Background(), newTemplateSpec(t, 3))
 	if err != nil {
 		t.Fatalf("Start: %v (a failed start shows as an exit, not an error)", err)
@@ -598,7 +633,7 @@ func TestRunnerStartRefuses(t *testing.T) {
 	tests := []struct {
 		name    string
 		change  func(*runner.Spec)
-		failing string // a systemctl verb that fails
+		failing string // a systemctl call that fails
 		wantErr error
 	}{
 		{name: "no ID", change: func(s *runner.Spec) { s.ID = 0 }, wantErr: runner.ErrInvalidSpec},
@@ -607,7 +642,7 @@ func TestRunnerStartRefuses(t *testing.T) {
 		{name: "no port", change: func(s *runner.Spec) { s.Port = 0 }, wantErr: runner.ErrInvalidSpec},
 		{name: "no jar in the template", change: func(s *runner.Spec) { s.Jar = "other.jar" }, wantErr: runner.ErrInvalidSpec},
 		{name: "an args file outside libraries", change: func(s *runner.Spec) { s.ArgsFile = "../unix_args.txt" }, wantErr: runner.ErrInvalidSpec},
-		{name: "systemd refuses the memory limit", change: func(*runner.Spec) {}, failing: "set-property"},
+		{name: "systemd refuses the memory limit", change: func(*runner.Spec) {}, failing: "start cblstk-limit@4-1024.service"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -621,8 +656,8 @@ func TestRunnerStartRefuses(t *testing.T) {
 			if err == nil || (tt.wantErr != nil && !errors.Is(err, tt.wantErr)) {
 				t.Errorf("Start = %v, want %v", err, tt.wantErr)
 			}
-			if got := f.callsOf("start"); len(got) != 0 {
-				t.Errorf("systemctl start was called: %q", got)
+			if got := f.callsOf("start"); slices.ContainsFunc(got, func(c []string) bool { return c[1] == UnitName(4) }) {
+				t.Errorf("the server was started: %q", got)
 			}
 		})
 	}
@@ -637,9 +672,8 @@ func TestRunnerStartTakesTheSmallestHeap(t *testing.T) {
 		t.Fatalf("Start with a 1 MB heap: %v", err)
 	}
 	collect(inst).waitFor(t, doneLine)
-	want := []string{"set-property", "--runtime", "cblstk-server@14.service", "MemoryMax=513M", "MemorySwapMax=0"}
-	if got := f.callsOf("set-property"); len(got) != 1 || !slices.Equal(got[0], want) {
-		t.Errorf("set-property calls = %q, want %q", got, want)
+	if got, want := f.limitOf("cblstk-server@14.service"), []string{"MemoryMax=513M", "MemorySwapMax=0"}; !slices.Equal(got, want) {
+		t.Errorf("the server's unit has %q, want %q", got, want)
 	}
 }
 

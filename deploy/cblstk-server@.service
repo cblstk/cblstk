@@ -25,7 +25,8 @@ TimeoutStopSec=110
 SuccessExitStatus=143
 Restart=no
 OOMPolicy=stop
-# cblstk sets MemoryMax for each start; no swap, so the limit is real.
+# The limit unit, cblstk-limit@, sets MemoryMax for each start; no swap, so
+# the limit is real.
 MemorySwapMax=0
 
 # Hardening. The JVM's JIT writes code at run time, so there is no

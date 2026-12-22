@@ -29,8 +29,11 @@ func TestSystemdUserManager(t *testing.T) {
 	}
 	unitDir := filepath.Join(runtime, "systemd", "user")
 	unitPath := filepath.Join(unitDir, unitPrefix+unitSuffix)
-	if _, err := os.Stat(unitPath); err == nil {
-		t.Skipf("%s exists (make dev-systemd?): not replacing it", unitPath)
+	limitPath := filepath.Join(unitDir, limitUnitPrefix+unitSuffix)
+	for _, path := range []string{unitPath, limitPath} {
+		if _, err := os.Stat(path); err == nil {
+			t.Skipf("%s exists (make dev-systemd?): not replacing it", path)
+		}
 	}
 
 	binDir, data := t.TempDir(), t.TempDir()
@@ -45,8 +48,12 @@ func TestSystemdUserManager(t *testing.T) {
 	if err := os.MkdirAll(unitDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(unitPath, []byte(files[0].Content), 0o644); err != nil {
-		t.Fatal(err)
+	for _, f := range files {
+		if path := filepath.Join(unitDir, f.Name); path == unitPath || path == limitPath {
+			if err := os.WriteFile(path, []byte(f.Content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	r := &Runner{Mode: ModeUser, Runtime: runtime, Log: slog.New(slog.DiscardHandler)}
 	ctx := context.Background()
@@ -57,6 +64,7 @@ func TestSystemdUserManager(t *testing.T) {
 			_, _ = r.systemctl(ctx, args...)
 		}
 		_ = os.Remove(unitPath)
+		_ = os.Remove(limitPath)
 		_, _ = r.systemctl(ctx, "daemon-reload")
 		// Folders this test made, if nothing else is in them now.
 		_ = os.Remove(unitDir)

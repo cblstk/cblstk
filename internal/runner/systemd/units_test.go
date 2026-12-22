@@ -161,9 +161,9 @@ func TestUnitsSystem(t *testing.T) {
 		`/^cblstk-server@[0-9]+\.service$/`,
 		// systemctl clean asks for "ref" before "clean": it holds the unit
 		// while it waits for the clean to end.
-		`["start", "stop", "reset-failed", "set-property", "clean", "ref"]`,
-		// The files unit gets no set-property: its limits are its own. Nor
-		// clean: a world is removed through its server's unit.
+		`["start", "stop", "reset-failed", "clean", "ref"]`,
+		// The files unit gets no clean: a world is removed through its
+		// server's unit.
 		`/^cblstk-files@[0-9]+\.service$/`,
 		`["start", "stop", "reset-failed"]`,
 		`/^cblstk-limit@[0-9]+-[0-9]+\.service$/.test(unit) && verb === "start"`,
@@ -171,6 +171,11 @@ func TestUnitsSystem(t *testing.T) {
 		if !strings.Contains(rule, want) {
 			t.Errorf("polkit rule lacks %q:\n%s", want, rule)
 		}
+	}
+	// It covers every property of a unit, not only the memory limit: the
+	// limit unit sets that one.
+	if strings.Contains(rule, "set-property") {
+		t.Errorf("polkit rule allows set-property:\n%s", rule)
 	}
 }
 

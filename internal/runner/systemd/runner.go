@@ -44,7 +44,7 @@ type Runner struct {
 
 var _ runner.Persistent = (*Runner)(nil)
 
-// Start sets the unit's memory limit and returns. The instance then starts
+// Start sets the unit's memory limit, through its limit unit, and returns. The instance then starts
 // the unit, hands its supervisor the spec and the template, and connects to
 // its console in the background, so a slow start never holds up the node: a
 // start that fails shows as an exit, with its cause in Wait's error.
@@ -56,8 +56,8 @@ func (r *Runner) Start(ctx context.Context, s runner.Spec) (runner.Instance, err
 		return nil, err
 	}
 	unit := UnitName(s.ID)
-	limit := fmt.Sprintf("MemoryMax=%dM", runner.CgroupLimitMB(s.MemLimitMB))
-	if _, err := r.systemctl(ctx, "set-property", "--runtime", unit, limit, "MemorySwapMax=0"); err != nil {
+	limit := Limit{ID: s.ID, MB: runner.CgroupLimitMB(s.MemLimitMB)}
+	if _, err := r.systemctl(ctx, "start", limit.UnitName()); err != nil {
 		return nil, fmt.Errorf("start server %d: %w", s.ID, err)
 	}
 	// A unit that never failed has nothing to reset, which is no reason

@@ -40,9 +40,6 @@ func TestRunnerPacksAStoppedServer(t *testing.T) {
 	if got := f.callsOf("reset-failed"); len(got) != 1 || got[0][1] != "cblstk-files@3.service" {
 		t.Errorf("reset-failed = %q, want the files unit reset first", got)
 	}
-	if got := f.callsOf("set-property"); len(got) != 0 {
-		t.Errorf("set-property = %q, want none: the polkit rule allows none on a files unit", got)
-	}
 	if got := f.state("cblstk-files@3.service"); got != "inactive" {
 		t.Errorf("files unit %s after the pack, want inactive", got)
 	}
