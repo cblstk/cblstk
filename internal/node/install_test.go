@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -348,5 +349,15 @@ func TestShutdownEndsAnInstall(t *testing.T) {
 
 	if got := files(t, f.srv.Dir); len(got) != 0 {
 		t.Errorf("files after the cut install = %q, want none", got)
+	}
+}
+
+// TestCutDownload checks that a body that ends cleanly after the node gave up
+// on it is not taken for a whole file. TestShutdownEndsAnInstall meets this
+// only now and then.
+func TestCutDownload(t *testing.T) {
+	cut := &checkedReader{r: strings.NewReader("half"), cut: func() error { return context.Canceled }, left: 100, sum: newHash("")}
+	if _, err := io.ReadAll(cut); !errors.Is(err, context.Canceled) {
+		t.Errorf("reading a cut download = %v, want context.Canceled", err)
 	}
 }

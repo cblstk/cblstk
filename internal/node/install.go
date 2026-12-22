@@ -53,12 +53,14 @@ func (n *Local) install(dir string, d nodeapi.Download) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, removeParts(root), root.Close()) }()
-	body, err := n.fetch(d)
+	ctx, cancel := context.WithTimeout(n.background, n.cfg.installTimeout)
+	defer cancel()
+	body, err := n.fetch(ctx, d)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = body.Close() }()
-	jar := &checkedReader{r: body, left: n.cfg.installMax, want: d.Hash(), sum: newHash(d.Hash())}
+	jar := &checkedReader{r: body, cut: ctx.Err, left: n.cfg.installMax, want: d.Hash(), sum: newHash(d.Hash())}
 	if err := world.CopyFile(root, d.File(), 0o600, time.Now(), jar); err != nil {
 		return fmt.Errorf("download %s: %w", d.URL(), err)
 	}
@@ -96,15 +98,14 @@ func removeParts(root *os.Root) error {
 	return errors.Join(errs...)
 }
 
-// fetch asks for d and returns its body, until the node shuts down or the
-// install's time is up.
-func (n *Local) fetch(d nodeapi.Download) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(n.background, http.MethodGet, d.URL(), nil)
+// fetch asks for d and returns its body, which can be read until ctx ends.
+func (n *Local) fetch(ctx context.Context, d nodeapi.Download) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.URL(), nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", version.UserAgent)
-	client := &http.Client{Transport: n.cfg.transport, Timeout: n.cfg.installTimeout, CheckRedirect: checkRedirect}
+	client := &http.Client{Transport: n.cfg.transport, CheckRedirect: checkRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -135,10 +136,14 @@ func newHash(want string) hash.Hash {
 	return sha256.New()
 }
 
-// checkedReader reads r, and fails instead of ending when what it read is
-// not what want says, or as soon as it is more than left bytes.
+// checkedReader reads r, and fails instead of ending when cut says that the
+// download was cut short or when what it read is not what want says, or as
+// soon as it is more than left bytes.
 type checkedReader struct {
-	r    io.Reader
+	r io.Reader
+	// cut is asked at the end of r: a source may end the body cleanly when
+	// it sees the node hang up, and half a file would pass for a whole one.
+	cut  func() error
 	left int64
 	want string // as nodeapi.Download.Hash; "" for anything
 	sum  hash.Hash
@@ -151,6 +156,8 @@ func (c *checkedReader) Read(p []byte) (int, error) {
 	switch {
 	case c.left < 0:
 		return 0, errors.New("the file is too big")
+	case errors.Is(err, io.EOF) && c.cut() != nil:
+		return 0, c.cut()
 	case errors.Is(err, io.EOF) && c.want != "":
 		if got := fmt.Sprintf("%x", c.sum.Sum(nil)); !strings.HasSuffix(c.want, ":"+got) {
 			return 0, fmt.Errorf("the file's hash is %s, want %s", got, c.want)
