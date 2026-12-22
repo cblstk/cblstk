@@ -1,0 +1,49 @@
+package panel
+
+import (
+	"errors"
+	"strings"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+)
+
+// refusals are the answers of a Service that whoever asked can act on.
+// Those with detail go on to say which server or build is in the way.
+var refusals = []struct {
+	err    error
+	detail bool
+}{
+	{err: ErrInvalidServer, detail: true}, {err: ErrEULA}, {err: ErrUserNotFound},
+	{err: ErrNameTaken, detail: true}, {err: ErrPortTaken, detail: true}, {err: ErrDirTaken, detail: true},
+	{err: ErrNotStopped}, {err: ErrNotNewer, detail: true}, {err: ErrOwnJar}, {err: ErrNotConfirmed},
+	{err: ErrSource}, {err: loaders.ErrNoBuild}, {err: loaders.ErrUnknownLoader},
+	{err: nodeapi.ErrBusy}, {err: ErrNotFound}, {err: ErrForbidden},
+}
+
+// Refusal returns what to tell whoever asked for a change to a server that
+// err refused. ok is false if err is no refusal but a failure, whose cause is
+// for the log only.
+func Refusal(err error) (message string, ok bool) {
+	for _, r := range refusals {
+		if !errors.Is(err, r.err) {
+			continue
+		}
+		if r.detail {
+			return from(err, r.err.Error()), true
+		}
+		return r.err.Error(), true
+	}
+	return "", false
+}
+
+// from is err's text from where it says kind on, without what the calls
+// around it added.
+func from(err error, kind string) string {
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		if strings.HasPrefix(e.Error(), kind) {
+			return e.Error()
+		}
+	}
+	return kind
+}

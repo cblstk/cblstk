@@ -10,11 +10,11 @@ import (
 	"net"
 	"os"
 	"sync"
-	"syscall"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/console"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/unixsock"
 )
 
 // writeTimeout bounds one write to the node. A node that stops reading is
@@ -48,7 +48,7 @@ func listenSocket(path string) (*net.UnixListener, error) {
 
 // checkNode makes sure the node's user is at the other end of conn.
 func checkNode(conn *net.UnixConn, nodeUID int) error {
-	cred, err := peerCred(conn)
+	cred, err := unixsock.Peer(conn)
 	if err != nil {
 		return err
 	}
@@ -179,25 +179,4 @@ func write(conn *net.UnixConn, p []byte) bool {
 	_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	_, err := conn.Write(p)
 	return err == nil
-}
-
-// peerCred is who is at the other end of conn, from the kernel
-// (SO_PEERCRED), so the peer cannot lie about it: for a connection made with
-// Dial, the process that listens.
-func peerCred(conn *net.UnixConn) (*syscall.Ucred, error) {
-	raw, err := conn.SyscallConn()
-	if err != nil {
-		return nil, err
-	}
-	var cred *syscall.Ucred
-	var credErr error
-	if err := raw.Control(func(fd uintptr) {
-		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-	}); err != nil {
-		return nil, err
-	}
-	if credErr != nil {
-		return nil, credErr
-	}
-	return cred, nil
 }

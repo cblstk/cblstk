@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -11,12 +10,11 @@ import (
 	"net/http"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/httpserve"
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
 )
 
 const (
-	readHeaderTimeout = 10 * time.Second
-	shutdownTimeout   = 10 * time.Second
 	// consoleRecheck is how often an open console checks that its session
 	// is live and its user may still see the server.
 	consoleRecheck = time.Minute
@@ -49,38 +47,14 @@ func newHandler(site Site, p Panel, a Accounts, log *slog.Logger, recheck time.D
 
 // Serve serves the panel on ln, behind a TLS reverse proxy at public if it
 // is not zero, until ctx is canceled, then shuts down gracefully, giving
-// open requests up to shutdownTimeout to finish. A Unix socket listener is
+// open requests some time to finish (see httpserve.Run). A Unix socket listener is
 // for the proxy alone, so it needs public.
 func Serve(ctx context.Context, ln net.Listener, public PublicURL, p Panel, a Accounts, log *slog.Logger) error {
 	site, err := siteOf(ln.Addr(), public)
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
-	srv := &http.Server{
-		Handler:           NewHandler(site, p, a, log),
-		ReadHeaderTimeout: readHeaderTimeout,
-	}
-	// Every path below receives from errc exactly once, so the server
-	// goroutine always exits.
-	errc := make(chan error)
-	go func() { errc <- srv.Serve(ln) }()
-
-	select {
-	case err := <-errc:
-		return fmt.Errorf("serve: %w", err)
-	case <-ctx.Done():
-	}
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
-	defer cancel()
-	shutdownErr := srv.Shutdown(shutdownCtx)
-	serveErr := <-errc // Serve returns ErrServerClosed as soon as Shutdown starts
-	if shutdownErr != nil {
-		return fmt.Errorf("shutdown: %w", shutdownErr)
-	}
-	if !errors.Is(serveErr, http.ErrServerClosed) {
-		return fmt.Errorf("serve: %w", serveErr)
-	}
-	return nil
+	return httpserve.Run(ctx, ln, &http.Server{Handler: NewHandler(site, p, a, log)})
 }
 
 // siteOf is the Site of a panel listening at addr, behind public.

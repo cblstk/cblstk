@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/unixsock"
 )
 
 const (
@@ -288,7 +289,7 @@ func (i *instance) checkPeer(conn *net.UnixConn, state string) error {
 // checkPeer makes sure unit's main process serves conn, and that unit is
 // in state, unless state is empty.
 func (r *Runner) checkPeer(ctx context.Context, unit string, conn *net.UnixConn, state string) error {
-	cred, err := peerCred(conn)
+	cred, err := unixsock.Peer(conn)
 	if err != nil {
 		return fmt.Errorf("peer: %w", err)
 	}

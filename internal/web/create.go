@@ -137,8 +137,8 @@ var serverErrors = []struct {
 }
 
 // serverError is the status and the problems to show for err; status 0 if
-// err is not a refusal the user can act on. Without a message of its own, a
-// refusal's own text is shown: it names the other server.
+// err is not a refusal the user can act on. Without a message here, the
+// panel's own is shown: it names the other server.
 func serverError(err error) (int, []string) {
 	if pe, ok := errors.AsType[*panel.ProblemsError](err); ok {
 		return http.StatusBadRequest, pe.Problems
@@ -147,23 +147,13 @@ func serverError(err error) (int, []string) {
 		if !errors.Is(err, e.err) {
 			continue
 		}
-		if e.message == "" {
-			return e.status, []string{refusal(err, e.err)}
+		message := e.message
+		if message == "" {
+			message, _ = panel.Refusal(err)
 		}
-		return e.status, []string{e.message}
+		return e.status, []string{message}
 	}
 	return 0, nil
-}
-
-// refusal is err's own text from where it says kind, without what the calls
-// around it added.
-func refusal(err, kind error) string {
-	for e := err; e != nil; e = errors.Unwrap(e) {
-		if strings.HasPrefix(e.Error(), kind.Error()) {
-			return e.Error()
-		}
-	}
-	return kind.Error()
 }
 
 // renderNewServer writes the form with the values in form.
