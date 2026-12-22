@@ -26,9 +26,7 @@ func (p *pages) changeSettings(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+	if !readForm(w, r) {
 		return
 	}
 	by, form := actor(r), r.PostForm
@@ -42,7 +40,7 @@ func (p *pages) changeSettings(w http.ResponseWriter, r *http.Request) {
 	note := templates.SettingsView{Notice: "Saved."}
 	status := http.StatusOK
 	if err != nil {
-		se, ok := errors.AsType[*panel.SettingsError](err)
+		se, ok := errors.AsType[*panel.ProblemsError](err)
 		if !ok {
 			fail(w, r, p.log, err)
 			return

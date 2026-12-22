@@ -27,21 +27,44 @@ func (r *Runner) Pack(ctx context.Context, s runner.Spec, w io.Writer) error {
 // never restored under a running server.
 func (r *Runner) Restore(ctx context.Context, s runner.Spec, backup io.Reader) error {
 	if s.ID >= 1 {
-		if err := r.checkStopped(ctx, s.ID); err != nil {
+		if err := r.checkStopped(ctx, UnitName(s.ID)); err != nil {
 			return fmt.Errorf("restore server %d: %w", s.ID, err)
 		}
 	}
 	return r.withFiles(ctx, s.ID, func(conn *net.UnixConn) error { return restoreFiles(conn, backup) })
 }
 
-// checkStopped makes sure server id's unit is inactive or failed.
-func (r *Runner) checkStopped(ctx context.Context, id int64) error {
-	props, err := r.show(ctx, UnitName(id), []string{"ActiveState"})
+// Remove has systemd remove the StateDirectory of server s's units, its
+// world; s.Dir, the template, stays. Neither unit may be running. Nothing
+// here touches a path itself: the world is the server's user's.
+func (r *Runner) Remove(ctx context.Context, s runner.Spec) error {
+	if s.ID < 1 {
+		return fmt.Errorf("remove world: %w: server ID %d", runner.ErrInvalidSpec, s.ID)
+	}
+	for _, unit := range []string{UnitName(s.ID), FilesUnitName(s.ID)} {
+		if err := r.checkStopped(ctx, unit); err != nil {
+			return fmt.Errorf("remove world of server %d: %w", s.ID, err)
+		}
+		// systemctl clean refuses a failed unit, and systemd remembers one
+		// for ever. A unit that never failed has nothing to reset.
+		if _, err := r.systemctl(ctx, "reset-failed", unit); err != nil {
+			r.log().Debug("reset-failed", "unit", unit, "err", err)
+		}
+	}
+	if _, err := r.systemctl(ctx, "clean", "--what=state", UnitName(s.ID)); err != nil {
+		return fmt.Errorf("remove world of server %d: %w", s.ID, err)
+	}
+	return nil
+}
+
+// checkStopped makes sure unit is inactive or failed.
+func (r *Runner) checkStopped(ctx context.Context, unit string) error {
+	props, err := r.show(ctx, unit, []string{"ActiveState"})
 	if err != nil {
 		return err
 	}
 	if state := props["ActiveState"]; state != "inactive" && state != "failed" {
-		return fmt.Errorf("its unit is %s: stop it first", state)
+		return fmt.Errorf("%s is %s: stop it first", unit, state)
 	}
 	return nil
 }

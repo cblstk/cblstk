@@ -22,10 +22,14 @@
 	state, sleep_after_min, backup_every_h, backup_keep, loader, game_version, build,
 	created_at)  -- AUTOINCREMENT ids (M4): an id is never reused, so a new server never
 	inherits another's world or backups. loader is '' for a CLI server with its own jar (M5).
-	Deleting a server deletes its row and every row about it, usage and audit_log included
+	Deleting a server deletes its row and every row about it, usage and audit_log included,
+	once its usage is copied to deleted_usage
 - server_roles(user_id, server_id, role)  -- owner | operator | viewer
 - nodes(id, name, api_url, token_hash)    -- one row "local" in v1
 - usage(server_id, started_at, stopped_at, mem_limit_mb)  -- for quotas/billing later
+- deleted_usage(server_id, server_name, owners, started_at, stopped_at, mem_limit_mb)  -- the
+	usage of deleted servers (M5); server_id references nothing, owners are the usernames at
+	the deletion
 - audit_log(id, user_id, server_id, action, detail, at)
 
 ## Auth (M2, details in docs/plans/M2.md)
@@ -134,13 +138,15 @@
 	256 MiB, checked against the source's hash where it has one, written to `.part` and renamed.
 	It writes `eula.txt` once an admin has accepted the EULA. "Needs Java N" comes from
 	Mojang's version JSON; the Java path stays the admin's choice
-- A server the panel creates lives in `<data>/servers/<id>`. Ports are unique among servers.
+- A server the panel creates lives in `<data>/servers/<id>`. Ports are unique among
+	servers, and no server's directory is, contains or is inside another's.
 	An upgrade keeps the loader and must be newer: Minecraft can't load a world a newer version
 	saved
 - Delete: a stopped, crashed or sleeping server, by an admin who types its name. The node
 	removes the world (under systemd `systemctl clean --what=state`, the polkit rule's `clean`
-	verb for server units only), the template or dir and the backups; then the panel deletes
-	every row about it and audits the deletion with no server id
+	verb for server units only), the template or dir and the backups; then the panel copies
+	its usage to deleted_usage, deletes every row about it and audits the deletion with no
+	server id
 - The CLI asks the running cblstk on `<data>/control.sock` (0600, the peer's UID must be
 	cblstk's), as the CLI actor, through the same panel methods as the web
 
@@ -176,6 +182,7 @@
 - M4: UpdateServer, SleepServer, Backup, Backups, OpenBackup, RestoreBackup, DeleteBackup; a
 	server's spec carries its port and sleep setting, and its status the task running
 - M5: InstallServer and DeleteServer; a spec carries its args file, and a task can be `install`
+	or `delete`
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)

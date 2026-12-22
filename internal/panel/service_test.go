@@ -40,6 +40,8 @@ type fakeNode struct {
 	statsErr  error
 	backups   map[int64]nodeapi.Backups // what Backups returns, by server
 	tasks     []string                  // the backup calls, as "backup 1 manual" or "delete 1 <name>"
+	onDelete  func()                    // called by DeleteServer when set
+	taskErr   error                     // returned by the calls in tasks when set
 	sleeps    []nodeapi.Server          // what SleepServer was handed
 	sleepErr  error                     // returned by SleepServer when set
 	updateErr error                     // returned by UpdateServer when set
@@ -105,6 +107,17 @@ func (f *fakeNode) Stats(context.Context, int64) (nodeapi.Stats, error) {
 	return f.stats, f.statsErr
 }
 
+func (f *fakeNode) InstallServer(_ context.Context, s nodeapi.Server, d nodeapi.Download) error {
+	return f.task("install %d %s", s.ID, d.File())
+}
+
+func (f *fakeNode) DeleteServer(_ context.Context, s nodeapi.Server) error {
+	if f.onDelete != nil {
+		f.onDelete()
+	}
+	return f.task("delete server %d", s.ID)
+}
+
 func (f *fakeNode) Backup(_ context.Context, s nodeapi.Server, kind nodeapi.BackupKind) error {
 	return f.task("backup %d %v", s.ID, kind)
 }
@@ -130,12 +143,12 @@ func (f *fakeNode) DeleteBackup(_ context.Context, id int64, name nodeapi.Backup
 	return f.task("delete %d %v", id, name)
 }
 
-// task records a backup call and returns f.err.
+// task records a call that starts a task or works on a backup and returns f.err.
 func (f *fakeNode) task(format string, args ...any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tasks = append(f.tasks, fmt.Sprintf(format, args...))
-	return f.err
+	return cmp.Or(f.taskErr, f.err)
 }
 
 func (f *fakeNode) Watch(context.Context) <-chan nodeapi.StateEvent {
@@ -153,10 +166,11 @@ func (f *fakeNode) emit(ev nodeapi.StateEvent) {
 }
 
 type fixture struct {
-	db   *sql.DB
-	node *fakeNode
-	svc  *Service
-	logs *bytes.Buffer
+	db     *sql.DB
+	node   *fakeNode
+	source *fakeLoaders
+	svc    *Service
+	logs   *bytes.Buffer
 }
 
 // newFixture opens a fresh database, runs seed against it, then starts the
@@ -185,9 +199,12 @@ func newFixtureNode(t *testing.T, node *fakeNode, seed ...string) *fixture {
 			t.Fatalf("seed %q: %v", q, err)
 		}
 	}
-	f := &fixture{db: database, node: node, logs: &bytes.Buffer{}}
+	f := &fixture{
+		db: database, node: node, logs: &bytes.Buffer{},
+		source: &fakeLoaders{games: []string{"26.4", "26.3", "26.2"}, build: "7"},
+	}
 	log := slog.New(slog.NewTextHandler(f.logs, nil))
-	f.svc, err = New(ctx, database, f.node, log)
+	f.svc, err = New(ctx, database, f.node, Options{Servers: serversDir, Loaders: f.source, Log: log})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -453,7 +470,7 @@ func TestNewFailsWhenTheNodeCannotList(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 	node := &fakeNode{events: make(chan nodeapi.StateEvent), listErr: errors.New("node unreachable")}
-	if _, err := New(context.Background(), database, node, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "unreachable") {
+	if _, err := New(context.Background(), database, node, Options{Log: slog.New(slog.DiscardHandler)}); err == nil || !strings.Contains(err.Error(), "unreachable") {
 		t.Errorf("New = %v, want the node's error", err)
 	}
 }
@@ -598,7 +615,7 @@ func TestNewFailsWithoutDatabase(t *testing.T) {
 	}
 	database.Close()
 	node := &fakeNode{events: make(chan nodeapi.StateEvent)}
-	if _, err := New(context.Background(), database, node, slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := New(context.Background(), database, node, Options{Log: slog.New(slog.DiscardHandler)}); err == nil {
 		t.Error("New on a closed database succeeded")
 	}
 }
@@ -610,7 +627,7 @@ func TestDoneWhenTheNodeClosesWatch(t *testing.T) {
 	}
 	defer database.Close()
 	node := &fakeNode{events: make(chan nodeapi.StateEvent)}
-	svc, err := New(context.Background(), database, node, slog.New(slog.DiscardHandler))
+	svc, err := New(context.Background(), database, node, Options{Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

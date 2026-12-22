@@ -85,15 +85,9 @@ func (n *Local) RestoreBackup(_ context.Context, s nodeapi.Server, name nodeapi.
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	srv, err := n.taskServer(s.ID)
+	srv, err := n.idleServer(s.ID)
 	if err != nil {
 		return fmt.Errorf("restore server %d: %w", s.ID, err)
-	}
-	switch {
-	case srv.state == nodeapi.StateRunning:
-		return fmt.Errorf("restore server %d: %w", s.ID, nodeapi.ErrRunning)
-	case !srv.state.CanRestore():
-		return fmt.Errorf("restore server %d: %w", s.ID, nodeapi.ErrBusy)
 	}
 	spec := runnerSpec(s)
 	n.startTask(srv, nodeapi.TaskRestore, name, func() error {
@@ -174,8 +168,23 @@ func (n *Local) taskServer(id int64) (*server, error) {
 	return srv, nil
 }
 
-// startTask runs work as srv's task on its backup in the background. n.mu
-// must be held.
+// idleServer is taskServer for a task that replaces the server's files: it
+// refuses a server with a process, which uses them. n.mu must be held.
+func (n *Local) idleServer(id int64) (*server, error) {
+	srv, err := n.taskServer(id)
+	switch {
+	case err != nil:
+		return nil, err
+	case srv.state == nodeapi.StateRunning:
+		return nil, nodeapi.ErrRunning
+	case !srv.state.CanRestore():
+		return nil, nodeapi.ErrBusy
+	}
+	return srv, nil
+}
+
+// startTask runs work as srv's task in the background; backup is the one
+// it is about, if any. n.mu must be held.
 func (n *Local) startTask(srv *server, task nodeapi.Task, backup nodeapi.BackupName, work func() error) {
 	srv.task = task
 	n.tasks.Go(func() { n.endTask(srv, task, backup, work()) })

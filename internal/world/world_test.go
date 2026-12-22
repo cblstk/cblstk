@@ -187,6 +187,7 @@ func TestPackSkipsLocksMarkersPartFilesAndLinks(t *testing.T) {
 		"world/session.lock":                 {"lock", 0o644},
 		"world_nether/session.lock":          {"lock", 0o644},
 		world.TemplateMarker:                 {"", 0o644},
+		world.InstalledMarker:                {"installer.jar", 0o644},
 		"mods/a.jar" + world.PartSuffix:      {"half", 0o644},
 		"half" + world.PartSuffix + "/f.txt": {"inside a part dir", 0o644},
 	})

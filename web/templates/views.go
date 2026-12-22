@@ -18,6 +18,39 @@ type StateView struct {
 	Error    string // the last action's failure, if any
 }
 
+// ServerListPage is the start page.
+type ServerListPage struct {
+	Rows      []ServerRow
+	CanCreate bool // the user may create servers: link to the form
+}
+
+// NewServerPage is the form for a new server, its values as typed.
+type NewServerPage struct {
+	Loaders  []Option
+	Software SoftwareView
+	Name     string
+	Machine  MachineView
+	Owner    string
+	EULA     bool
+	Problems []string // why the server was not created
+}
+
+// SoftwareView is the versions to choose from, in the forms that create and
+// upgrade a server.
+type SoftwareView struct {
+	Loader   string
+	URL      string // GET with loader and version: a fresh SoftwareView
+	Versions []Option
+	Java     string // which Java the chosen version needs, if known
+	Error    string // why there are no versions
+}
+
+// Option is one choice of a list.
+type Option struct {
+	Value, Label string
+	Selected     bool
+}
+
 // ServerRow is one line of the server list.
 type ServerRow struct {
 	Name       string
@@ -31,6 +64,7 @@ type ServerRow struct {
 // ServerPage is the page of one server.
 type ServerPage struct {
 	Name       string
+	Software   string // "" for a jar of the server's own
 	Dir        string // shown only when set: for admins
 	MemMB      int
 	Port       int
@@ -39,8 +73,55 @@ type ServerPage struct {
 	ConsoleURL string        // the console WebSocket, relative to the page's origin
 	CanCommand bool          // the user may send console commands: show the input
 	Backups    *BackupsView  // nil unless the user may see the server's backups
+	Edit       *EditView     // nil unless the user may change the server
 	Settings   *SettingsView // nil unless the user may change the server's settings
 	Access     *AccessView   // nil unless the user may manage the server's roles
+	Delete     *DeleteView   // nil unless the user may delete the server
+}
+
+// DeleteView is the form that deletes a server.
+type DeleteView struct {
+	URL   string // POST confirm, the server's name
+	Name  string
+	Error string // why it was not deleted
+}
+
+// EditView is a server's own section, for owners and admins: its name, its
+// software, and the machine's values.
+type EditView struct {
+	URL            string // POST the fields to change
+	Name           string
+	Machine        *MachineView // nil unless the user is an admin
+	Install        *InstallView // nil for a jar of the server's own, as are the rest
+	Upgrade        *UpgradeView // the open upgrade form, if asked for
+	UpgradeURL     string       // GET: the upgrade form
+	UpgradePageURL string       // GET: the server page with it, without JavaScript
+	Notice         string       // what the last change did
+	Problems       []string     // why the last change was refused
+}
+
+// MachineView is what only admins change of a server.
+type MachineView struct {
+	Memory   SettingField
+	Port     SettingField
+	Java     string
+	JavaArgs string
+}
+
+// UpgradeView is the form that upgrades a server.
+type UpgradeView struct {
+	URL      string // POST version
+	Software SoftwareView
+}
+
+// InstallView is a server's install block.
+type InstallView struct {
+	URL     string // GET: a fresh InstallView; POST: install again
+	Refresh string // hx-trigger: on a new state, and every 2 s while a task runs
+	Task    string // what is being installed, if anything
+	Failed  string // that the last install failed
+	Retry   string // the label of the button to install again, "" for none
+	Error   string // why installing again was refused
 }
 
 // SettingsView is a server's sleep and backup settings, for owners and
@@ -54,7 +135,7 @@ type SettingsView struct {
 	Problems []string // why the last change was refused, one per setting
 }
 
-// SettingField is one number of the settings form.
+// SettingField is one number of a form.
 type SettingField struct {
 	Value    string // as stored, or as the user typed it
 	Min, Max string

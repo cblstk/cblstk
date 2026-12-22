@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Task is what a node is doing with a server's world, besides running it.
+// Task is what a node is doing with a server's files, besides running it.
 // A server has at most one at a time.
 type Task string
 
@@ -16,6 +16,8 @@ const (
 	TaskNone    Task = ""
 	TaskBackup  Task = "backup"
 	TaskRestore Task = "restore"
+	TaskInstall Task = "install"
+	TaskDelete  Task = "delete"
 )
 
 // BackupKind says who asked for a backup: someone, by hand, or the
@@ -103,7 +105,7 @@ type Backups struct {
 // node logs why a task failed.
 type LastTask struct {
 	Task   Task       // TaskNone until a task has ended
-	Backup BackupName // the backup it made, or restored the world from
+	Backup BackupName // the backup it made, or restored the world from; none for an install
 	At     time.Time  // when it ended
 	Failed bool
 }
@@ -112,7 +114,7 @@ type LastTask struct {
 var (
 	// ErrBusy: the server has a task running, or is starting or stopping.
 	ErrBusy = errors.New("server is busy: try again in a minute")
-	// ErrRunning: a world is never restored under a running server.
+	// ErrRunning: a running server's world and jar are never replaced.
 	ErrRunning = errors.New("server is running: stop it first")
 	// ErrNoBackup: the server has no backup of that name.
 	ErrNoBackup = errors.New("no such backup")

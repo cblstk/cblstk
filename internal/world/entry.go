@@ -16,16 +16,19 @@ const (
 	// TemplateMarker, in a world directory, records that the template has
 	// been copied into it: a start then asks the template only for the jar.
 	TemplateMarker = ".cblstk-template-copied"
+	// InstalledMarker, in a world directory, names the installer that last
+	// ran there: a start runs any other one first.
+	InstalledMarker = ".cblstk-installed"
 	// PartSuffix marks a file still being written. It is renamed into place
 	// once complete, so a write cut short never leaves half a file.
 	PartSuffix = ".cblstk-part"
 )
 
-// Reserved reports whether an entry's base name is one the archives
-// themselves use: the marker and part files are never sent or received.
+// Reserved reports whether an entry's base name is one cblstk itself uses in
+// a world: the markers and part files are never sent or received.
 func Reserved(name string) bool {
 	base := path.Base(name)
-	return base == TemplateMarker || strings.HasSuffix(base, PartSuffix)
+	return base == TemplateMarker || base == InstalledMarker || strings.HasSuffix(base, PartSuffix)
 }
 
 // MarkTemplateCopied writes the template marker into world.

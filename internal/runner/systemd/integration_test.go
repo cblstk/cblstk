@@ -129,4 +129,25 @@ func TestSystemdUserManager(t *testing.T) {
 	if state, _ := back.(*instance).show("ActiveState"); state["ActiveState"] != "inactive" {
 		t.Errorf("unit ActiveState = %q, want inactive", state["ActiveState"])
 	}
+
+	// Its world goes for good, whether or not it is there.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := filepath.Join(home, ".local", "state", serversState, strconv.FormatInt(id, 10))
+	if dir := os.Getenv("XDG_STATE_HOME"); dir != "" {
+		world = filepath.Join(dir, serversState, strconv.FormatInt(id, 10))
+	}
+	if _, err := os.Stat(world); err != nil {
+		t.Fatalf("the world before Remove: %v", err)
+	}
+	for range 2 {
+		if err := r.Remove(ctx, spec); err != nil {
+			t.Fatalf("Remove: %v", err)
+		}
+	}
+	if _, err := os.Lstat(world); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the world after Remove: %v, want it gone", err)
+	}
 }

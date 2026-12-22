@@ -85,8 +85,13 @@ func (f *fakeSystemd) run(ctx context.Context, args ...string) (string, error) {
 		return "", err
 	}
 	switch args[0] {
-	case "set-property", "reset-failed":
+	case "set-property":
 		return "", nil
+	case "reset-failed":
+		f.resetFailed(args[1])
+		return "", nil
+	case "clean":
+		return "", f.clean(args[1:])
 	case "start":
 		return "", f.start(ctx, args[1])
 	case "stop":
@@ -241,6 +246,33 @@ func (f *fakeSystemd) stop(unit string) {
 		u.active = "deactivating"
 		u.cancel()
 	}
+}
+
+func (f *fakeSystemd) resetFailed(unit string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if u := f.units[unit]; u != nil && u.active == "failed" {
+		u.active = "inactive"
+	}
+}
+
+// clean removes a server unit's StateDirectory, the server's world. As the
+// real one, it refuses a unit that is not inactive, a failed one included.
+func (f *fakeSystemd) clean(args []string) error {
+	if len(args) != 2 || args[0] != "--what=state" {
+		return fmt.Errorf("fake systemctl: clean %q: want the state of one unit", args)
+	}
+	id, ok := unitID(args[1])
+	if !ok {
+		return fmt.Errorf("fake systemctl: not a server unit: %s", args[1])
+	}
+	world := f.world(id)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if u := f.units[args[1]]; u != nil && u.active != "inactive" {
+		return fmt.Errorf("fake systemctl: %s is %s, not inactive", args[1], u.active)
+	}
+	return os.RemoveAll(world)
 }
 
 func (f *fakeSystemd) show(unit string) string {
@@ -534,6 +566,34 @@ func TestRunnerStopWhileStarting(t *testing.T) {
 	}
 }
 
+// TestRunnerInstallsInTheUnit: the unit's own supervisor runs the installer,
+// so it has the server's user and sandbox, and only on the first start.
+func TestRunnerInstallsInTheUnit(t *testing.T) {
+	const argsFile = "libraries/net/fake/1/unix_args.txt"
+	t.Setenv("FAKEMC_INSTALLS", argsFile)
+	f := newFakeSystemd(t)
+	r := f.runner()
+	spec := newTemplateSpec(t, 5)
+	spec.ArgsFile = argsFile
+	for _, wantInstall := range []bool{true, false} {
+		inst, err := r.Start(t.Context(), spec)
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		out := collect(inst)
+		out.waitFor(t, doneLine)
+		if err := inst.Stop(t.Context()); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		out.waitClosed(t)
+		got := out.String()
+		if strings.Contains(got, "--installServer") != wantInstall || !strings.Contains(got, "@"+argsFile) {
+			t.Errorf("console:\n%s\nwant the server from its args file, installed first: %t", got, wantInstall)
+		}
+	}
+	wantTree(t, spec.Dir, map[string]string{jar: ""}) // the template gets nothing of it
+}
+
 func TestRunnerStartRefuses(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -546,6 +606,7 @@ func TestRunnerStartRefuses(t *testing.T) {
 		{name: "no java", change: func(s *runner.Spec) { s.JavaPath = "" }, wantErr: runner.ErrInvalidSpec},
 		{name: "no port", change: func(s *runner.Spec) { s.Port = 0 }, wantErr: runner.ErrInvalidSpec},
 		{name: "no jar in the template", change: func(s *runner.Spec) { s.Jar = "other.jar" }, wantErr: runner.ErrInvalidSpec},
+		{name: "an args file outside libraries", change: func(s *runner.Spec) { s.ArgsFile = "../unix_args.txt" }, wantErr: runner.ErrInvalidSpec},
 		{name: "systemd refuses the memory limit", change: func(*runner.Spec) {}, failing: "set-property"},
 	}
 	for _, tt := range tests {

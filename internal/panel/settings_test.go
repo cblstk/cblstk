@@ -37,9 +37,9 @@ func TestParseSettings(t *testing.T) {
 				}
 				return
 			}
-			se, ok := errors.AsType[*SettingsError](err)
+			se, ok := errors.AsType[*ProblemsError](err)
 			if !ok {
-				t.Fatalf("ParseSettings error = %v, want a SettingsError", err)
+				t.Fatalf("ParseSettings error = %v, want a ProblemsError", err)
 			}
 			if !errors.Is(err, ErrInvalidSettings) {
 				t.Errorf("error %v is not ErrInvalidSettings", err)
@@ -90,7 +90,7 @@ func TestSetSettingsRefusesBadSettings(t *testing.T) {
 	f := newAccessFixture(t)
 	bad := ServerSettings{SleepAfterMin: 2000, BackupEveryH: -1, BackupKeep: 0}
 	err := f.svc.SetSettings(t.Context(), CLI, 1, bad)
-	se, ok := errors.AsType[*SettingsError](err)
+	se, ok := errors.AsType[*ProblemsError](err)
 	if !ok || len(se.Problems) != 3 {
 		t.Fatalf("SetSettings = %v, want all three problems", err)
 	}
@@ -121,8 +121,8 @@ func TestSetSettingsKeepsThemWhenTheNodeFails(t *testing.T) {
 	}
 }
 
-func TestSettingsErrorMessage(t *testing.T) {
-	err := &SettingsError{Problems: []string{"a", "b"}}
+func TestProblemsError(t *testing.T) {
+	err := &ProblemsError{What: ErrInvalidSettings, Problems: []string{"a", "b"}}
 	if got := err.Error(); got != "invalid settings: a; b" {
 		t.Errorf("Error() = %q", got)
 	}

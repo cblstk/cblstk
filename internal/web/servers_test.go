@@ -42,6 +42,18 @@ type fakePanel struct {
 	settings    []panel.ServerSettings // what SetSettings was asked to store
 	settingsErr error                  // returned by SetSettings when set
 
+	created       []panel.CreateServer // what Create was asked for
+	createErr     error                // returned by Create when set
+	createdAnyway bool                 // Create returns a server with its error
+	sourceErr     error                // returned by Versions, Upgrades and Java when set
+	javaErr       error                // returned by Java alone when set
+
+	edits   []panel.Edit // what Edit was asked for; RetryInstall adds an empty one
+	editErr error        // returned by both when set
+
+	deleted   []string // what Delete was asked for, as "<id> <confirm>"
+	deleteErr error    // returned by Delete when set
+
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
 }
@@ -143,7 +155,7 @@ func TestServerList(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
 	}
-	wantBody(t, rec.Body.String(), `data-testid="no-servers"`, "cblstk server add")
+	wantBody(t, rec.Body.String(), `data-testid="no-servers"`)
 
 	rec, _ = serve(demoPanel(), http.MethodGet, "/", false)
 	body := rec.Body.String()

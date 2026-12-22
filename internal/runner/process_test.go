@@ -124,7 +124,12 @@ func (c *console) waitFor(t *testing.T, want string) {
 
 func start(t *testing.T, spec Spec, root string) (Instance, *console) {
 	t.Helper()
-	inst, err := newRunner(root).Start(t.Context(), spec)
+	return startOn(t, newRunner(root), spec)
+}
+
+func startOn(t *testing.T, r *Process, spec Spec) (Instance, *console) {
+	t.Helper()
+	inst, err := r.Start(t.Context(), spec)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -133,7 +138,7 @@ func start(t *testing.T, spec Spec, root string) (Instance, *console) {
 		defer cancel()
 		_ = inst.Stop(ctx)
 		// Whatever the code under test did, leave no process of the group behind.
-		_ = syscall.Kill(-inst.(*process).cmd.Process.Pid, syscall.SIGKILL)
+		_ = syscall.Kill(-inst.(*process).pid(), syscall.SIGKILL)
 	})
 	return inst, collect(inst)
 }
@@ -378,6 +383,12 @@ func TestProcessStartRefusesBadSpecs(t *testing.T) {
 		{name: "no java path", give: func(s *Spec) { s.JavaPath = "" }},
 		{name: "no port", give: func(s *Spec) { s.Port = 0 }},
 		{name: "port too high", give: func(s *Spec) { s.Port = 65536 }},
+		{name: "args file outside the directory", give: func(s *Spec) { s.ArgsFile = "libraries/../../unix_args.txt" }},
+		{name: "absolute args file", give: func(s *Spec) { s.ArgsFile = "/libraries/unix_args.txt" }},
+		{name: "args file outside libraries", give: func(s *Spec) { s.ArgsFile = "config/unix_args.txt" }},
+		{name: "args file out of libraries", give: func(s *Spec) { s.ArgsFile = "libraries/../unix_args.txt" }},
+		{name: "another args file", give: func(s *Spec) { s.ArgsFile = "libraries/win_args.txt" }},
+		{name: "args file named like one", give: func(s *Spec) { s.ArgsFile = "libraries/not_unix_args.txt" }},
 		{name: "java not found", give: func(s *Spec) { s.JavaPath = "cblstk-no-such-java" }},
 	}
 	for _, tt := range tests {

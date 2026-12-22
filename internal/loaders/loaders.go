@@ -1,0 +1,202 @@
+package loaders
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+)
+
+// Loader is the software a server runs.
+type Loader string
+
+// The loaders cblstk can install.
+const (
+	Vanilla  Loader = "vanilla"
+	Fabric   Loader = "fabric"
+	Paper    Loader = "paper"
+	Forge    Loader = "forge"
+	NeoForge Loader = "neoforge"
+)
+
+var (
+	// ErrUnknownLoader is ParseLoader's error.
+	ErrUnknownLoader = errors.New("unknown loader")
+	// ErrNoBuild means a loader has nothing to install for a version.
+	ErrNoBuild = errors.New("the loader has no stable build for that Minecraft version")
+)
+
+// All returns every loader, in the order a form shows them.
+func All() []Loader { return []Loader{Vanilla, Fabric, Paper, Forge, NeoForge} }
+
+// ParseLoader reads a loader's name.
+func ParseLoader(s string) (Loader, error) {
+	if l := Loader(s); slices.Contains(All(), l) {
+		return l, nil
+	}
+	return "", fmt.Errorf("%w: %q", ErrUnknownLoader, s)
+}
+
+// Pinned is one exact thing to run: a loader, a Minecraft version and the
+// loader's build for it.
+type Pinned struct {
+	Loader Loader
+	Game   string
+	Build  string // "" for Vanilla; Fabric's is <loader>+<installer>, Paper's a number
+}
+
+func (p Pinned) String() string {
+	return strings.TrimSpace(string(p.Loader) + " " + p.Game + " " + p.Build)
+}
+
+// Files returns the file name p's jar is kept under. For Forge and NeoForge
+// that jar is an installer, and argsFile is what it leaves in the server's
+// directory to start the server from; for the others argsFile is "".
+func (p Pinned) Files() (jar, argsFile string) {
+	switch p.Loader {
+	case Vanilla:
+		return "minecraft-server-" + p.Game + ".jar", ""
+	case Fabric:
+		return "fabric-server-" + p.Game + "-" + p.Build + ".jar", ""
+	case Paper:
+		return "paper-" + p.Game + "-" + p.Build + ".jar", ""
+	case Forge:
+		return forgeInstaller(p.Game, p.Build), "libraries" + forgeDir + p.Game + "-" + p.Build + "/unix_args.txt"
+	case NeoForge:
+		return neoForgeInstaller(p.Build), "libraries" + neoForgeDir + p.Build + "/unix_args.txt"
+	}
+	return "", ""
+}
+
+// source is how one loader is looked up.
+type source struct {
+	oldest string // the first Minecraft version it is offered for
+	// games returns the versions it has, or nil for all of Mojang's.
+	games func(ctx context.Context) ([]string, error)
+	// pin returns the build to install for a version the source has, its
+	// URL, and its hash as nodeapi.ParseDownload takes it.
+	pin func(ctx context.Context, game string) (build, url, hash string, err error)
+}
+
+func (c *Client) source(l Loader) (source, error) {
+	switch l {
+	case Vanilla:
+		return source{oldest: "1.2.5", pin: c.pinVanilla}, nil
+	case Fabric:
+		return source{oldest: "1.14", games: c.fabricGames, pin: c.pinFabric}, nil
+	case Paper:
+		return source{oldest: "1.7.10", games: c.paperGames, pin: c.pinPaper}, nil
+	case Forge: // older ones start without an args file
+		return source{oldest: "1.17", games: c.forgeGames, pin: c.pinForge}, nil
+	case NeoForge:
+		return source{oldest: "1.20.2", games: c.neoForgeGames, pin: c.pinNeoForge}, nil
+	}
+	return source{}, fmt.Errorf("%w: %q", ErrUnknownLoader, l)
+}
+
+// Versions returns the Minecraft releases l can be installed for, newest
+// first. It never returns an empty list without an error.
+func (c *Client) Versions(ctx context.Context, l Loader) ([]string, error) {
+	src, err := c.source(l)
+	if err != nil {
+		return nil, err
+	}
+	list, err := c.versions(ctx, src)
+	if err != nil {
+		return nil, fmt.Errorf("versions of %s: %w", l, err)
+	}
+	return list, nil
+}
+
+func (c *Client) versions(ctx context.Context, src source) ([]string, error) {
+	releases, err := c.releases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var has []string
+	if src.games != nil {
+		if has, err = src.games(ctx); err != nil {
+			return nil, err
+		}
+	}
+	var list []string
+	for _, r := range releases {
+		if src.games == nil || slices.Contains(has, r.ID) {
+			list = append(list, r.ID)
+		}
+		if r.ID == src.oldest {
+			break
+		}
+	}
+	if len(list) == 0 {
+		return nil, errors.New("the source lists no version")
+	}
+	return list, nil
+}
+
+// Resolve pins l's build for the Minecraft version game, and returns what to
+// download for it. ErrNoBuild means there is none.
+func (c *Client) Resolve(ctx context.Context, l Loader, game string) (Pinned, nodeapi.Download, error) {
+	p, d, err := c.resolve(ctx, l, game)
+	if err != nil {
+		return Pinned{}, nodeapi.Download{}, fmt.Errorf("%s for Minecraft %q: %w", l, game, err)
+	}
+	return p, d, nil
+}
+
+func (c *Client) resolve(ctx context.Context, l Loader, game string) (Pinned, nodeapi.Download, error) {
+	src, err := c.source(l)
+	if err != nil {
+		return Pinned{}, nodeapi.Download{}, err
+	}
+	list, err := c.versions(ctx, src)
+	if err != nil {
+		return Pinned{}, nodeapi.Download{}, err
+	}
+	if !slices.Contains(list, game) {
+		return Pinned{}, nodeapi.Download{}, ErrNoBuild
+	}
+	build, url, hash, err := src.pin(ctx, game)
+	if err != nil {
+		return Pinned{}, nodeapi.Download{}, err
+	}
+	p := Pinned{Loader: l, Game: game, Build: build}
+	jar, _ := p.Files()
+	d, err := nodeapi.ParseDownload(url, jar, hash)
+	return p, d, err
+}
+
+// Newer reports whether to is an upgrade of from: the same loader, for a
+// later Minecraft release, or a later build for the same one.
+func (c *Client) Newer(ctx context.Context, from, to Pinned) (bool, error) {
+	if from.Loader != to.Loader {
+		return false, nil
+	}
+	if from.Game == to.Game {
+		return compareBuilds(from.Build, to.Build) < 0, nil
+	}
+	older, err := c.release(ctx, from.Game)
+	if err != nil {
+		return false, err
+	}
+	newer, err := c.release(ctx, to.Game)
+	if err != nil {
+		return false, err
+	}
+	return newer.Released.After(older.Released), nil
+}
+
+var numberPattern = regexp.MustCompile(`[0-9]+`)
+
+// compareBuilds orders two builds of a loader by the numbers in them.
+func compareBuilds(a, b string) int {
+	return slices.CompareFunc(numberPattern.FindAllString(a, -1), numberPattern.FindAllString(b, -1), func(x, y string) int {
+		x, y = strings.TrimLeft(x, "0"), strings.TrimLeft(y, "0")
+		return cmp.Or(cmp.Compare(len(x), len(y)), cmp.Compare(x, y))
+	})
+}

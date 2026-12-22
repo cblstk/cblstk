@@ -15,6 +15,16 @@
 //	FAKEMC_PLAYERS      answer status pings on 127.0.0.1 at the --port
 //	                    argument, with this many players online of 20
 //
+// With --installServer among its arguments it stands in for Forge's and
+// NeoForge's installer instead, and exits:
+//
+//	FAKEMC_INSTALLS     the args file it leaves, under the working directory;
+//	                    none if empty
+//	FAKEMC_INSTALL_FOR  how long that takes (default none)
+//	FAKEMC_INSTALL_CODE what it exits with (default 0)
+//
+// Like java, it refuses to start from an @argument file that is not there.
+//
 // The console command "hash" prints a single "#" byte with no newline,
 // "save-off" prints a server's answer to it, and "save-all flush" prints the
 // line a server prints once it saved its world.
@@ -28,6 +38,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,6 +70,10 @@ func main() {
 	}
 	fmt.Printf("[fakemc] args: %s\n", strings.Join(os.Args[1:], " "))
 	fmt.Fprintln(os.Stderr, "[fakemc] stderr is captured")
+	if slices.Contains(os.Args, "--installServer") {
+		install()
+	}
+	checkArgsFiles()
 	fmt.Println("[fakemc] Starting minecraft server version fake")
 	if os.Getenv("FAKEMC_CHILD") == "1" {
 		startChild()
@@ -95,6 +110,37 @@ func main() {
 		}
 	}
 	waitForever() // stdin closed: keep running until a signal, like a real server
+}
+
+// install is an installer's run.
+func install() {
+	fmt.Println("[fakemc] installing")
+	time.Sleep(envDuration("FAKEMC_INSTALL_FOR", 0))
+	if file := os.Getenv("FAKEMC_INSTALLS"); file != "" {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			fmt.Println("[fakemc] install:", err)
+			os.Exit(2)
+		}
+		if err := os.WriteFile(file, []byte("-Dfake=1\n"), 0o644); err != nil {
+			fmt.Println("[fakemc] install:", err)
+			os.Exit(2)
+		}
+	}
+	code, _ := strconv.Atoi(os.Getenv("FAKEMC_INSTALL_CODE")) // 0 unless it is a number
+	fmt.Println("[fakemc] installer exits with", code)
+	os.Exit(code)
+}
+
+// checkArgsFiles exits 1, as java does, when an @argument file is missing.
+func checkArgsFiles() {
+	for _, arg := range os.Args[1:] {
+		if file, ok := strings.CutPrefix(arg, "@"); ok {
+			if _, err := os.Stat(file); err != nil {
+				fmt.Println("[fakemc] could not open", arg)
+				os.Exit(1)
+			}
+		}
+	}
 }
 
 // startChild starts a copy of fakemc as a child that writes to the same

@@ -38,6 +38,18 @@ type API interface {
 	// Watch returns every state change from now on, until ctx ends.
 	Watch(ctx context.Context) <-chan StateEvent
 
+	// InstallServer starts downloading d into s's directory, which it makes
+	// if it is missing, and returns. It accepts the Minecraft EULA there: the
+	// panel asks an admin first. Only a server without a process is
+	// installed. Backups says how it went.
+	InstallServer(ctx context.Context, s Server, d Download) error
+
+	// DeleteServer removes s's world, directory and backups for good, and
+	// forgets s. It returns once they are gone. Only a server without a
+	// process or a task is deleted. After an error it can be called again,
+	// whatever is left.
+	DeleteServer(ctx context.Context, s Server) error
+
 	// Backup starts a backup of s's world, of kind, and returns; a running
 	// server's world is saved first. Backups says how it went.
 	Backup(ctx context.Context, s Server, kind BackupKind) error
@@ -57,6 +69,7 @@ type Server struct {
 	ID         int64
 	Dir        string   // working directory, holds the jar and world
 	Jar        string   // file name of the server jar inside Dir
+	ArgsFile   string   // if set, Jar is an installer, and this is what it leaves in Dir to start the server from
 	JavaPath   string   // java binary
 	JavaArgs   []string // extra JVM arguments, before -Xmx and -jar
 	MemLimitMB int

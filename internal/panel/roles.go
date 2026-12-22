@@ -103,27 +103,30 @@ func (a *Accounts) Roles(ctx context.Context, by Actor, serverID int64) ([]Grant
 // they had. Admins may grant any role; owners may grant viewer and
 // operator, and may not change an owner's role, their own included.
 func (a *Accounts) GrantRole(ctx context.Context, by Actor, serverID int64, username string, role Role) error {
-	err := inTx(ctx, a.db, func(tx *sql.Tx) error {
-		t, err := roleTargetOf(ctx, tx, by, serverID, username)
-		if err != nil {
-			return err
-		}
-		if _, err := ParseRole(string(role)); err != nil {
-			return err
-		}
-		if !MayChangeRole(by, t.current, role) {
-			return ErrOwnerRole
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO server_roles (user_id, server_id, role) VALUES (?, ?, ?)
-			ON CONFLICT (user_id, server_id) DO UPDATE SET role = excluded.role`, t.userID, serverID, role); err != nil {
-			return err
-		}
-		return auditOn(ctx, tx, by, serverID, "role_grant", t.username+" "+string(role))
-	})
+	err := inTx(ctx, a.db, func(tx *sql.Tx) error { return grantRole(ctx, tx, by, serverID, username, role) })
 	if err != nil {
 		return fmt.Errorf("grant %s on server %d to %s: %w", role, serverID, username, err)
 	}
 	return nil
+}
+
+// grantRole is GrantRole in tx.
+func grantRole(ctx context.Context, tx *sql.Tx, by Actor, serverID int64, username string, role Role) error {
+	t, err := roleTargetOf(ctx, tx, by, serverID, username)
+	if err != nil {
+		return err
+	}
+	if _, err := ParseRole(string(role)); err != nil {
+		return err
+	}
+	if !MayChangeRole(by, t.current, role) {
+		return ErrOwnerRole
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO server_roles (user_id, server_id, role) VALUES (?, ?, ?)
+		ON CONFLICT (user_id, server_id) DO UPDATE SET role = excluded.role`, t.userID, serverID, role); err != nil {
+		return err
+	}
+	return auditOn(ctx, tx, by, serverID, "role_grant", t.username+" "+string(role))
 }
 
 // RevokeRole takes user username's role on server id away; revoking from a

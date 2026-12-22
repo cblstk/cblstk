@@ -10,7 +10,7 @@ import (
 
 func TestSpecLine(t *testing.T) {
 	spec := runner.Spec{ID: 7, Dir: "/var/lib/cblstk/servers/smp", JavaPath: "/usr/bin/java",
-		JavaArgs: []string{"-XX:+UseG1GC", "-Dline=a\nb"}, Jar: "server.jar", MemLimitMB: 2048, Port: 25570}
+		JavaArgs: []string{"-XX:+UseG1GC", "-Dline=a\nb"}, Jar: "server.jar", ArgsFile: "libraries/x/unix_args.txt", MemLimitMB: 2048, Port: 25570}
 	line, err := encodeSpec(spec)
 	if err != nil {
 		t.Fatal(err)

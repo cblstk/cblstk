@@ -36,9 +36,7 @@ func (p *pages) changeAccess(change accessChange) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, "bad form", http.StatusBadRequest)
+		if !readForm(w, r) {
 			return
 		}
 		notice, err := change(r.Context(), p.accounts, actor(r), id, r.PostForm)

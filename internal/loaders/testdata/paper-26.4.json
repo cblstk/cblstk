@@ -1,0 +1,32 @@
+[
+ {
+  "id": 71,
+  "time": "2026-12-16T12:39:46Z",
+  "channel": "ALPHA",
+  "downloads": {
+   "server:default": {
+    "name": "paper-26.4-71.jar",
+    "checksums": {
+     "sha256": "78efd34434bddbce82c796b2a5829ecebe1a7ef96260ecb66d380e0da5c69ddd"
+    },
+    "size": 55686025,
+    "url": "https://fill-data.papermc.io/v1/objects/78efd34434bddbce82c796b2a5829ecebe1a7ef96260ecb66d380e0da5c69ddd/paper-26.4-71.jar"
+   }
+  }
+ },
+ {
+  "id": 70,
+  "time": "2026-12-14T20:36:27Z",
+  "channel": "ALPHA",
+  "downloads": {
+   "server:default": {
+    "name": "paper-26.4-70.jar",
+    "checksums": {
+     "sha256": "28ba4b3342c4fe2396e8798ace8a924e61798cef0efbf4547244ba3d5a65864b"
+    },
+    "size": 55686036,
+    "url": "https://fill-data.papermc.io/v1/objects/28ba4b3342c4fe2396e8798ace8a924e61798cef0efbf4547244ba3d5a65864b/paper-26.4-70.jar"
+   }
+  }
+ }
+]

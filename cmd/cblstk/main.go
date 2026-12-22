@@ -11,10 +11,12 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/control"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/node"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/web"
@@ -37,7 +39,7 @@ Commands:
   all       run the panel and a local node in one process
   panel     run the panel only
   node      run a node only
-  server    add and list servers
+  server    create, edit, delete, add and list servers
   user      manage users and their roles on servers
   units     write the systemd unit files, the polkit rule and the sysusers file
   version   print version information
@@ -88,18 +90,23 @@ func notYet(name string) command {
 // run executes the command line in args and returns the process exit code.
 // Long-running commands stop when ctx is canceled.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && slices.Contains([]string{"help", "-h", "-help", "--help"}, args[0]) {
+		fmt.Fprint(stdout, usage)
+		return exitOK
+	}
+	return dispatch(ctx, commands, "command", usage, args, stdout, stderr)
+}
+
+// dispatch runs the command of commands that args names. kind and usage are
+// for the message if there is none.
+func dispatch(ctx context.Context, commands map[string]command, kind, usage string, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
-	switch args[0] {
-	case "help", "-h", "-help", "--help":
-		fmt.Fprint(stdout, usage)
-		return exitOK
-	}
 	cmd, ok := commands[args[0]]
 	if !ok {
-		return usageError(stderr, "cblstk: unknown command %q\n\n%s", args[0], usage)
+		return usageError(stderr, "cblstk: unknown %s %q\n\n%s", kind, args[0], usage)
 	}
 	return cmd(ctx, args[1:], stdout, stderr)
 }
@@ -190,17 +197,23 @@ func serveAll(ctx context.Context, ln net.Listener, st *stack, cfg allConfig, st
 	if has, err := st.accounts.HasUsers(context.WithoutCancel(ctx)); err == nil && !has {
 		fmt.Fprintln(stdout, "cblstk: no users yet: create the first admin with cblstk user add -name <name> -admin")
 	}
-	// The backup schedule ends with serving, before the node shuts down.
-	scheduleCtx, endSchedule := context.WithCancel(ctx)
-	var schedule sync.WaitGroup
-	schedule.Go(func() { st.panel.Schedule(scheduleCtx) })
+	// The backup schedule and the CLI's socket end with serving, before the
+	// node shuts down.
+	besideCtx, endBeside := context.WithCancel(ctx)
+	var beside sync.WaitGroup
+	beside.Go(func() { st.panel.Schedule(besideCtx) })
+	beside.Go(func() {
+		if err := control.Serve(besideCtx, st.control, st.panel, log); err != nil {
+			log.Error("the control socket: cblstk server create, edit, install and delete don't work", "err", err)
+		}
+	})
 	code := exitOK
 	if err := web.Serve(ctx, ln, cfg.public, st.panel, st.accounts, log); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
 		code = exitError
 	}
-	endSchedule()
-	schedule.Wait()
+	endBeside()
+	beside.Wait()
 	fmt.Fprintln(stdout, cfg.kind.shutdownMessage())
 	if err := st.close(ctx); err != nil {
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)

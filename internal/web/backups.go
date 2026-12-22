@@ -99,17 +99,23 @@ func lastLine(l nodeapi.LastTask) string {
 		return "The last " + string(l.Task) + " failed, at " + at + "."
 	case l.Task == nodeapi.TaskRestore:
 		return "Restored the backup of " + l.Backup.At().Format(backupLabel) + ", at " + at + "."
+	case l.Task == nodeapi.TaskInstall:
+		return "Installed at " + at + "."
 	}
 	return "Backed up at " + at + "."
 }
 
-// taskLine says what the node is doing with a server's world.
+// taskLine says what the node is doing with a server's files.
 func taskLine(t nodeapi.Task) string {
 	switch t {
 	case nodeapi.TaskBackup:
 		return "Backing up..."
 	case nodeapi.TaskRestore:
 		return "Restoring a backup..."
+	case nodeapi.TaskInstall:
+		return "Installing..."
+	case nodeapi.TaskDelete:
+		return "Deleting the server..."
 	}
 	return ""
 }
@@ -154,9 +160,7 @@ func (p *pages) backupAction(verb string, act backupAct) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, "bad form", http.StatusBadRequest)
+		if !readForm(w, r) {
 			return
 		}
 		by := actor(r)

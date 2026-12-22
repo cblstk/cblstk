@@ -19,6 +19,7 @@ type specLine struct {
 	JavaPath   string   `json:"java_path"`
 	JavaArgs   []string `json:"java_args"`
 	Jar        string   `json:"jar"`
+	ArgsFile   string   `json:"args_file"`
 	MemLimitMB int      `json:"mem_limit_mb"`
 	Port       int      `json:"port"`
 }
@@ -26,7 +27,7 @@ type specLine struct {
 // encodeSpec returns s as a spec line, ending in its newline. JSON escapes
 // every newline inside a string, so the line has only that one.
 func encodeSpec(s runner.Spec) ([]byte, error) {
-	data, err := json.Marshal(specLine{JavaPath: s.JavaPath, JavaArgs: s.JavaArgs, Jar: s.Jar, MemLimitMB: s.MemLimitMB, Port: s.Port})
+	data, err := json.Marshal(specLine{JavaPath: s.JavaPath, JavaArgs: s.JavaArgs, Jar: s.Jar, ArgsFile: s.ArgsFile, MemLimitMB: s.MemLimitMB, Port: s.Port})
 	if err != nil {
 		return nil, fmt.Errorf("spec: %w", err)
 	}
@@ -46,5 +47,5 @@ func decodeSpec(line string, id int64) (runner.Spec, error) {
 	if dec.More() {
 		return runner.Spec{}, fmt.Errorf("spec: data after the spec")
 	}
-	return runner.Spec{ID: id, JavaPath: s.JavaPath, JavaArgs: s.JavaArgs, Jar: s.Jar, MemLimitMB: s.MemLimitMB, Port: s.Port}, nil
+	return runner.Spec{ID: id, JavaPath: s.JavaPath, JavaArgs: s.JavaArgs, Jar: s.Jar, ArgsFile: s.ArgsFile, MemLimitMB: s.MemLimitMB, Port: s.Port}, nil
 }

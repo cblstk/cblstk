@@ -1,0 +1,21 @@
+{
+ "homepage": "https://files.minecraftforge.net/net/minecraftforge/forge/",
+ "promos": {
+  "1.16.5-latest": "36.2.42",
+  "1.16.5-recommended": "36.2.34",
+  "1.17.1-latest": "37.1.1",
+  "1.17.1-recommended": "37.1.1",
+  "1.20.1-recommended": "47.4.32",
+  "1.20.1-latest": "47.4.32",
+  "1.21.1-latest": "52.1.22",
+  "1.21.1-recommended": "52.1.22",
+  "1.21.11-latest": "61.2.6",
+  "1.21.11-recommended": "61.2.6",
+  "26.2-latest": "65.1.10",
+  "26.2-recommended": "65.1.10",
+  "26.3-latest": "66.1.13",
+  "26.3-recommended": "66.1.13",
+  "26.4-latest": "67.0.8",
+  "26.4.1-latest": "68.0.1"
+ }
+}
