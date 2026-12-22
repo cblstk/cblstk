@@ -29,7 +29,7 @@ templ NewServer(page NewServerPage) {
 						@selectOptions(page.Loaders)
 					</select>
 				</label>
-				<button type="submit">Show its versions</button>
+				<noscript><button type="submit">Show its versions</button></noscript>
 			</form>
 			<form method="post" action="/servers">
 				@Software(page.Software)
@@ -37,22 +37,7 @@ templ NewServer(page NewServerPage) {
 					Name <span class="hint">(1 to 32 of a-z, 0-9 and -)</span>
 					<input name="name" value={ page.Name } maxlength="32" pattern="[a-z0-9\-]+" autocomplete="off" required/>
 				</label>
-				<label>
-					Memory <span class="hint">(MB)</span>
-					@settingInput("memory", page.Memory)
-				</label>
-				<label>
-					Port
-					@settingInput("port", page.Port)
-				</label>
-				<label>
-					Java <span class="hint">(the java binary on the server's machine)</span>
-					<input name="java" value={ page.Java } autocomplete="off" required/>
-				</label>
-				<label>
-					Java arguments <span class="hint">(optional, separated by spaces)</span>
-					<input name="java_args" value={ page.JavaArgs } autocomplete="off"/>
-				</label>
+				@machineFields(page.Machine)
 				<label>
 					Owner <span class="hint">(optional: a username)</span>
 					<input name="owner" value={ page.Owner } maxlength="32" autocomplete="off"/>
@@ -77,7 +62,7 @@ templ Software(v SoftwareView) {
 		} else {
 			<label>
 				Minecraft version
-				<select name="version" hx-get={ templ.URL(v.URL) } hx-include="#software" hx-target="#software" hx-swap="outerHTML">
+				<select name="version" hx-get={ templ.URL(v.URL) } hx-include="#software" hx-target="#software" hx-select="#software" hx-swap="outerHTML">
 					@selectOptions(v.Versions)
 				</select>
 			</label>

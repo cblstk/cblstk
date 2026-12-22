@@ -40,6 +40,9 @@ type Panel interface {
 	Versions(ctx context.Context, by panel.Actor, l loaders.Loader) ([]string, error)
 	FreePort(ctx context.Context, by panel.Actor) (int, error)
 	Create(ctx context.Context, by panel.Actor, cs panel.CreateServer) (panel.Server, error)
+	Edit(ctx context.Context, by panel.Actor, id int64, e panel.Edit) error
+	Upgrades(ctx context.Context, by panel.Actor, id int64) ([]string, error)
+	RetryInstall(ctx context.Context, by panel.Actor, id int64) error
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)
 }
@@ -73,6 +76,10 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/backups/{name}/restore", p.backupAction("restore", restoreBackup))
 	mux.HandleFunc("POST /servers/{id}/backups/{name}/delete", p.backupAction("delete", deleteBackup))
 	mux.HandleFunc("POST /servers/{id}/settings", p.changeSettings)
+	mux.HandleFunc("POST /servers/{id}/edit", p.editServer)
+	mux.HandleFunc("GET /servers/{id}/upgrades", p.serverUpgrades)
+	mux.HandleFunc("GET /servers/{id}/install", p.serverInstall)
+	mux.HandleFunc("POST /servers/{id}/install", p.retryInstall)
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -100,18 +107,19 @@ func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {
 // pageNotes are what the last change on a server page did, or why it
 // failed, for the section it changed.
 type pageNotes struct {
+	edit     editNote
 	access   templates.AccessView
 	backups  backupNote
 	settings templates.SettingsView
 }
 
 // renderServer writes srv's page with status. Operators and better also
-// get its backups section, owners and admins its settings and access
+// get its backups section, owners and admins its own, settings and access
 // sections, each with its notes.
 func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, notes pageNotes) {
 	by := actor(r)
 	page := templates.ServerPage{
-		Name: srv.Name, MemMB: srv.MemLimitMB, Port: srv.Port,
+		Name: srv.Name, Software: softwareLabel(srv.Software), MemMB: srv.MemLimitMB, Port: srv.Port,
 		State: stateView(by, srv, ""), Stats: p.stats(r, srv), ConsoleURL: serverURL(srv.ID) + "/console",
 		CanCommand: panel.Can(by, srv.Role, panel.RoleOperator),
 	}
@@ -124,6 +132,15 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	}
 	access := notes.access
 	if panel.Can(by, srv.Role, panel.RoleOwner) {
+		edit := p.editView(r, srv, notes.edit)
+		if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {
+			upgrade, ok := p.upgrade(w, r, srv)
+			if !ok {
+				return
+			}
+			edit.Upgrade = &upgrade
+		}
+		page.Edit = &edit
 		settings := settingsView(srv, notes.settings)
 		page.Settings = &settings
 		grants, err := p.accounts.Roles(r.Context(), by, srv.ID)

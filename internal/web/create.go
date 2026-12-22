@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
@@ -127,6 +128,10 @@ var serverErrors = []struct {
 	{panel.ErrNameTaken, http.StatusConflict, ""},
 	{panel.ErrPortTaken, http.StatusConflict, ""},
 	{panel.ErrDirTaken, http.StatusConflict, ""},
+	{panel.ErrNotStopped, http.StatusConflict, "Stop the server first."},
+	{panel.ErrNotNewer, http.StatusConflict, "That is not newer than what the server has."},
+	{panel.ErrOwnJar, http.StatusConflict, "The server has a jar of its own, which cblstk can't upgrade."},
+	{nodeapi.ErrBusy, http.StatusConflict, "The server is busy: try again in a minute."},
 	{panel.ErrSource, http.StatusBadGateway, "The loader's site can't be read right now. Try again in a few minutes."},
 }
 
@@ -157,10 +162,8 @@ func (p *pages) renderNewServer(w http.ResponseWriter, r *http.Request, status i
 	}
 	page := templates.NewServerPage{
 		Software: software, Problems: problems,
-		Name: form.Get(fieldName), Owner: form.Get(fieldOwner),
-		Memory: templates.SettingField{Value: form.Get(fieldMemory), Min: strconv.Itoa(panel.MinMemMB), Max: strconv.Itoa(panel.MaxMemMB)},
-		Port:   templates.SettingField{Value: form.Get(fieldPort), Min: "1", Max: "65535"},
-		Java:   form.Get(fieldJava), JavaArgs: form.Get(fieldJavaArgs), EULA: form.Get(fieldEULA) == "yes",
+		Name: form.Get(fieldName), Owner: form.Get(fieldOwner), EULA: form.Get(fieldEULA) == "yes",
+		Machine: machineView(form.Get),
 	}
 	for _, l := range loaders.All() {
 		page.Loaders = append(page.Loaders, templates.Option{Value: string(l), Label: loaderLabels[l], Selected: l == loader})
@@ -170,24 +173,30 @@ func (p *pages) renderNewServer(w http.ResponseWriter, r *http.Request, status i
 
 // software is the versions of loader to choose from, with version chosen if
 // it is one of them, else the newest. It answers itself, with ok false, a
-// user who may not ask. A source that is down shows as an error in its place.
+// user who may not ask.
 func (p *pages) software(w http.ResponseWriter, r *http.Request, loader loaders.Loader, version string) (v templates.SoftwareView, ok bool) {
-	v = templates.SoftwareView{Loader: string(loader), URL: "/servers/new/versions"}
 	list, err := p.panel.Versions(r.Context(), actor(r), loader)
 	if refused(w, r, err) {
 		return v, false
 	}
+	return p.versionsView(r, loader, "/servers/new/versions", list, err, version), true
+}
+
+// versionsView is a choice of list, versions of loader, or err's place in
+// it. url answers with a fresh one.
+func (p *pages) versionsView(r *http.Request, loader loaders.Loader, url string, list []string, err error, version string) templates.SoftwareView {
+	v := templates.SoftwareView{Loader: string(loader), URL: url}
 	if err != nil || len(list) == 0 {
 		p.log.Warn("list versions", "loader", loader, "err", err)
 		v.Error = "The versions of " + loaderLabels[loader] + " can't be read right now. Try again in a few minutes."
-		return v, true
+		return v
 	}
 	if !slices.Contains(list, version) {
 		version = list[0]
 	}
 	v.Versions = options(list, version)
 	v.Java = p.needsJava(r, version)
-	return v, true
+	return v
 }
 
 // options are values to choose from, each its own label.

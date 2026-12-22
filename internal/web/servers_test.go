@@ -45,7 +45,10 @@ type fakePanel struct {
 	created       []panel.CreateServer // what Create was asked for
 	createErr     error                // returned by Create when set
 	createdAnyway bool                 // Create returns a server with its error
-	sourceErr     error                // returned by Versions and Java when set
+	sourceErr     error                // returned by Versions, Upgrades and Java when set
+
+	edits   []panel.Edit // what Edit was asked for; RetryInstall adds an empty one
+	editErr error        // returned by both when set
 
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call

@@ -40,6 +40,10 @@ templ Server(page ServerPage) {
 		<p><a href="/">All servers</a></p>
 		<h1 data-testid="server-name">{ page.Name }</h1>
 		<dl class="details">
+			if page.Software != "" {
+				<dt>Software</dt>
+				<dd data-testid="software-label">{ page.Software }</dd>
+			}
 			<dt>Memory</dt>
 			<dd>{ strconv.Itoa(page.MemMB) } MB</dd>
 			<dt>Port</dt>
@@ -54,6 +58,9 @@ templ Server(page ServerPage) {
 		@console(page.ConsoleURL, page.CanCommand)
 		if page.Backups != nil {
 			@Backups(*page.Backups)
+		}
+		if page.Edit != nil {
+			@edit(*page.Edit)
 		}
 		if page.Settings != nil {
 			@settings(*page.Settings)

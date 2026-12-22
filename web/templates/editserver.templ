@@ -1,0 +1,104 @@
+package templates
+
+// edit is a server's own section: its name, its software, and for admins the
+// machine's values. Each form changes only what it has a field for.
+templ edit(v EditView) {
+	<section class="settings" data-testid="server-edit">
+		<h2>Server</h2>
+		if v.Notice != "" {
+			<p class="notice" role="status" data-testid="edit-notice">{ v.Notice }</p>
+		}
+		if len(v.Problems) > 0 {
+			<ul class="error" role="alert">
+				for _, problem := range v.Problems {
+					<li data-testid="edit-problem">{ problem }</li>
+				}
+			</ul>
+		}
+		if v.Install != nil {
+			@Install(*v.Install)
+			if v.Upgrade != nil {
+				@Upgrade(*v.Upgrade)
+			} else {
+				<p id="server-upgrade">
+					<a href={ templ.URL(v.UpgradePageURL) } hx-get={ templ.URL(v.UpgradeURL) } hx-target="#server-upgrade" hx-swap="outerHTML">Upgrade...</a>
+				</p>
+			}
+		}
+		<form method="post" action={ templ.URL(v.URL) }>
+			<label>
+				Name <span class="hint">(1 to 32 of a-z, 0-9 and -)</span>
+				<input name="name" value={ v.Name } maxlength="32" pattern="[a-z0-9\-]+" autocomplete="off" required/>
+			</label>
+			<button type="submit">Rename</button>
+		</form>
+		if v.Machine != nil {
+			<form method="post" action={ templ.URL(v.URL) } data-testid="server-machine">
+				@machineFields(*v.Machine)
+				<p class="hint">The server must be stopped to change these.</p>
+				<button type="submit">Save</button>
+			</form>
+		}
+	</section>
+}
+
+// machineFields are the fields only admins fill in, for a new server and an
+// existing one.
+templ machineFields(v MachineView) {
+	<label>
+		Memory <span class="hint">(MB)</span>
+		@settingInput("memory", v.Memory)
+	</label>
+	<label>
+		Port
+		@settingInput("port", v.Port)
+	</label>
+	<label>
+		Java <span class="hint">(the java binary on the server's machine)</span>
+		<input name="java" value={ v.Java } autocomplete="off" required/>
+	</label>
+	<label>
+		Java arguments <span class="hint">(optional, separated by spaces)</span>
+		<input name="java_args" value={ v.JavaArgs } autocomplete="off"/>
+	</label>
+}
+
+// Install says how a server's install goes, and offers to do it again. It
+// refreshes itself when the server's state changes, and every 2 s while the
+// node runs a task for the server.
+templ Install(v InstallView) {
+	<section
+		id="server-install"
+		class="fields"
+		data-testid="install"
+		hx-get={ templ.URL(v.URL) }
+		hx-trigger={ v.Refresh }
+		hx-swap="outerHTML"
+	>
+		if v.Task != "" {
+			<p class="notice" role="status" data-testid="install-task">{ v.Task }</p>
+		}
+		if v.Failed != "" {
+			<p class="error" role="alert" data-testid="install-failed">{ v.Failed }</p>
+		}
+		if v.Error != "" {
+			<p class="error" role="alert" data-testid="install-error">{ v.Error }</p>
+		}
+		if v.Retry != "" {
+			<form method="post" action={ templ.URL(v.URL) } hx-post={ templ.URL(v.URL) } hx-target="#server-install" hx-swap="outerHTML">
+				<button type="submit" data-testid="install-again">{ v.Retry }</button>
+			</form>
+		}
+	</section>
+}
+
+// Upgrade is the form that upgrades a server to a newer version or build.
+templ Upgrade(v UpgradeView) {
+	<form id="server-upgrade" method="post" action={ templ.URL(v.URL) } data-testid="upgrade">
+		@Software(v.Software)
+		<p class="hint">
+			The server must be stopped. Back it up first: an upgraded world can't go back to an older version. Its own version gets the newest build.
+		</p>
+		<button type="submit">Upgrade</button>
+	</form>
+}
