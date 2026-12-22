@@ -59,8 +59,9 @@ func main() {
 // code.
 type command func(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
-// commands are cblstk's commands, by name. run-server and run-files are run
-// by a server's systemd units, so the usage text leaves them out.
+// commands are cblstk's commands, by name. run-server, run-files and
+// set-limit are run by a server's systemd units, so the usage text leaves
+// them out.
 var commands = map[string]command{
 	"version": func(_ context.Context, args []string, stdout, stderr io.Writer) int {
 		return runVersion(args, stdout, stderr)
@@ -76,6 +77,9 @@ var commands = map[string]command{
 	},
 	"run-files": func(ctx context.Context, args []string, _, stderr io.Writer) int {
 		return runRunFiles(ctx, args, stderr)
+	},
+	"set-limit": func(ctx context.Context, args []string, _, stderr io.Writer) int {
+		return runSetLimit(ctx, args, stderr)
 	},
 	"panel": notYet("panel"),
 	"node":  notYet("node"),
