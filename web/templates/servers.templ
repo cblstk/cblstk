@@ -3,21 +3,24 @@ package templates
 import "strconv"
 
 // ServerList is the start page: the hero and every server.
-templ ServerList(rows []ServerRow) {
+templ ServerList(page ServerListPage) {
 	@Layout("Cobblestack", nil) {
 		<section class="hero">
 			<h1>cbl<span class="ember">stk</span> <span class="pronunciation">[cobblestack]</span></h1>
 			<p class="ipa">[ˈkɒb.əl.stæk]</p>
 		</section>
-		if len(rows) == 0 {
-			<p data-testid="no-servers">No servers yet. Add one with <code>cblstk server add</code>.</p>
+		if page.CanCreate {
+			<p><a href="/servers/new" data-testid="new-server-link">New server</a></p>
+		}
+		if len(page.Rows) == 0 {
+			<p data-testid="no-servers">No servers yet.</p>
 		} else {
 			<table class="servers" data-testid="server-list">
 				<thead>
 					<tr><th>Server</th><th>State</th><th>Memory</th><th>Port</th></tr>
 				</thead>
 				<tbody>
-					for _, row := range rows {
+					for _, row := range page.Rows {
 						<tr data-testid="server-row">
 							<td><a href={ templ.URL(row.URL) }>{ row.Name }</a></td>
 							<td>@badge(row.StateLabel, row.StateClass)</td>

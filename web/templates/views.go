@@ -18,6 +18,42 @@ type StateView struct {
 	Error    string // the last action's failure, if any
 }
 
+// ServerListPage is the start page.
+type ServerListPage struct {
+	Rows      []ServerRow
+	CanCreate bool // the user may create servers: link to the form
+}
+
+// NewServerPage is the form for a new server, its values as typed.
+type NewServerPage struct {
+	Loaders  []Option
+	Software SoftwareView
+	Name     string
+	Memory   SettingField
+	Port     SettingField
+	Java     string
+	JavaArgs string
+	Owner    string
+	EULA     bool
+	Problems []string // why the server was not created
+}
+
+// SoftwareView is the part of the new server form that depends on the
+// loader: its versions.
+type SoftwareView struct {
+	Loader   string
+	URL      string // GET with loader and version: a fresh SoftwareView
+	Versions []Option
+	Java     string // which Java the chosen version needs, if known
+	Error    string // why there are no versions
+}
+
+// Option is one choice of a list.
+type Option struct {
+	Value, Label string
+	Selected     bool
+}
+
 // ServerRow is one line of the server list.
 type ServerRow struct {
 	Name       string
@@ -54,7 +90,7 @@ type SettingsView struct {
 	Problems []string // why the last change was refused, one per setting
 }
 
-// SettingField is one number of the settings form.
+// SettingField is one number of a form.
 type SettingField struct {
 	Value    string // as stored, or as the user typed it
 	Min, Max string

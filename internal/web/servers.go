@@ -14,6 +14,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
@@ -36,6 +37,11 @@ type Panel interface {
 	Restore(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) error
 	DeleteBackup(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) error
 	SetSettings(ctx context.Context, by panel.Actor, id int64, st panel.ServerSettings) error
+	Versions(ctx context.Context, by panel.Actor, l loaders.Loader) ([]string, error)
+	FreePort(ctx context.Context, by panel.Actor) (int, error)
+	Create(ctx context.Context, by panel.Actor, cs panel.CreateServer) (panel.Server, error)
+	// Java is about no server, so it takes no user.
+	Java(ctx context.Context, game string) (int, error)
 }
 
 // pages serves the server list, server pages, state fragments, actions,
@@ -50,6 +56,9 @@ type pages struct {
 
 func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", p.serverList)
+	mux.HandleFunc("GET /servers/new", p.newServer)
+	mux.HandleFunc("GET /servers/new/versions", p.newServerVersions)
+	mux.HandleFunc("POST /servers", p.createServer)
 	mux.HandleFunc("GET /servers/{id}", p.serverPage)
 	mux.HandleFunc("GET /servers/{id}/state", p.serverState)
 	mux.HandleFunc("GET /servers/{id}/stats", p.serverStats)
@@ -79,7 +88,7 @@ func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
 			StateClass: stateClass(s.State), MemMB: s.MemLimitMB, Port: s.Port,
 		})
 	}
-	p.render(w, r, templates.ServerList(rows))
+	p.render(w, r, templates.ServerList(templates.ServerListPage{Rows: rows, CanCreate: actor(r).Admin}))
 }
 
 func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {

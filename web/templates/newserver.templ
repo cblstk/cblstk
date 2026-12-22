@@ -1,0 +1,95 @@
+package templates
+
+// NewServer is the form for a new server. The loader is chosen in a form of
+// its own, which works without JavaScript too: it loads the page again for
+// that loader.
+templ NewServer(page NewServerPage) {
+	@Layout("New server - Cobblestack", nil) {
+		<p><a href="/">All servers</a></p>
+		<h1>New server</h1>
+		<section class="settings" data-testid="new-server">
+			if len(page.Problems) > 0 {
+				<ul class="error" role="alert">
+					for _, problem := range page.Problems {
+						<li data-testid="new-server-problem">{ problem }</li>
+					}
+				</ul>
+			}
+			<form
+				method="get"
+				action="/servers/new"
+				hx-get={ templ.URL(page.Software.URL) }
+				hx-trigger="change, submit"
+				hx-target="#software"
+				hx-swap="outerHTML"
+			>
+				<label>
+					Loader
+					<select name="loader">
+						@selectOptions(page.Loaders)
+					</select>
+				</label>
+				<button type="submit">Show its versions</button>
+			</form>
+			<form method="post" action="/servers">
+				@Software(page.Software)
+				<label>
+					Name <span class="hint">(1 to 32 of a-z, 0-9 and -)</span>
+					<input name="name" value={ page.Name } maxlength="32" pattern="[a-z0-9\-]+" autocomplete="off" required/>
+				</label>
+				<label>
+					Memory <span class="hint">(MB)</span>
+					@settingInput("memory", page.Memory)
+				</label>
+				<label>
+					Port
+					@settingInput("port", page.Port)
+				</label>
+				<label>
+					Java <span class="hint">(the java binary on the server's machine)</span>
+					<input name="java" value={ page.Java } autocomplete="off" required/>
+				</label>
+				<label>
+					Java arguments <span class="hint">(optional, separated by spaces)</span>
+					<input name="java_args" value={ page.JavaArgs } autocomplete="off"/>
+				</label>
+				<label>
+					Owner <span class="hint">(optional: a username)</span>
+					<input name="owner" value={ page.Owner } maxlength="32" autocomplete="off"/>
+				</label>
+				<label class="checkbox">
+					<input type="checkbox" name="eula" value="yes" required checked?={ page.EULA }/>
+					<span>I accept the <a href="https://aka.ms/MinecraftEULA" rel="noreferrer">Minecraft EULA</a></span>
+				</label>
+				<button type="submit">Create</button>
+			</form>
+		</section>
+	}
+}
+
+// Software is the versions of the chosen loader, and the Java the chosen one
+// needs. It replaces itself when another loader or version is chosen.
+templ Software(v SoftwareView) {
+	<div id="software" class="fields" data-testid="software">
+		<input type="hidden" name="loader" value={ v.Loader }/>
+		if v.Error != "" {
+			<p class="error" role="alert" data-testid="versions-error">{ v.Error }</p>
+		} else {
+			<label>
+				Minecraft version
+				<select name="version" hx-get={ templ.URL(v.URL) } hx-include="#software" hx-target="#software" hx-swap="outerHTML">
+					@selectOptions(v.Versions)
+				</select>
+			</label>
+			if v.Java != "" {
+				<p class="hint" data-testid="needs-java">{ v.Java }</p>
+			}
+		}
+	</div>
+}
+
+templ selectOptions(list []Option) {
+	for _, o := range list {
+		<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+	}
+}
