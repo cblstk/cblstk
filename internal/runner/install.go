@@ -65,3 +65,12 @@ func (in *install) finish() error {
 	}
 	return nil
 }
+
+// consoleText is err for the console, which every viewer reads: without the
+// paths of this machine. Whoever gets the exit logs err whole.
+func consoleText(err error) string {
+	if e, ok := errors.AsType[*fs.PathError](err); ok {
+		return fmt.Sprintf("installer: %s: %v", e.Op, e.Err)
+	}
+	return err.Error()
+}

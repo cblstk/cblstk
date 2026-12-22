@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,5 +167,21 @@ func TestStopEndsAnInstall(t *testing.T) {
 				t.Errorf("the server started after the stop:\n%s", out)
 			}
 		})
+	}
+}
+
+// TestTheConsoleNamesNoPath checks what viewers read when an installer's
+// server can't be started: what went wrong, but not where on the machine.
+func TestTheConsoleNamesNoPath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "gone")
+	err := (&install{dir: dir, jar: "forge.jar", argsFile: "args.txt"}).finish()
+	if err == nil || !strings.Contains(err.Error(), dir) {
+		t.Fatalf("finish = %v, want an error that names %s for the log", err, dir)
+	}
+	if got, want := consoleText(err), "installer: open: no such file or directory"; got != want {
+		t.Errorf("console: %q, want %q", got, want)
+	}
+	if got := consoleText(errors.New("the installer left nothing")); got != "the installer left nothing" {
+		t.Errorf("console: %q, want the error as it is", got)
 	}
 }

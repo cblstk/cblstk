@@ -274,6 +274,9 @@ func (n *Local) supervise(srv *server, inst runner.Instance) {
 	}
 	code, err := inst.Wait()
 	srv.console.End()
+	if err != nil {
+		n.cfg.log.Warn("server ended with an error", "server", srv.id, "err", err)
+	}
 	ev := nodeapi.EventExitClean
 	if err != nil || code != 0 {
 		ev = nodeapi.EventExitError

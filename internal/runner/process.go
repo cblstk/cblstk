@@ -263,7 +263,7 @@ func (p *process) run(in *install, server *exec.Cmd, out *os.File) {
 // it. A stop that came during the install leaves nothing to start.
 func (p *process) serve(in *install, server *exec.Cmd, out *os.File) (int, error) {
 	if err := in.finish(); err != nil {
-		_, _ = fmt.Fprintf(out, "[cblstk] %v\n", err)
+		_, _ = fmt.Fprintf(out, "[cblstk] %s\n", consoleText(err))
 		return -1, err
 	}
 	p.mu.Lock()

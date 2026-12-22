@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -352,12 +352,50 @@ func TestShutdownEndsAnInstall(t *testing.T) {
 	}
 }
 
-// TestCutDownload checks that a body that ends cleanly after the node gave up
-// on it is not taken for a whole file. TestShutdownEndsAnInstall meets this
-// only now and then.
-func TestCutDownload(t *testing.T) {
-	cut := &checkedReader{r: strings.NewReader("half"), cut: func() error { return context.Canceled }, left: 100, sum: newHash("")}
-	if _, err := io.ReadAll(cut); !errors.Is(err, context.Canceled) {
-		t.Errorf("reading a cut download = %v, want context.Canceled", err)
+// TestBadDownloads checks that the end of a bad download gives nothing but an
+// error. A body may end cleanly after the node gave up on it: only now and
+// then does TestShutdownEndsAnInstall meet that.
+func TestBadDownloads(t *testing.T) {
+	alive := func() error { return nil }
+	const sha1OfOther = "sha1:0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33"
+	for _, tt := range []struct {
+		name string
+		give checkedReader
+		want string
+	}{
+		{name: "cut short", give: checkedReader{cut: func() error { return context.Canceled }, left: 100}, want: "canceled"},
+		{name: "too big", give: checkedReader{cut: alive, left: 3}, want: "too big"},
+		{name: "another file", give: checkedReader{cut: alive, left: 100, want: sha1OfOther}, want: "hash"},
+	} {
+		tt.give.r, tt.give.sum = iotest.DataErrReader(strings.NewReader("half")), newHash(tt.give.want)
+		if n, err := tt.give.Read(make([]byte, 10)); n != 0 || err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: Read = %d, %v; want 0 and an error with %q", tt.name, n, err, tt.want)
+		}
+	}
+}
+
+// TestWhyAServerEndedIsLogged checks that the log has what the console leaves
+// out.
+func TestWhyAServerEndedIsLogged(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		err  error
+		want string // "" for nothing
+	}{
+		{name: "a crash", want: ""},
+		{name: "a failure of the runner", err: errors.New("open /data/servers/1: no such file"), want: "/data/servers/1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newInstallFixture(t, config{}, serve(""))
+			if err := f.StartServer(t.Context(), f.srv); err != nil {
+				t.Fatal(err)
+			}
+			wantEvent(t, f.events, 1, nodeapi.StateStopped, nodeapi.StateStarting)
+			f.r.last().exit(1, tt.err)
+			wantEvent(t, f.events, 1, nodeapi.StateStarting, nodeapi.StateCrashed)
+			if got := f.logged.String(); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+				t.Errorf("log = %q, want %q in it", got, tt.want)
+			}
+		})
 	}
 }
