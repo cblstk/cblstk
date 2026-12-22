@@ -76,6 +76,14 @@ type ServerPage struct {
 	Edit       *EditView     // nil unless the user may change the server
 	Settings   *SettingsView // nil unless the user may change the server's settings
 	Access     *AccessView   // nil unless the user may manage the server's roles
+	Delete     *DeleteView   // nil unless the user may delete the server
+}
+
+// DeleteView is the form that deletes a server.
+type DeleteView struct {
+	URL   string // POST confirm, the server's name
+	Name  string
+	Error string // why it was not deleted
 }
 
 // EditView is a server's own section, for owners and admins: its name, its

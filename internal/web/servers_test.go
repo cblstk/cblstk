@@ -50,6 +50,9 @@ type fakePanel struct {
 	edits   []panel.Edit // what Edit was asked for; RetryInstall adds an empty one
 	editErr error        // returned by both when set
 
+	deleted   []string // what Delete was asked for, as "<id> <confirm>"
+	deleteErr error    // returned by Delete when set
+
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
 }

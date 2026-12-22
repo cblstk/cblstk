@@ -43,6 +43,7 @@ type Panel interface {
 	Edit(ctx context.Context, by panel.Actor, id int64, e panel.Edit) error
 	Upgrades(ctx context.Context, by panel.Actor, id int64) ([]string, error)
 	RetryInstall(ctx context.Context, by panel.Actor, id int64) error
+	Delete(ctx context.Context, by panel.Actor, id int64, confirm string) error
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)
 }
@@ -80,6 +81,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/upgrades", p.serverUpgrades)
 	mux.HandleFunc("GET /servers/{id}/install", p.serverInstall)
 	mux.HandleFunc("POST /servers/{id}/install", p.retryInstall)
+	mux.HandleFunc("POST /servers/{id}/delete", p.deleteServer)
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +113,7 @@ type pageNotes struct {
 	access   templates.AccessView
 	backups  backupNote
 	settings templates.SettingsView
+	deletion string // why the server was not deleted
 }
 
 // renderServer writes srv's page with status. Operators and better also
@@ -125,6 +128,7 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	}
 	if by.Admin {
 		page.Dir = srv.Dir // a path on the panel's machine
+		page.Delete = &templates.DeleteView{URL: serverURL(srv.ID) + "/delete", Name: srv.Name, Error: notes.deletion}
 	}
 	if panel.Can(by, srv.Role, panel.RoleOperator) {
 		backups := p.backups(r, srv, notes.backups)

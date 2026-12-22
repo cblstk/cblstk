@@ -168,7 +168,7 @@ func TestCreateServer_Refused(t *testing.T) {
 		{name: "no build", err: loaders.ErrNoBuild, wantCode: http.StatusBadRequest, want: []string{"no stable build"}},
 		{name: "unknown owner", give: url.Values{"owner": {"nobody"}}, err: panel.ErrUserNotFound, wantCode: http.StatusBadRequest, want: []string{"No user has that name", `value="nobody"`}},
 		{name: "taken name", err: panel.ErrNameTaken, wantCode: http.StatusConflict, want: []string{"name already taken"}},
-		{name: "taken port", err: fmt.Errorf("create: %w: server demo has port 25565", panel.ErrPortTaken), wantCode: http.StatusConflict, want: []string{"server demo has port 25565"}},
+		{name: "taken port", err: fmt.Errorf("create server: %w", fmt.Errorf("%w: server demo has port 25565", panel.ErrPortTaken)), wantCode: http.StatusConflict, want: []string{`problem">server port already taken: server demo has port 25565`}},
 		{name: "taken directory", err: panel.ErrDirTaken, wantCode: http.StatusConflict, want: []string{"directory already taken"}},
 		{name: "source down", err: fmt.Errorf("%w: dial tcp", panel.ErrSource), wantCode: http.StatusBadGateway, want: []string{"read right now"}},
 	}

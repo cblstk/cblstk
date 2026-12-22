@@ -68,6 +68,9 @@ templ Server(page ServerPage) {
 		if page.Access != nil {
 			@access(*page.Access)
 		}
+		if page.Delete != nil {
+			@deleteServer(*page.Delete)
+		}
 	}
 }
 

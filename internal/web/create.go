@@ -128,6 +128,7 @@ var serverErrors = []struct {
 	{panel.ErrNameTaken, http.StatusConflict, ""},
 	{panel.ErrPortTaken, http.StatusConflict, ""},
 	{panel.ErrDirTaken, http.StatusConflict, ""},
+	{panel.ErrNotConfirmed, http.StatusBadRequest, "Type the server's name to delete it."},
 	{panel.ErrNotStopped, http.StatusConflict, "Stop the server first."},
 	{panel.ErrNotNewer, http.StatusConflict, "That is not newer than what the server has."},
 	{panel.ErrOwnJar, http.StatusConflict, "The server has a jar of its own, which cblstk can't upgrade."},
@@ -147,11 +148,22 @@ func serverError(err error) (int, []string) {
 			continue
 		}
 		if e.message == "" {
-			return e.status, []string{err.Error()}
+			return e.status, []string{refusal(err, e.err)}
 		}
 		return e.status, []string{e.message}
 	}
 	return 0, nil
+}
+
+// refusal is err's own text from where it says kind, without what the calls
+// around it added.
+func refusal(err, kind error) string {
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		if strings.HasPrefix(e.Error(), kind.Error()) {
+			return e.Error()
+		}
+	}
+	return kind.Error()
 }
 
 // renderNewServer writes the form with the values in form.

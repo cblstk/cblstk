@@ -102,3 +102,23 @@ templ Upgrade(v UpgradeView) {
 		<button type="submit">Upgrade</button>
 	</form>
 }
+
+// deleteServer deletes a server, once its name is typed.
+templ deleteServer(v DeleteView) {
+	<section class="settings" data-testid="server-delete">
+		<h2>Delete</h2>
+		if v.Error != "" {
+			<p class="error" role="alert" data-testid="delete-error">{ v.Error }</p>
+		}
+		<p>
+			This deletes the server's world, its files and all its backups, for good. Download a backup first if you may want the world again. Only its hours of use are kept.
+		</p>
+		<form method="post" action={ templ.URL(v.URL) }>
+			<label>
+				Type <strong>{ v.Name }</strong> to delete it
+				<input name="confirm" maxlength="32" autocomplete="off" required/>
+			</label>
+			<button type="submit">Delete the server</button>
+		</form>
+	</section>
+}
