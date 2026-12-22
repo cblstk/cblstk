@@ -95,7 +95,7 @@ var unitPath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 
 // Units returns the files that run cblstk with binary and data under the
 // manager mode. ModeSystem: the server, files and limit units,
-// cblstk.service, the polkit rule, the D-Bus policy and the sysusers file,
+// cblstk.service, the polkit rules, the D-Bus policy and the sysusers file,
 // with data inside /var/lib. ModeUser: the server, files and limit units
 // only.
 func Units(mode Mode, binary, data string) ([]File, error) {
@@ -126,7 +126,7 @@ func Units(mode Mode, binary, data string) ([]File, error) {
 			return nil, fmt.Errorf("data directory %s: under the system manager it must be inside %s", data, systemState)
 		}
 		v.System, v.State = true, state
-		return render(v, serverFile, filesFile, limitFile, panelFile, polkitFile, dbusFile, sysusersFile)
+		return render(v, serverFile, filesFile, limitFile, panelFile, polkitFile, limitRuleFile, dbusFile, sysusersFile)
 	default:
 		return nil, errors.New("unknown systemd mode")
 	}
@@ -352,8 +352,8 @@ var polkitFile = newFile("50-cblstk.rules", `// {{.Marker}}; do not edit
 // cblstk-server@<id>.service, and clean one, which removes a deleted server's
 // world ("ref" is systemctl clean holding the unit while it
 // waits); start, stop and reset its files units, cblstk-files@<id>.service;
-// start a limit unit, cblstk-limit@<id>-<MB>.service, which sets a server
-// unit's memory limit; and manage no other unit.
+// and manage no other unit but the limit units, which 49-cblstk-limit.rules
+// lets it start.
 polkit.addRule(function (action, subject) {
 	if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "{{.NodeUser}}") {
 		return polkit.Result.NOT_HANDLED;
@@ -368,10 +368,26 @@ polkit.addRule(function (action, subject) {
 		["start", "stop", "reset-failed"].indexOf(verb) >= 0) {
 		return polkit.Result.YES;
 	}
-	if (/^cblstk-limit@[0-9]+-[0-9]+\.service$/.test(unit) && verb === "start") {
+	return polkit.Result.NO;
+});
+`)
+
+// limitRuleFile sorts before polkitFile, which refuses every unit it does
+// not know. It is a file of its own so that an install.sh from before the
+// limit unit, which installs neither, can't leave cblstk the right to start a
+// unit that is not there: systemd takes such a start from whoever may start
+// that name, with a command of their own.
+var limitRuleFile = newFile("49-cblstk-limit.rules", `// {{.Marker}}; do not edit
+// The {{.NodeUser}} user may start a limit unit, cblstk-limit@<id>-<MB>.service,
+// which sets a server unit's memory limit. This rule needs cblstk-limit@.service
+// installed: remove the rule before the unit, never the unit alone.
+polkit.addRule(function (action, subject) {
+	if (action.id === "org.freedesktop.systemd1.manage-units" && subject.user === "{{.NodeUser}}" &&
+		/^cblstk-limit@[0-9]+-[0-9]+\.service$/.test(action.lookup("unit")) &&
+		action.lookup("verb") === "start") {
 		return polkit.Result.YES;
 	}
-	return polkit.Result.NO;
+	return polkit.Result.NOT_HANDLED;
 });
 `)
 

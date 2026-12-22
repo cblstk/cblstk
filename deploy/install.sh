@@ -9,7 +9,7 @@
 # installs:
 #   /usr/local/bin/cblstk
 #   /etc/sysusers.d/cblstk.conf         the cblstk user, made by systemd-sysusers
-#   /etc/polkit-1/rules.d/50-cblstk.rules
+#   /etc/polkit-1/rules.d/50-cblstk.rules and 49-cblstk-limit.rules
 #   /etc/dbus-1/system.d/cblstk-dbus.conf   lets cblstk ask systemd to clean up
 #     a deleted server; the polkit rule says which units
 #   /etc/systemd/system/cblstk.service, cblstk-server@.service,
@@ -18,7 +18,7 @@
 #   /etc/systemd/system/cblstk.service.d/proxy-group.conf
 #   /etc/cblstk/cblstk.env              the public URL and the proxy's group
 # and enables and (re)starts cblstk.service. Servers keep running through a
-# restart. The unit files, the polkit rule and the D-Bus policy come from the binary itself
+# restart. The unit files, the polkit rules and the D-Bus policy come from the binary itself
 # (cblstk units), so they always match its version.
 #
 # It writes no path that is not named cblstk, and never replaces a file that
@@ -34,7 +34,7 @@ ROOT=${CBLSTK_TEST_ROOT:-}
 BIN=$ROOT/usr/local/bin/cblstk
 UNITS=$ROOT/etc/systemd/system
 DROPIN=$UNITS/cblstk.service.d/proxy-group.conf
-POLKIT=$ROOT/etc/polkit-1/rules.d/50-cblstk.rules
+POLKIT=$ROOT/etc/polkit-1/rules.d
 DBUS=$ROOT/etc/dbus-1/system.d/cblstk-dbus.conf
 SYSUSERS=$ROOT/etc/sysusers.d/cblstk.conf
 ENV=$ROOT/etc/cblstk/cblstk.env
@@ -149,7 +149,8 @@ fi
 {
 	cat <<EOF
 units/cblstk.conf $SYSUSERS $GENERATED
-units/50-cblstk.rules $POLKIT $GENERATED
+units/50-cblstk.rules $POLKIT/50-cblstk.rules $GENERATED
+units/49-cblstk-limit.rules $POLKIT/49-cblstk-limit.rules $GENERATED
 units/cblstk-dbus.conf $DBUS $GENERATED
 units/cblstk.service $UNITS/cblstk.service $GENERATED
 units/cblstk-server@.service $UNITS/cblstk-server@.service $GENERATED
@@ -179,11 +180,19 @@ mkdir -p "$(dirname "$BIN")"
 install -m 0755 "$tmp/cblstk" "$(dirname "$BIN")/.cblstk.cblstk-new"
 mv -f "$(dirname "$BIN")/.cblstk.cblstk-new" "$BIN"
 while read -r src dst marker; do
-	put "$tmp/$src" "$dst"
+	case $src in
+	*.rules) ;; # below
+	*) put "$tmp/$src" "$dst" ;;
+	esac
 done <"$tmp/plan"
 
 systemd-sysusers "$SYSUSERS"
 systemctl daemon-reload
+# The polkit rules come once systemd knows the units: whoever may start a unit
+# that has no file may also say what it runs, and as whom.
+for rules in 50-cblstk.rules 49-cblstk-limit.rules; do
+	put "$tmp/units/$rules" "$POLKIT/$rules"
+done
 # The bus skips a policy for a user it does not know: reload it now that
 # systemd-sysusers has made cblstk.
 systemctl reload dbus.service

@@ -104,6 +104,10 @@
 	without capabilities or network. The server and the limit come from the unit's name, parsed
 	strictly: it reads no file. The `cblstk` user has no `set-property` right itself, because
 	polkit sees the unit and the verb but not the property, so that right covers them all
+- From systemd 257, whoever may start a unit's name may also create that unit, with any
+	command, if no file has it. So install.sh installs the polkit rules only once systemd has
+	loaded the units, and the limit unit's grant is a rules file of its own,
+	`49-cblstk-limit.rules`: an older install.sh, which knows neither, installs neither
 - Inside the unit, `cblstk run-server` supervises java with the process runner's code: it
 	keeps the console ring buffer and serves it on `/run/cblstk-servers/<id>/console.sock`,
 	to the `cblstk` user only (`SO_PEERCRED`). `systemctl stop` sends it SIGTERM, which runs

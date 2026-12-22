@@ -41,7 +41,7 @@ Commands:
   node      run a node only
   server    create, edit, delete, add and list servers
   user      manage users and their roles on servers
-  units     write the systemd unit files, the polkit rule and the sysusers file
+  units     write the systemd unit files, the polkit rules and the sysusers file
   version   print version information
   help      show this help
 

@@ -51,7 +51,7 @@ func TestUnitsSystem(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"50-cblstk.rules", "cblstk-dbus.conf", "cblstk-files@.service", "cblstk-limit@.service", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
+	if want := []string{"49-cblstk-limit.rules", "50-cblstk.rules", "cblstk-dbus.conf", "cblstk-files@.service", "cblstk-limit@.service", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
 		t.Errorf("files = %q, want %q", names, want)
 	}
 
@@ -166,7 +166,6 @@ func TestUnitsSystem(t *testing.T) {
 		// server's unit.
 		`/^cblstk-files@[0-9]+\.service$/`,
 		`["start", "stop", "reset-failed"]`,
-		`/^cblstk-limit@[0-9]+-[0-9]+\.service$/.test(unit) && verb === "start"`,
 	} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("polkit rule lacks %q:\n%s", want, rule)
@@ -176,6 +175,24 @@ func TestUnitsSystem(t *testing.T) {
 	// limit unit sets that one.
 	if strings.Contains(rule, "set-property") {
 		t.Errorf("polkit rule allows set-property:\n%s", rule)
+	}
+	// The limit unit's grant is a file of its own, so an install.sh from
+	// before the unit, which knows neither file, can't install the grant
+	// without the unit.
+	if strings.Contains(rule, "cblstk-limit@") {
+		t.Errorf("50-cblstk.rules names the limit unit:\n%s", rule)
+	}
+	limitRule := files["49-cblstk-limit.rules"]
+	for _, want := range []string{
+		`action.id === "org.freedesktop.systemd1.manage-units"`,
+		`subject.user === "cblstk"`,
+		`/^cblstk-limit@[0-9]+-[0-9]+\.service$/.test(action.lookup("unit"))`,
+		`action.lookup("verb") === "start"`,
+		"return polkit.Result.NOT_HANDLED;", // 50-cblstk.rules decides the rest
+	} {
+		if !strings.Contains(limitRule, want) {
+			t.Errorf("limit rule lacks %q:\n%s", want, limitRule)
+		}
 	}
 }
 

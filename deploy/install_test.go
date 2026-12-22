@@ -20,9 +20,11 @@ import (
 
 // fakeTools are the commands the scripts run that change the system. Each
 // logs its arguments to $CBLSTK_TEST_ROOT/calls. curl serves files from
-// $FAKE_RELEASES, laid out as GitHub's release downloads.
+// $FAKE_RELEASES, laid out as GitHub's release downloads. systemctl
+// daemon-reload also notes the unit files and polkit rules there are then.
 var fakeTools = map[string]string{
-	"systemctl":        `echo "systemctl $*" >> "$CBLSTK_TEST_ROOT/calls"`,
+	"systemctl": `echo "systemctl $*" >> "$CBLSTK_TEST_ROOT/calls"
+[ "$1" != daemon-reload ] || (cd "$CBLSTK_TEST_ROOT/etc" && find systemd polkit-1 -type f 2>/dev/null | sort) > "$CBLSTK_TEST_ROOT/at-reload"`,
 	"systemd-sysusers": `echo "systemd-sysusers $*" >> "$CBLSTK_TEST_ROOT/calls"`,
 	"curl": `out= url=
 while [ $# -gt 0 ]; do
@@ -180,6 +182,7 @@ var installed = map[string]fs.FileMode{
 	"etc/systemd/system/cblstk-limit@.service":             0o644,
 	"etc/systemd/system/cblstk.service.d/proxy-group.conf": 0o644,
 	"etc/polkit-1/rules.d/50-cblstk.rules":                 0o644,
+	"etc/polkit-1/rules.d/49-cblstk-limit.rules":           0o644,
 	"etc/dbus-1/system.d/cblstk-dbus.conf":                 0o644,
 	"etc/sysusers.d/cblstk.conf":                           0o644,
 	"etc/cblstk/cblstk.env":                                0o644,
@@ -201,8 +204,8 @@ func TestInstall(t *testing.T) {
 		}
 	}
 	// The unit files are the binary's own.
-	for _, f := range []string{"cblstk.service", "cblstk-server@.service", "cblstk-files@.service", "cblstk-limit@.service", "50-cblstk.rules", "cblstk-dbus.conf", "cblstk.conf"} {
-		dst := map[string]string{"50-cblstk.rules": "etc/polkit-1/rules.d/", "cblstk-dbus.conf": "etc/dbus-1/system.d/", "cblstk.conf": "etc/sysusers.d/"}[f]
+	for _, f := range []string{"cblstk.service", "cblstk-server@.service", "cblstk-files@.service", "cblstk-limit@.service", "50-cblstk.rules", "49-cblstk-limit.rules", "cblstk-dbus.conf", "cblstk.conf"} {
+		dst := map[string]string{"50-cblstk.rules": "etc/polkit-1/rules.d/", "49-cblstk-limit.rules": "etc/polkit-1/rules.d/", "cblstk-dbus.conf": "etc/dbus-1/system.d/", "cblstk.conf": "etc/sysusers.d/"}[f]
 		if dst == "" {
 			dst = "etc/systemd/system/"
 		}
@@ -230,6 +233,19 @@ func TestInstall(t *testing.T) {
 		"systemctl enable cblstk.service",
 		"systemctl restart cblstk.service",
 	)
+
+	// The rules let cblstk start units by name, and systemd lets whoever may
+	// start a name that has no file say what it runs. So systemd knows the
+	// units before polkit gets the rules.
+	atReload := in.read("at-reload")
+	for _, unit := range []string{"cblstk-server@.service", "cblstk-files@.service", "cblstk-limit@.service"} {
+		if !strings.Contains(atReload, unit) {
+			t.Errorf("%s was not there at daemon-reload:\n%s", unit, atReload)
+		}
+	}
+	if strings.Contains(atReload, ".rules") {
+		t.Errorf("polkit had the rules before systemd had the units:\n%s", atReload)
+	}
 
 	// Again, with another URL: the same files, the new URL, a restart.
 	out, err = in.run("install.sh", "--public-url", "https://mc.example:8443/", "--proxy-group", in.group)
@@ -267,7 +283,7 @@ func TestUpdate(t *testing.T) {
 	// An install from before M4 has no files unit, one from before v0.5.2 no
 	// D-Bus policy, and one from before v0.5.3 no limit unit; the update adds
 	// them.
-	added := []string{"etc/systemd/system/cblstk-files@.service", "etc/dbus-1/system.d/cblstk-dbus.conf", "etc/systemd/system/cblstk-limit@.service"}
+	added := []string{"etc/systemd/system/cblstk-files@.service", "etc/dbus-1/system.d/cblstk-dbus.conf", "etc/systemd/system/cblstk-limit@.service", "etc/polkit-1/rules.d/49-cblstk-limit.rules"}
 	for _, p := range added {
 		if err := os.Remove(in.path(p)); err != nil {
 			t.Fatal(err)
