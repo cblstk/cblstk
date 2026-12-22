@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -195,8 +196,10 @@ func TestOnlyItsOwnUser(t *testing.T) {
 			}
 		})
 	}
-	if uid, ok := peerUID(&net.TCPConn{}); ok {
-		t.Errorf("a TCP connection is from user %d, want nobody", uid)
+	for name, conn := range map[string]net.Conn{"TCP": &net.TCPConn{}, "closed": &net.UnixConn{}} {
+		if uid, ok := peerUID(conn); ok || uid != 0 {
+			t.Errorf("a %s connection is from user %d, %v; want nobody", name, uid, ok)
+		}
 	}
 }
 
@@ -296,5 +299,15 @@ func TestStrangeAnswers(t *testing.T) {
 				t.Errorf("Install = %v, want an error with %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestPathID(t *testing.T) {
+	for give, want := range map[string]int64{"1": 1, "0": 0, "-3": 0, "x": 0} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.SetPathValue("id", give)
+		if id, ok := pathID(httptest.NewRecorder(), r); id != want || ok != (want != 0) {
+			t.Errorf("pathID of %q = %d, %v; want %d", give, id, ok, want)
+		}
 	}
 }
