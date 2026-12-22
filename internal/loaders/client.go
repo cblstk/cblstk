@@ -25,9 +25,12 @@ var versionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$`)
 // Client reads the loaders' metadata, and keeps the lists of versions for an
 // hour. Its fields are the base URLs of the sources, which tests replace.
 type Client struct {
-	Mojang string
-	Fabric string
-	Paper  string
+	Mojang        string
+	Fabric        string
+	Paper         string
+	ForgeFiles    string // which builds there are
+	ForgeMaven    string
+	NeoForgeMaven string
 
 	http *http.Client
 	now  func() time.Time
@@ -45,12 +48,15 @@ type page struct {
 // NewClient returns a client of the real sources.
 func NewClient() *Client {
 	return &Client{
-		Mojang: "https://piston-meta.mojang.com",
-		Fabric: "https://meta.fabricmc.net",
-		Paper:  "https://fill.papermc.io",
-		http:   &http.Client{Timeout: fetchTimeout},
-		now:    time.Now,
-		cache:  map[string]page{},
+		Mojang:        "https://piston-meta.mojang.com",
+		Fabric:        "https://meta.fabricmc.net",
+		Paper:         "https://fill.papermc.io",
+		ForgeFiles:    "https://files.minecraftforge.net",
+		ForgeMaven:    forgeMaven,
+		NeoForgeMaven: neoForgeMaven,
+		http:          &http.Client{Timeout: fetchTimeout},
+		now:           time.Now,
+		cache:         map[string]page{},
 	}
 }
 

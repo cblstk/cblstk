@@ -101,5 +101,8 @@ func (c *Client) pinVanilla(ctx context.Context, id string) (build, url, hash st
 	if server.URL == "" {
 		return "", "", "", ErrNoBuild
 	}
-	return "", server.URL, "sha1:" + server.SHA1, nil
+	// Up to 1.8.9 the metadata names the old host. The current one has the
+	// same files under the same paths.
+	url = strings.Replace(server.URL, "https://launcher.mojang.com/", "https://piston-data.mojang.com/", 1)
+	return "", url, "sha1:" + server.SHA1, nil
 }

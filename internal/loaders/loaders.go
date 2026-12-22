@@ -17,9 +17,11 @@ type Loader string
 
 // The loaders cblstk can install.
 const (
-	Vanilla Loader = "vanilla"
-	Fabric  Loader = "fabric"
-	Paper   Loader = "paper"
+	Vanilla  Loader = "vanilla"
+	Fabric   Loader = "fabric"
+	Paper    Loader = "paper"
+	Forge    Loader = "forge"
+	NeoForge Loader = "neoforge"
 )
 
 var (
@@ -30,7 +32,7 @@ var (
 )
 
 // All returns every loader, in the order a form shows them.
-func All() []Loader { return []Loader{Vanilla, Fabric, Paper} }
+func All() []Loader { return []Loader{Vanilla, Fabric, Paper, Forge, NeoForge} }
 
 // ParseLoader reads a loader's name.
 func ParseLoader(s string) (Loader, error) {
@@ -48,8 +50,9 @@ type Pinned struct {
 	Build  string // "" for Vanilla; Fabric's is <loader>+<installer>, Paper's a number
 }
 
-// Files returns the file name p's jar is kept under, and the file its server
-// is started from when that is not the jar itself.
+// Files returns the file name p's jar is kept under. For Forge and NeoForge
+// that jar is an installer, and argsFile is what it leaves in the server's
+// directory to start the server from; for the others argsFile is "".
 func (p Pinned) Files() (jar, argsFile string) {
 	switch p.Loader {
 	case Vanilla:
@@ -58,6 +61,10 @@ func (p Pinned) Files() (jar, argsFile string) {
 		return "fabric-server-" + p.Game + "-" + p.Build + ".jar", ""
 	case Paper:
 		return "paper-" + p.Game + "-" + p.Build + ".jar", ""
+	case Forge:
+		return forgeInstaller(p.Game, p.Build), "libraries" + forgeDir + p.Game + "-" + p.Build + "/unix_args.txt"
+	case NeoForge:
+		return neoForgeInstaller(p.Build), "libraries" + neoForgeDir + p.Build + "/unix_args.txt"
 	}
 	return "", ""
 }
@@ -80,6 +87,10 @@ func (c *Client) source(l Loader) (source, error) {
 		return source{oldest: "1.14", games: c.fabricGames, pin: c.pinFabric}, nil
 	case Paper:
 		return source{oldest: "1.7.10", games: c.paperGames, pin: c.pinPaper}, nil
+	case Forge: // older ones start without an args file
+		return source{oldest: "1.17", games: c.forgeGames, pin: c.pinForge}, nil
+	case NeoForge:
+		return source{oldest: "1.20.2", games: c.neoForgeGames, pin: c.pinNeoForge}, nil
 	}
 	return source{}, fmt.Errorf("%w: %q", ErrUnknownLoader, l)
 }

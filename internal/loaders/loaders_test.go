@@ -62,6 +62,8 @@ func (s *sources) count(path string) int {
 	return s.hits[path]
 }
 
+const neoForgeMetadata = "/neoforge/net/neoforged/neoforge/maven-metadata.xml"
+
 const manifestPath = "/mojang/mc/game/version_manifest_v2.json"
 
 func newTestClient(t *testing.T) (*Client, *sources) {
@@ -69,17 +71,30 @@ func newTestClient(t *testing.T) (*Client, *sources) {
 	s := &sources{hits: map[string]int{}, bodies: map[string]string{}, files: map[string]string{
 		manifestPath: "mojang-manifest.json",
 		"/mojang/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json": "mojang-26.4.1.json",
-		"/fabric/v2/versions/game":                      "fabric-game.json",
-		"/fabric/v2/versions/loader":                    "fabric-loader.json",
-		"/fabric/v2/versions/installer":                 "fabric-installer.json",
-		"/paper/v3/projects/paper":                      "paper-project.json",
-		"/paper/v3/projects/paper/versions/26.2/builds": "paper-26.2.json",
-		"/paper/v3/projects/paper/versions/26.4/builds": "paper-26.4.json",
+		"/fabric/v2/versions/game":                                   "fabric-game.json",
+		"/fabric/v2/versions/loader":                                 "fabric-loader.json",
+		"/fabric/v2/versions/installer":                              "fabric-installer.json",
+		"/paper/v3/projects/paper":                                   "paper-project.json",
+		"/paper/v3/projects/paper/versions/26.2/builds":              "paper-26.2.json",
+		"/paper/v3/projects/paper/versions/26.4/builds":              "paper-26.4.json",
+		"/forge-files/net/minecraftforge/forge/promotions_slim.json": "forge-promotions.json",
+		neoForgeMetadata:                                             "neoforge-metadata.xml",
 	}}
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
+	const sha1 = "473876c63f20d393713af37090362e9f3a438e2b"
+	for _, jar := range []string{
+		"/forge/net/minecraftforge/forge/26.4.1-68.0.1/forge-26.4.1-68.0.1-installer.jar",
+		"/forge/net/minecraftforge/forge/26.3-66.1.13/forge-26.3-66.1.13-installer.jar",
+		"/neoforge/net/neoforged/neoforge/26.4.1.5-beta/neoforge-26.4.1.5-beta-installer.jar",
+		"/neoforge/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-installer.jar",
+		"/neoforge/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-installer.jar",
+	} {
+		s.bodies[jar+".sha1"] = sha1 + "\n"
+	}
 	c := NewClient()
 	c.Mojang, c.Fabric, c.Paper = srv.URL+"/mojang", srv.URL+"/fabric", srv.URL+"/paper"
+	c.ForgeFiles, c.ForgeMaven, c.NeoForgeMaven = srv.URL+"/forge-files", srv.URL+"/forge", srv.URL+"/neoforge"
 	return c, s
 }
 
@@ -106,6 +121,10 @@ func TestVersions(t *testing.T) {
 		{give: Fabric, want: "26.4.1 26.4 26.3 26.2 26.1.2 26.1 1.21.11 1.21.1 1.21 1.20.2 1.20.1 1.17 1.16.5 1.14"},
 		// Paper skipped 26.1, and has no release candidates here.
 		{give: Paper, want: "26.4.1 26.4 26.3 26.2 26.1.2 1.21.11 1.21.1 1.21 1.20.2 1.20.1 1.17 1.16.5 1.14 1.13.2"},
+		// From 1.17, the first with an args file, though Forge has older ones.
+		{give: Forge, want: "26.4.1 26.4 26.3 26.2 1.21.11 1.21.1 1.20.1"},
+		// Not 26.1, which has only an alpha for a snapshot here.
+		{give: NeoForge, want: "26.4.1 26.4 26.3 26.1.2 1.21.11 1.21.1 1.21 1.20.2"},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.give), func(t *testing.T) {
@@ -181,6 +200,8 @@ func TestVersionsAreCachedForAnHour(t *testing.T) {
 	}
 }
 
+const installerSHA1 = "sha1:473876c63f20d393713af37090362e9f3a438e2b"
+
 func TestResolve(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -207,6 +228,36 @@ func TestResolve(t *testing.T) {
 			name: "paper", giveLoader: Paper, giveGame: "26.2", wantBuild: "135",
 			wantURL:  "https://fill-data.papermc.io/v1/objects/ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1/paper-26.2-135.jar",
 			wantFile: "paper-26.2-135.jar", wantHash: "sha256:ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1",
+		},
+		{
+			name: "forge, recommended", giveLoader: Forge, giveGame: "26.3", wantBuild: "66.1.13",
+			wantURL:  "https://maven.minecraftforge.net/net/minecraftforge/forge/26.3-66.1.13/forge-26.3-66.1.13-installer.jar",
+			wantFile: "forge-26.3-66.1.13-installer.jar", wantHash: installerSHA1,
+			wantArgs: "libraries/net/minecraftforge/forge/26.3-66.1.13/unix_args.txt",
+		},
+		{
+			name: "forge, none recommended", giveLoader: Forge, giveGame: "26.4.1", wantBuild: "68.0.1",
+			wantURL:  "https://maven.minecraftforge.net/net/minecraftforge/forge/26.4.1-68.0.1/forge-26.4.1-68.0.1-installer.jar",
+			wantFile: "forge-26.4.1-68.0.1-installer.jar", wantHash: installerSHA1,
+			wantArgs: "libraries/net/minecraftforge/forge/26.4.1-68.0.1/unix_args.txt",
+		},
+		{
+			name: "neoforge", giveLoader: NeoForge, giveGame: "26.3", wantBuild: "26.3.0.119",
+			wantURL:  "https://maven.neoforged.net/releases/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-installer.jar",
+			wantFile: "neoforge-26.3.0.119-installer.jar", wantHash: installerSHA1,
+			wantArgs: "libraries/net/neoforged/neoforge/26.3.0.119/unix_args.txt",
+		},
+		{
+			name: "neoforge for a 1.x version", giveLoader: NeoForge, giveGame: "1.21.1", wantBuild: "21.1.268",
+			wantURL:  "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-installer.jar",
+			wantFile: "neoforge-21.1.268-installer.jar", wantHash: installerSHA1,
+			wantArgs: "libraries/net/neoforged/neoforge/21.1.268/unix_args.txt",
+		},
+		{
+			name: "neoforge with only betas", giveLoader: NeoForge, giveGame: "26.4.1", wantBuild: "26.4.1.5-beta",
+			wantURL:  "https://maven.neoforged.net/releases/net/neoforged/neoforge/26.4.1.5-beta/neoforge-26.4.1.5-beta-installer.jar",
+			wantFile: "neoforge-26.4.1.5-beta-installer.jar", wantHash: installerSHA1,
+			wantArgs: "libraries/net/neoforged/neoforge/26.4.1.5-beta/unix_args.txt",
 		},
 	}
 	for _, tt := range tests {
@@ -264,6 +315,11 @@ func TestResolveRefuses(t *testing.T) {
 		{name: "paper with only alpha builds", giveLoader: Paper, giveGame: "26.4", wantErr: ErrNoBuild},
 		{name: "a version paper lacks", giveLoader: Paper, giveGame: "26.1", wantErr: ErrNoBuild},
 		{name: "a paper build without a jar", giveLoader: Paper, giveGame: "26.2", path: paperBuilds, body: `[{"id": 9, "channel": "STABLE", "downloads": {}}]`, wantErr: nodeapi.ErrInvalidDownload},
+		{name: "forge from before the args file", giveLoader: Forge, giveGame: "1.16.5", wantErr: ErrNoBuild},
+		{name: "forge without a published hash", giveLoader: Forge, giveGame: "26.4"},
+		{name: "forge with a bad hash", giveLoader: Forge, giveGame: "26.3", path: "/forge/net/minecraftforge/forge/26.3-66.1.13/forge-26.3-66.1.13-installer.jar.sha1", body: "<html>", wantErr: nodeapi.ErrInvalidDownload},
+		{name: "a neoforge version that is only a snapshot's", giveLoader: NeoForge, giveGame: "26.1", wantErr: ErrNoBuild},
+		{name: "neoforge metadata that is no XML", giveLoader: NeoForge, giveGame: "26.3", path: neoForgeMetadata, body: "{}"},
 		{name: "paper builds that are no JSON", giveLoader: Paper, giveGame: "26.2", path: paperBuilds, body: `<html>`},
 	}
 	for _, tt := range tests {
@@ -300,6 +356,36 @@ func TestResolvePaperTakesTheLatestStable(t *testing.T) {
 	}
 }
 
+// TestResolveForgePrefersRecommended has a newer build that is not the
+// recommended one.
+func TestResolveForgePrefersRecommended(t *testing.T) {
+	c, s := newTestClient(t)
+	s.set("/forge-files/net/minecraftforge/forge/promotions_slim.json",
+		`{"promos": {"26.3-latest": "66.9.9", "26.3-recommended": "66.1.13"}}`)
+	if p, _, err := c.Resolve(t.Context(), Forge, "26.3"); err != nil || p.Build != "66.1.13" {
+		t.Errorf("Resolve = %+v, %v; want the recommended 66.1.13", p, err)
+	}
+}
+
+// TestResolveOldVanilla: up to 1.8.9 Mojang's metadata names its old download
+// host, whose files are all on the current one too.
+func TestResolveOldVanilla(t *testing.T) {
+	c, s := newTestClient(t)
+	s.set("/mojang/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json", `{"downloads": {"server": {
+		"sha1": "d8321edc9470e56b8ad5c67bbd16beba25843336",
+		"url": "https://launcher.mojang.com/v1/objects/d8321edc9470e56b8ad5c67bbd16beba25843336/server.jar"}}}`)
+	_, d, err := c.Resolve(t.Context(), Vanilla, "26.4.1")
+	if want := "https://piston-data.mojang.com/v1/objects/d8321edc9470e56b8ad5c67bbd16beba25843336/server.jar"; err != nil || d.URL() != want {
+		t.Errorf("Resolve = %q, %v; want %s", d.URL(), err, want)
+	}
+}
+
+func TestFilesOfNoLoader(t *testing.T) {
+	if jar, args := (Pinned{}).Files(); jar != "" || args != "" {
+		t.Errorf("Files of a server with its own jar = %q, %q; want none", jar, args)
+	}
+}
+
 func TestJava(t *testing.T) {
 	c, _ := newTestClient(t)
 	if got, err := c.Java(t.Context(), "26.4.1"); err != nil || got != 25 {
@@ -326,6 +412,8 @@ func TestNewer(t *testing.T) {
 		{name: "a later installer", from: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}, to: Pinned{Fabric, "26.4", "0.20.1+2.0.10"}, want: true},
 		{name: "an earlier build", from: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}, to: Pinned{Fabric, "26.4", "0.20.0+2.0.1"}},
 		{name: "a later paper build", from: Pinned{Paper, "26.2", "99"}, to: Pinned{Paper, "26.2", "135"}, want: true},
+		{name: "a later neoforge beta", from: Pinned{NeoForge, "26.4", "26.4.0.9-beta"}, to: Pinned{NeoForge, "26.4", "26.4.0.34-beta"}, want: true},
+		{name: "a forge build", from: Pinned{Forge, "1.20.1", "47.4.9"}, to: Pinned{Forge, "1.20.1", "47.4.32"}, want: true},
 		{name: "another loader", from: Pinned{Vanilla, "26.3", ""}, to: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}},
 	}
 	for _, tt := range tests {
@@ -419,6 +507,36 @@ func FuzzParsePaperBuilds(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if b, err := parsePaperBuilds(data); err == nil && b.Channel != "STABLE" {
 			t.Errorf("parsePaperBuilds = %+v, want a stable build or an error", b)
+		}
+	})
+}
+
+func FuzzParseForge(f *testing.F) {
+	seed(f, "forge-promotions.json")
+	f.Fuzz(func(t *testing.T, data []byte) {
+		builds, err := parseForge(data)
+		if (len(builds) == 0) != (err != nil) {
+			t.Errorf("parseForge = %v, %v; want builds or an error", builds, err)
+		}
+		for game, build := range builds {
+			if !versionPattern.MatchString(game) || !versionPattern.MatchString(build) {
+				t.Errorf("build %q for %q, want only valid versions", build, game)
+			}
+		}
+	})
+}
+
+func FuzzParseNeoForge(f *testing.F) {
+	seed(f, "neoforge-metadata.xml")
+	f.Fuzz(func(t *testing.T, data []byte) {
+		builds, err := parseNeoForge(data)
+		if (len(builds) == 0) != (err != nil) {
+			t.Errorf("parseNeoForge = %v, %v; want builds or an error", builds, err)
+		}
+		for game, build := range builds {
+			if !versionPattern.MatchString(game) || !versionPattern.MatchString(build) {
+				t.Errorf("build %q for %q, want only valid versions", build, game)
+			}
 		}
 	})
 }
