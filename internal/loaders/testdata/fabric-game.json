@@ -1,0 +1,62 @@
+[
+ {
+  "version": "26.4.1",
+  "stable": true
+ },
+ {
+  "version": "26.4.1-rc-4",
+  "stable": false
+ },
+ {
+  "version": "26.4",
+  "stable": true
+ },
+ {
+  "version": "26.3",
+  "stable": true
+ },
+ {
+  "version": "26.2",
+  "stable": true
+ },
+ {
+  "version": "26.1.2",
+  "stable": true
+ },
+ {
+  "version": "26.1",
+  "stable": true
+ },
+ {
+  "version": "1.21.11",
+  "stable": true
+ },
+ {
+  "version": "1.21.1",
+  "stable": true
+ },
+ {
+  "version": "1.21",
+  "stable": true
+ },
+ {
+  "version": "1.20.2",
+  "stable": true
+ },
+ {
+  "version": "1.20.1",
+  "stable": true
+ },
+ {
+  "version": "1.17",
+  "stable": true
+ },
+ {
+  "version": "1.16.5",
+  "stable": true
+ },
+ {
+  "version": "1.14",
+  "stable": true
+ }
+]

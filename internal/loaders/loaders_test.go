@@ -1,0 +1,374 @@
+package loaders
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+)
+
+const mojangMeta = "https://piston-meta.mojang.com"
+
+// sources stands in for the loaders' metadata servers: each path answers
+// with a file of testdata, trimmed from the real response, or with a body
+// set by the test.
+type sources struct {
+	mu     sync.Mutex
+	files  map[string]string // path to file in testdata
+	bodies map[string]string // path to body, before files
+	hits   map[string]int
+}
+
+func (s *sources) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hits[r.URL.Path]++
+	body, ok := s.bodies[r.URL.Path]
+	if file, known := s.files[r.URL.Path]; !ok && known {
+		data, err := os.ReadFile(filepath.Join("testdata", file))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		body, ok = string(data), true
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	// The manifest links to version files by absolute URL.
+	_, _ = w.Write([]byte(strings.ReplaceAll(body, mojangMeta, "http://"+r.Host+"/mojang")))
+}
+
+// set answers path with body from now on.
+func (s *sources) set(path, body string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bodies[path] = body
+}
+
+func (s *sources) count(path string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hits[path]
+}
+
+const manifestPath = "/mojang/mc/game/version_manifest_v2.json"
+
+func newTestClient(t *testing.T) (*Client, *sources) {
+	t.Helper()
+	s := &sources{hits: map[string]int{}, bodies: map[string]string{}, files: map[string]string{
+		manifestPath: "mojang-manifest.json",
+		"/mojang/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json": "mojang-26.4.1.json",
+		"/fabric/v2/versions/game":      "fabric-game.json",
+		"/fabric/v2/versions/loader":    "fabric-loader.json",
+		"/fabric/v2/versions/installer": "fabric-installer.json",
+	}}
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	c := NewClient()
+	c.Mojang, c.Fabric = srv.URL+"/mojang", srv.URL+"/fabric"
+	return c, s
+}
+
+func TestParseLoader(t *testing.T) {
+	for _, l := range All() {
+		if got, err := ParseLoader(string(l)); err != nil || got != l {
+			t.Errorf("ParseLoader(%q) = %q, %v", l, got, err)
+		}
+	}
+	for _, bad := range []string{"", "Vanilla", "quilt"} {
+		if got, err := ParseLoader(bad); !errors.Is(err, ErrUnknownLoader) || got != "" {
+			t.Errorf("ParseLoader(%q) = %q, %v; want ErrUnknownLoader", bad, got, err)
+		}
+	}
+}
+
+func TestVersions(t *testing.T) {
+	tests := []struct {
+		give Loader
+		want string // newest first
+	}{
+		// From 1.2.5, the first with a server jar in the metadata; no snapshots.
+		{give: Vanilla, want: "26.4.1 26.4 26.3 26.2 26.1.2 26.1 1.21.11 1.21.1 1.21 1.20.2 1.20.1 1.17 1.16.5 1.14 1.13.2 1.2.5"},
+		{give: Fabric, want: "26.4.1 26.4 26.3 26.2 26.1.2 26.1 1.21.11 1.21.1 1.21 1.20.2 1.20.1 1.17 1.16.5 1.14"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.give), func(t *testing.T) {
+			c, _ := newTestClient(t)
+			got, err := c.Versions(t.Context(), tt.give)
+			if err != nil || strings.Join(got, " ") != tt.want {
+				t.Errorf("Versions = %v, %v; want %s", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestVersionsNeverEmpty(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "not JSON", body: "<html>down for maintenance</html>"},
+		{name: "no versions", body: `{"versions": []}`},
+		{name: "only snapshots", body: `{"versions": [{"id": "27w01a", "type": "snapshot"}]}`},
+		{name: "too big", body: `{"versions": []}` + strings.Repeat(" ", maxMetadata)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, s := newTestClient(t)
+			s.set(manifestPath, tt.body)
+			if got, err := c.Versions(t.Context(), Vanilla); err == nil || got != nil {
+				t.Errorf("Versions = %v, %v; want an error", got, err)
+			}
+		})
+	}
+	t.Run("unreachable", func(t *testing.T) {
+		c, _ := newTestClient(t)
+		c.Mojang = "http://127.0.0.1:1"
+		if got, err := c.Versions(t.Context(), Vanilla); err == nil {
+			t.Errorf("Versions = %v, want an error", got)
+		}
+	})
+	t.Run("not found", func(t *testing.T) {
+		c, _ := newTestClient(t)
+		c.Mojang += "/nothing-here"
+		if _, err := c.Versions(t.Context(), Vanilla); err == nil || !strings.Contains(err.Error(), "404") {
+			t.Errorf("Versions: %v, want an error with the status", err)
+		}
+	})
+}
+
+func TestVersionsAreCachedForAnHour(t *testing.T) {
+	c, s := newTestClient(t)
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 1}, {59 * time.Minute, 1}, {time.Minute, 2}} {
+		now = now.Add(step.after)
+		if _, err := c.Versions(t.Context(), Vanilla); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.count(manifestPath); got != step.want {
+			t.Errorf("%s later: %d requests, want %d", step.after, got, step.want)
+		}
+	}
+	// A failure is not remembered.
+	s.set(manifestPath, "oops")
+	now = now.Add(time.Hour)
+	if _, err := c.Versions(t.Context(), Vanilla); err == nil {
+		t.Fatal("a broken manifest was accepted")
+	}
+	s.set(manifestPath, `{"versions": [{"id": "27.1", "type": "release", "releaseTime": "2027-03-01T00:00:00Z"}, {"id": "1.2.5", "type": "release", "releaseTime": "2012-03-01T00:00:00Z"}]}`)
+	if got, err := c.Versions(t.Context(), Vanilla); err != nil || !slices.Equal(got, []string{"27.1", "1.2.5"}) {
+		t.Errorf("Versions after the source recovered = %v, %v", got, err)
+	}
+}
+
+func TestResolve(t *testing.T) {
+	tests := []struct {
+		name       string
+		giveLoader Loader
+		giveGame   string
+		wantBuild  string
+		wantURL    string
+		wantFile   string
+		wantHash   string
+		wantArgs   string
+	}{
+		{
+			name: "vanilla", giveLoader: Vanilla, giveGame: "26.4.1",
+			wantURL:  "https://piston-data.mojang.com/v1/objects/20079a472e74225dc17f924ae69eb7710b372f58/server.jar",
+			wantFile: "minecraft-server-26.4.1.jar", wantHash: "sha1:20079a472e74225dc17f924ae69eb7710b372f58",
+		},
+		{
+			// Not 0.21.0, which is newer but not stable.
+			name: "fabric", giveLoader: Fabric, giveGame: "26.4", wantBuild: "0.20.1+2.0.1",
+			wantURL:  "https://meta.fabricmc.net/v2/versions/loader/26.4/0.20.1/2.0.1/server/jar",
+			wantFile: "fabric-server-26.4-0.20.1+2.0.1.jar",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := newTestClient(t)
+			p, d, err := c.Resolve(t.Context(), tt.giveLoader, tt.giveGame)
+			if err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+			if want := (Pinned{Loader: tt.giveLoader, Game: tt.giveGame, Build: tt.wantBuild}); p != want {
+				t.Errorf("pinned %+v, want %+v", p, want)
+			}
+			if d.URL() != tt.wantURL || d.File() != tt.wantFile || d.Hash() != tt.wantHash {
+				t.Errorf("download = %s as %s, hash %q; want %s as %s, hash %q", d.URL(), d.File(), d.Hash(), tt.wantURL, tt.wantFile, tt.wantHash)
+			}
+			if jar, args := p.Files(); jar != tt.wantFile || args != tt.wantArgs {
+				t.Errorf("Files = %q, %q; want %q, %q", jar, args, tt.wantFile, tt.wantArgs)
+			}
+		})
+	}
+}
+
+func TestResolveRefuses(t *testing.T) {
+	const version = "/mojang/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json"
+	tests := []struct {
+		name       string
+		giveLoader Loader
+		giveGame   string
+		path, body string // what a source answers, if not its file
+		wantErr    error  // nil means any
+	}{
+		{name: "a snapshot", giveLoader: Vanilla, giveGame: "26.4.1-rc-4", wantErr: ErrNoBuild},
+		{name: "a version from before server jars", giveLoader: Vanilla, giveGame: "1.2.4", wantErr: ErrNoBuild},
+		{name: "a version fabric lacks", giveLoader: Fabric, giveGame: "1.13.2", wantErr: ErrNoBuild},
+		{name: "a made-up version", giveLoader: Fabric, giveGame: "../../x", wantErr: ErrNoBuild},
+		{name: "an unknown loader", giveLoader: "quilt", giveGame: "26.4", wantErr: ErrUnknownLoader},
+		{name: "a version without a server jar", giveLoader: Vanilla, giveGame: "26.4.1", path: version, body: `{"downloads": {}}`, wantErr: ErrNoBuild},
+		{
+			name: "a jar on another host", giveLoader: Vanilla, giveGame: "26.4.1", path: version,
+			body:    `{"downloads": {"server": {"sha1": "20079a472e74225dc17f924ae69eb7710b372f58", "url": "https://example.com/server.jar"}}}`,
+			wantErr: nodeapi.ErrInvalidDownload,
+		},
+		{
+			name: "a jar without a hash", giveLoader: Vanilla, giveGame: "26.4.1", path: version,
+			body:    `{"downloads": {"server": {"url": "https://piston-data.mojang.com/server.jar"}}}`,
+			wantErr: nodeapi.ErrInvalidDownload,
+		},
+		{
+			name: "a version file on another host", giveLoader: Vanilla, giveGame: "27.1", path: manifestPath,
+			body: `{"versions": [{"id": "27.1", "type": "release", "url": "https://example.com/27.1.json"}, {"id": "1.2.5", "type": "release"}]}`,
+		},
+		{name: "no stable fabric loader", giveLoader: Fabric, giveGame: "26.4", path: "/fabric/v2/versions/loader", body: `[{"version": "0.21.0", "stable": false}]`, wantErr: ErrNoBuild},
+		{name: "no stable fabric installer", giveLoader: Fabric, giveGame: "26.4", path: "/fabric/v2/versions/installer", body: `[]`, wantErr: ErrNoBuild},
+		{name: "a fabric loader that is no version", giveLoader: Fabric, giveGame: "26.4", path: "/fabric/v2/versions/loader", body: `[{"version": "../x", "stable": true}]`, wantErr: ErrNoBuild},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, s := newTestClient(t)
+			if tt.path != "" {
+				s.set(tt.path, tt.body)
+			}
+			p, d, err := c.Resolve(t.Context(), tt.giveLoader, tt.giveGame)
+			if err == nil || tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
+				t.Errorf("Resolve: %v, want %v", err, tt.wantErr)
+			}
+			if p != (Pinned{}) || d != (nodeapi.Download{}) {
+				t.Errorf("Resolve returned %+v and %+v with an error", p, d)
+			}
+		})
+	}
+}
+
+func TestJava(t *testing.T) {
+	c, _ := newTestClient(t)
+	if got, err := c.Java(t.Context(), "26.4.1"); err != nil || got != 25 {
+		t.Errorf("Java(26.4.1) = %d, %v; want 25", got, err)
+	}
+	if _, err := c.Java(t.Context(), "9.9"); !errors.Is(err, ErrNoBuild) {
+		t.Errorf("Java(9.9): %v, want ErrNoBuild", err)
+	}
+}
+
+func TestNewer(t *testing.T) {
+	tests := []struct {
+		name     string
+		from, to Pinned
+		want     bool
+	}{
+		{name: "a later game version", from: Pinned{Vanilla, "26.4", ""}, to: Pinned{Vanilla, "26.4.1", ""}, want: true},
+		{name: "a later one that sorts lower", from: Pinned{Vanilla, "1.21.11", ""}, to: Pinned{Vanilla, "26.1", ""}, want: true},
+		{name: "an earlier game version", from: Pinned{Vanilla, "26.4.1", ""}, to: Pinned{Vanilla, "26.4", ""}},
+		{name: "an earlier one with a later build", from: Pinned{Fabric, "26.4", "0.20.0+2.0.1"}, to: Pinned{Fabric, "26.3", "0.20.1+2.0.1"}},
+		{name: "a later one with an earlier build", from: Pinned{Fabric, "26.3", "0.20.1+2.0.1"}, to: Pinned{Fabric, "26.4", "0.20.0+2.0.1"}, want: true},
+		{name: "the same", from: Pinned{Vanilla, "26.4", ""}, to: Pinned{Vanilla, "26.4", ""}},
+		{name: "a later build", from: Pinned{Fabric, "26.4", "0.9.9+2.0.1"}, to: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}, want: true},
+		{name: "a later installer", from: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}, to: Pinned{Fabric, "26.4", "0.20.1+2.0.10"}, want: true},
+		{name: "an earlier build", from: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}, to: Pinned{Fabric, "26.4", "0.20.0+2.0.1"}},
+		{name: "another loader", from: Pinned{Vanilla, "26.3", ""}, to: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := newTestClient(t)
+			if got, err := c.Newer(t.Context(), tt.from, tt.to); err != nil || got != tt.want {
+				t.Errorf("Newer(%v, %v) = %t, %v; want %t", tt.from, tt.to, got, err, tt.want)
+			}
+		})
+	}
+	c, _ := newTestClient(t)
+	for _, p := range [][2]Pinned{
+		{{Vanilla, "26.4", ""}, {Vanilla, "9.9", ""}},
+		{{Vanilla, "9.9", ""}, {Vanilla, "26.4", ""}},
+	} {
+		if got, err := c.Newer(t.Context(), p[0], p[1]); !errors.Is(err, ErrNoBuild) || got {
+			t.Errorf("Newer(%v, %v) = %t, %v; want ErrNoBuild", p[0], p[1], got, err)
+		}
+	}
+}
+
+func TestFetchStopsWithItsContext(t *testing.T) {
+	c, _ := newTestClient(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := c.Versions(ctx, Vanilla); !errors.Is(err, context.Canceled) {
+		t.Errorf("Versions: %v, want context.Canceled", err)
+	}
+}
+
+// seed adds the files of testdata that match pattern to a fuzz test.
+func seed(f *testing.F, pattern string) {
+	f.Helper()
+	files, err := filepath.Glob(filepath.Join("testdata", pattern))
+	if err != nil || len(files) == 0 {
+		f.Fatalf("no seeds for %s: %v", pattern, err)
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(data)
+	}
+}
+
+func FuzzParseManifest(f *testing.F) {
+	seed(f, "mojang-manifest.json")
+	f.Fuzz(func(t *testing.T, data []byte) {
+		list, err := parseManifest(data)
+		for i, r := range list {
+			if err != nil || !versionPattern.MatchString(r.ID) || i > 0 && r.Released.After(list[i-1].Released) {
+				t.Errorf("release %d = %+v, %v; want valid ids, newest first", i, r, err)
+			}
+		}
+	})
+}
+
+func FuzzParseGame(f *testing.F) {
+	seed(f, "mojang-26.4.1.json")
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if g, err := parseGame(data); err != nil && g != (game{}) {
+			t.Errorf("parseGame = %+v with %v", g, err)
+		}
+	})
+}
+
+func FuzzParseFabric(f *testing.F) {
+	seed(f, "fabric-*.json")
+	f.Fuzz(func(t *testing.T, data []byte) {
+		list, err := parseFabric(data)
+		for _, v := range list {
+			if err != nil || !versionPattern.MatchString(v) {
+				t.Errorf("version %q, %v; want only valid versions", v, err)
+			}
+		}
+	})
+}
