@@ -87,7 +87,8 @@ go run ./cmd/cblstk server list
 ```
 
 `-java` picks the Java binary (default `java` on the PATH), `-java-args` adds JVM flags and
-`-port` is the server's port (default 25565). The panel runs
+`-port` is the server's port (default 25565; no two servers can share one, so add `-port 25566`
+if the demo server has it). The panel runs
 `java [args] -Xmx<mem>M -jar <jar> --port <port> nogui` in the server directory, so `--port` wins
 over `server-port` in `server.properties`: the port the panel shows is the one the server
 listens on, which is the one cblstk holds while the server sleeps.

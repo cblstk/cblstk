@@ -23,6 +23,13 @@ var ErrInvalidServer = errors.New("invalid server")
 // ErrNameTaken means another server already has that name.
 var ErrNameTaken = errors.New("server name already taken")
 
+// ErrPortTaken means another server already has that port.
+var ErrPortTaken = errors.New("server port already taken")
+
+// ErrDirTaken means another server's directory is, contains or is inside
+// that directory: deleting one of the two would delete files of the other.
+var ErrDirTaken = errors.New("server directory already taken")
+
 // Memory limits for a server, in MB.
 const (
 	MinMemMB = 512
@@ -210,16 +217,62 @@ func (s *Store) Add(ctx context.Context, serversDir string, ns NewServer) (Serve
 func (s *Store) insert(ctx context.Context, ns NewServer, args string) (int64, error) {
 	var id int64
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		var taken bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE name = ?)`, ns.Name).Scan(&taken); err != nil {
+		held, err := claims(ctx, tx)
+		if err != nil {
 			return err
 		}
-		if taken {
-			return ErrNameTaken
+		mine := claim{name: ns.Name, dir: filepath.Clean(ns.Dir), port: ns.Port}
+		for _, other := range held {
+			if err := mine.clash(other); err != nil {
+				return err
+			}
 		}
 		return tx.QueryRowContext(ctx, `INSERT INTO servers (name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb)
 			VALUES (?, (SELECT id FROM nodes WHERE name = 'local'), ?, ?, ?, ?, ?, ?) RETURNING id`,
-			ns.Name, filepath.Clean(ns.Dir), ns.Jar, ns.JavaPath, args, ns.Port, ns.MemLimitMB).Scan(&id)
+			mine.name, mine.dir, ns.Jar, ns.JavaPath, args, mine.port, ns.MemLimitMB).Scan(&id)
 	})
 	return id, err
+}
+
+// claim is what one server holds and no other may.
+type claim struct {
+	name string
+	dir  string // clean and absolute
+	port int
+}
+
+// claims returns what every stored server holds.
+func claims(ctx context.Context, tx *sql.Tx) ([]claim, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT name, dir, port FROM servers ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var held []claim
+	for rows.Next() {
+		var c claim
+		if err := rows.Scan(&c.name, &c.dir, &c.port); err != nil {
+			return nil, err
+		}
+		held = append(held, c)
+	}
+	return held, rows.Err()
+}
+
+// clash says what of c the other server already holds, or nil.
+func (c claim) clash(other claim) error {
+	switch {
+	case c.name == other.name:
+		return ErrNameTaken
+	case c.port == other.port:
+		return fmt.Errorf("%w: server %s has port %d", ErrPortTaken, other.name, other.port)
+	case overlap(c.dir, other.dir):
+		return fmt.Errorf("%w: server %s has %s", ErrDirTaken, other.name, other.dir)
+	}
+	return nil
+}
+
+// overlap reports whether one of two directories is or contains the other.
+func overlap(a, b string) bool {
+	return a == b || inside(a, b) || inside(b, a)
 }

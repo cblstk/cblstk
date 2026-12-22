@@ -86,6 +86,7 @@ func TestServerCommandErrors(t *testing.T) {
 		{name: "add with a bad name", giveArgs: []string{"server", "add", "-data", data, "-name", "Bad", "-jar", "s.jar"}, wantCode: exitUsage, wantStderr: "name must be"},
 		{name: "add outside the servers dir", giveArgs: []string{"server", "add", "-data", data, "-name", "x", "-dir", "/tmp", "-jar", "s.jar"}, wantCode: exitUsage, wantStderr: "dir must be"},
 		{name: "add a taken name", giveArgs: []string{"server", "add", "-data", data, "-name", "demo", "-jar", "s.jar"}, wantCode: exitError, wantStderr: "already taken"},
+		{name: "add a taken port", giveArgs: []string{"server", "add", "-data", data, "-name", "x", "-jar", "s.jar"}, wantCode: exitError, wantStderr: "server demo has port 25565"},
 		{name: "add with small memory", giveArgs: []string{"server", "add", "-data", data, "-name", "x", "-jar", "s.jar", "-mem", "100"}, wantCode: exitUsage, wantStderr: "memory must be"},
 		{name: "add with stray arguments", giveArgs: []string{"server", "add", "-data", data, "extra"}, wantCode: exitUsage, wantStderr: "takes no arguments"},
 		{name: "list with stray arguments", giveArgs: []string{"server", "list", "extra"}, wantCode: exitUsage, wantStderr: "takes no arguments"},

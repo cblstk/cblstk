@@ -52,7 +52,7 @@ func TestStoreAdd(t *testing.T) {
 	}
 
 	plain := validServer()
-	plain.Name, plain.Dir = "plain", serversDir+"/plain"
+	plain.Name, plain.Dir, plain.Port = "plain", serversDir+"/plain", 25566
 	got, err = st.Add(ctx, serversDir, plain)
 	if err != nil || got.JavaArgs != nil {
 		t.Errorf("Add without java args = %+v, %v; want no args", got, err)
@@ -137,5 +137,47 @@ func TestStoreAddReportsEveryProblem(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), field) {
 			t.Errorf("error %v does not mention %s", err, field)
 		}
+	}
+}
+
+func TestStoreAddRefusesWhatAnotherServerHas(t *testing.T) {
+	tests := []struct {
+		name     string
+		giveName string
+		giveDir  string
+		givePort int
+		wantErr  error // nil means it is added
+	}{
+		{name: "all its own", giveName: "b", giveDir: "/team/b", givePort: 25566},
+		{name: "a directory that shares a prefix", giveName: "b", giveDir: "/team/demo-2", givePort: 25566},
+		{name: "the name", giveName: "demo", giveDir: "/team/b", givePort: 25566, wantErr: ErrNameTaken},
+		{name: "the port", giveName: "b", giveDir: "/team/b", givePort: 25565, wantErr: ErrPortTaken},
+		{name: "the directory", giveName: "b", giveDir: "/team/demo", givePort: 25566, wantErr: ErrDirTaken},
+		{name: "the directory, spelled another way", giveName: "b", giveDir: "/team/./x/../demo/", givePort: 25566, wantErr: ErrDirTaken},
+		{name: "a directory inside it", giveName: "b", giveDir: "/team/demo/world", givePort: 25566, wantErr: ErrDirTaken},
+		{name: "the directory it is in", giveName: "b", giveDir: "/team", givePort: 25566, wantErr: ErrDirTaken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := newStore(t)
+			first := validServer()
+			first.Dir = serversDir + "/team/demo"
+			if _, err := st.Add(t.Context(), serversDir, first); err != nil {
+				t.Fatal(err)
+			}
+			ns := validServer()
+			ns.Name, ns.Dir, ns.Port = tt.giveName, serversDir+tt.giveDir, tt.givePort
+			_, err := st.Add(t.Context(), serversDir, ns)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("Add: %v, want %v", err, tt.wantErr)
+			}
+			want := 2
+			if tt.wantErr != nil {
+				want = 1
+			}
+			if list, err := st.Servers(t.Context()); err != nil || len(list) != want {
+				t.Errorf("%d servers stored, %v; want %d", len(list), err, want)
+			}
+		})
 	}
 }
