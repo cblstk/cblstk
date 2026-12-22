@@ -46,6 +46,7 @@ type fakePanel struct {
 	createErr     error                // returned by Create when set
 	createdAnyway bool                 // Create returns a server with its error
 	sourceErr     error                // returned by Versions, Upgrades and Java when set
+	javaErr       error                // returned by Java alone when set
 
 	edits   []panel.Edit // what Edit was asked for; RetryInstall adds an empty one
 	editErr error        // returned by both when set

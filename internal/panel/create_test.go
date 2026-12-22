@@ -290,7 +290,12 @@ func TestFreePort(t *testing.T) {
 		})
 	}
 	f := newAccessFixture(t)
-	if _, err := f.svc.FreePort(t.Context(), accessActors["owner"]); !errors.Is(err, ErrForbidden) {
-		t.Errorf("FreePort by an owner: %v, want ErrForbidden", err)
+	if port, err := f.svc.FreePort(t.Context(), accessActors["owner"]); !errors.Is(err, ErrForbidden) || port != 0 {
+		t.Errorf("FreePort by an owner = %d, %v; want ErrForbidden", port, err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if port, err := f.svc.FreePort(gone, accessActors["admin"]); !errors.Is(err, context.Canceled) || port != 0 {
+		t.Errorf("FreePort for a request that is gone = %d, %v; want its error", port, err)
 	}
 }

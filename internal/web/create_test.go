@@ -29,11 +29,11 @@ func (f *fakePanel) Versions(_ context.Context, by panel.Actor, l loaders.Loader
 	if !by.Admin {
 		return nil, panel.ErrForbidden
 	}
-	return map[loaders.Loader][]string{loaders.Vanilla: {"26.4", "26.3"}, loaders.Forge: {"26.3", "1.21"}}[l], f.sourceErr
+	return map[loaders.Loader][]string{loaders.Vanilla: {"26.4", "26.3"}, loaders.Forge: {"26.3", "1.21"}, loaders.Paper: {"26.2"}}[l], f.sourceErr
 }
 
 func (f *fakePanel) Java(_ context.Context, game string) (int, error) {
-	return map[string]int{"26.4": 25, "26.3": 25, "1.21": 21}[game], f.sourceErr
+	return map[string]int{"26.4": 25, "26.3": 25, "1.21": 21}[game], errors.Join(f.sourceErr, f.javaErr)
 }
 
 func (f *fakePanel) FreePort(_ context.Context, by panel.Actor) (int, error) {
@@ -115,6 +115,37 @@ func TestNewServerVersions(t *testing.T) {
 		if rec, _ := serve(demoPanel(), http.MethodGet, path, false); rec.Code != want {
 			t.Errorf("GET %s: status %d, want %d", path, rec.Code, want)
 		}
+	}
+}
+
+// TestTheJavaHint checks that the hint is left out when it is not known, and
+// that only a failure to look it up is logged.
+func TestTheJavaHint(t *testing.T) {
+	for _, tt := range []struct {
+		name, loader string
+		err          error
+		options      int
+		want         bool
+	}{
+		{name: "known", loader: "forge", options: 2, want: true},
+		{name: "not known", loader: "paper", options: 1},
+		{name: "source down", loader: "forge", err: errors.New("dial tcp"), options: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := demoPanel()
+			p.javaErr = tt.err
+			rec, logs := serve(p, http.MethodGet, "/servers/new/versions?loader="+tt.loader, true)
+			body := rec.Body.String()
+			if got := strings.Contains(body, "Needs Java"); got != tt.want {
+				t.Errorf("a hint: %v, want %v: %s", got, tt.want, body)
+			}
+			if got := strings.Count(body, "<option"); got != tt.options {
+				t.Errorf("%d versions to choose from, want %d", got, tt.options)
+			}
+			if got := strings.Contains(logs, "look up the Java version"); got != (tt.err != nil) {
+				t.Errorf("logs = %q, want a warning: %v", logs, tt.err != nil)
+			}
+		})
 	}
 }
 
@@ -214,7 +245,7 @@ func TestCreateServer_Bare(t *testing.T) {
 				method, path, form = tt.method, tt.path, nil
 			}
 			rec, logs := request(h, method, path, tt.token, form, nil)
-			if rec.Code != tt.wantCode || strings.Contains(rec.Body.String(), "<html") || strings.Contains(rec.Body.String(), "fire") {
+			if rec.Code != tt.wantCode || strings.Contains(rec.Body.String(), "<") || strings.Contains(rec.Body.String(), "fire") {
 				t.Errorf("status %d, body %q; want a bare %d", rec.Code, rec.Body.String(), tt.wantCode)
 			}
 			if !strings.Contains(logs, tt.wantLogs) {

@@ -191,8 +191,15 @@ func TestInstall(t *testing.T) {
 			}
 		})
 	}
-	rec, _ := serve(fabricPanel(""), http.MethodGet, "/servers/1/install", true)
-	wantBody(t, rec.Body.String(), `<section id="server-install"`, `data-testid="install-again"`)
+	for _, err := range []error{nil, errors.New("disk on fire")} {
+		p := fabricPanel("")
+		p.backupsErr = err
+		rec, logs := serve(p, http.MethodGet, "/servers/1/install", true)
+		wantBody(t, rec.Body.String(), `<section id="server-install"`, `data-testid="install-again"`)
+		if got := strings.Contains(logs, "install status"); got != (err != nil) {
+			t.Errorf("logs = %q after %v", logs, err)
+		}
+	}
 	if rec, _ := serveAs(bobToken, fabricPanel(panel.RoleViewer), http.MethodGet, "/servers/1/install", true); rec.Code != http.StatusForbidden {
 		t.Errorf("block for a viewer: status %d, want 403", rec.Code)
 	}
@@ -214,8 +221,8 @@ func TestUpgrades(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `data-testid="versions-error"`) || !strings.Contains(logs, "dial tcp") {
 		t.Errorf("source down: status %d, body %s, logs %s", rec.Code, rec.Body, logs)
 	}
-	if rec, _ := serveAs(bobToken, fabricPanel(panel.RoleOperator), http.MethodGet, "/servers/1/upgrades", true); rec.Code != http.StatusForbidden {
-		t.Errorf("by an operator: status %d, want 403", rec.Code)
+	if rec, _ := serveAs(bobToken, fabricPanel(panel.RoleOperator), http.MethodGet, "/servers/1/upgrades", true); rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "<") {
+		t.Errorf("by an operator: status %d, body %s; want a bare 403", rec.Code, rec.Body)
 	}
 }
 
