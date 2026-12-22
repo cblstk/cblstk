@@ -38,6 +38,11 @@ var _ Runner = (*Process)(nil)
 // Start validates s and starts the server. The process runs in its own
 // process group, and the kernel kills it if the panel dies, so a dev server
 // never outlives cblstk.
+//
+// A server with an args file whose installer has not run in its directory
+// yet starts with the installer. The instance's output is then the
+// installer's, followed by the server's, and an install that fails is its
+// exit.
 func (p *Process) Start(ctx context.Context, s Spec) (Instance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -46,48 +51,56 @@ func (p *Process) Start(ctx context.Context, s Spec) (Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := append(slices.Clone(s.JavaArgs),
-		fmt.Sprintf("-Xmx%dM", s.MemLimitMB), "-jar", s.Jar, "--port", strconv.Itoa(s.Port), "nogui")
-	cmd := exec.Command(javaPath, args...)
-	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
-
+	in, err := pendingInstall(dir, s)
+	if err != nil {
+		return nil, err
+	}
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		return nil, fmt.Errorf("start: output pipe: %w", err)
 	}
-	cmd.Stdout, cmd.Stderr = outW, outW
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		_ = outR.Close()
-		_ = outW.Close()
-		return nil, fmt.Errorf("start: stdin pipe: %w", err)
-	}
-
-	// Pdeathsig fires when the thread that forked the child exits, so fork
-	// from a thread the runtime will not retire mid-call.
-	runtime.LockOSThread()
-	err = cmd.Start()
-	runtime.UnlockOSThread()
-	started := time.Now()
-	_ = outW.Close() // the child holds its own copy
-	if err != nil {
-		_ = outR.Close()
-		return nil, fmt.Errorf("start %s: %w", javaPath, err)
-	}
-
 	inst := &process{
-		cmd:         cmd,
-		stdin:       stdin,
 		out:         make(chan []byte),
 		Exit:        NewExit(),
-		startedAt:   started,
+		startedAt:   time.Now(),
 		stopTimeout: orDefault(s.StopTimeout, DefaultStopTimeout),
 		killGrace:   orDefault(p.KillGrace, DefaultKillGrace),
+		installing:  in != nil,
+	}
+	server := command(javaPath, dir, outW, serverArgs(s))
+	first := server
+	if in != nil {
+		first = command(javaPath, dir, outW, installerArgs(s))
+	}
+	if err := inst.launch(first); err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
+		return nil, err
 	}
 	go inst.read(outR)
-	go inst.wait()
+	go inst.run(in, server, outW)
 	return inst, nil
+}
+
+// serverArgs is java's command line for the server of s.
+func serverArgs(s Spec) []string {
+	from := []string{"-jar", s.Jar}
+	if s.ArgsFile != "" {
+		from = []string{"@" + s.ArgsFile}
+	}
+	return slices.Concat(s.JavaArgs, []string{maxHeap(s)}, from, []string{"--port", strconv.Itoa(s.Port), "nogui"})
+}
+
+func maxHeap(s Spec) string { return fmt.Sprintf("-Xmx%dM", s.MemLimitMB) }
+
+// command is java with args, in dir, in its own process group and writing
+// to out.
+func command(javaPath, dir string, out *os.File, args []string) *exec.Cmd {
+	cmd := exec.Command(javaPath, args...)
+	cmd.Dir = dir
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+	return cmd
 }
 
 // check validates s and returns the resolved server directory and java path.
@@ -103,6 +116,9 @@ func (p *Process) check(s Spec) (dir, javaPath string, err error) {
 		return "", "", err
 	}
 	if err := CheckJar(dir, s.Jar); err != nil {
+		return "", "", err
+	}
+	if err := CheckArgsFile(s.ArgsFile); err != nil {
 		return "", "", err
 	}
 	if s.JavaPath == "" {
@@ -169,11 +185,16 @@ func orDefault(d, def time.Duration) time.Duration {
 	return def
 }
 
-// process is a running server started by Process.
+// process is a running server started by Process: one process, or its
+// installer and then the server.
 type process struct {
-	cmd   *exec.Cmd
-	stdin io.WriteCloser
-	out   chan []byte
+	out chan []byte
+
+	mu         sync.Mutex // guards what follows, as the server follows its installer
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	installing bool // cmd is the installer
+	stopping   bool // cmd is the last: nothing starts after it
 
 	writeMu sync.Mutex
 
@@ -200,15 +221,80 @@ func (p *process) read(r io.ReadCloser) {
 	}
 }
 
-func (p *process) wait() {
-	err := p.cmd.Wait()
-	if _, isExit := errors.AsType[*exec.ExitError](err); err != nil && !isExit {
-		err = fmt.Errorf("wait: %w", err)
-	} else {
-		err = nil
+// errStopping is why launch starts nothing once a stop was asked for.
+var errStopping = errors.New("the server is stopping")
+
+// launch starts cmd and makes it p's process, unless p is stopping.
+func (p *process) launch(cmd *exec.Cmd) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stopping {
+		return errStopping
 	}
-	p.End(p.cmd.ProcessState.ExitCode(), err)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return fmt.Errorf("start: stdin pipe: %w", err)
+	}
+	// Pdeathsig fires when the thread that forked the child exits, so fork
+	// from a thread the runtime will not retire mid-call.
+	runtime.LockOSThread()
+	err = cmd.Start()
+	runtime.UnlockOSThread()
+	if err != nil {
+		return fmt.Errorf("start %s: %w", cmd.Path, err)
+	}
+	p.cmd, p.stdin = cmd, stdin
+	return nil
 }
+
+// run waits for p's process, which is the installer of in unless in is nil;
+// then it starts server and waits for that. out is what both write to, and
+// is closed at the end.
+func (p *process) run(in *install, server *exec.Cmd, out *os.File) {
+	code, err := waitFor(p.current())
+	if in != nil && code == 0 && err == nil {
+		code, err = p.serve(in, server, out)
+	}
+	_ = out.Close()
+	p.End(code, err)
+}
+
+// serve starts server once its installer has exited with 0, and waits for
+// it. A stop that came during the install leaves nothing to start.
+func (p *process) serve(in *install, server *exec.Cmd, out *os.File) (int, error) {
+	if err := in.finish(); err != nil {
+		_, _ = fmt.Fprintf(out, "[cblstk] %v\n", err)
+		return -1, err
+	}
+	p.mu.Lock()
+	p.installing = false
+	p.mu.Unlock()
+	switch err := p.launch(server); {
+	case errors.Is(err, errStopping):
+		return 0, nil
+	case err != nil:
+		return -1, err
+	}
+	return waitFor(server)
+}
+
+// waitFor waits for cmd, and returns its exit code.
+func waitFor(cmd *exec.Cmd) (int, error) {
+	err := cmd.Wait()
+	if _, isExit := errors.AsType[*exec.ExitError](err); err != nil && !isExit {
+		return cmd.ProcessState.ExitCode(), fmt.Errorf("wait: %w", err)
+	}
+	return cmd.ProcessState.ExitCode(), nil
+}
+
+// current is the process that runs now, or ran last.
+func (p *process) current() *exec.Cmd {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cmd
+}
+
+func (p *process) pid() int { return p.current().Process.Pid }
 
 func (p *process) SendCommand(cmd string) error {
 	if p.Exited() {
@@ -216,7 +302,10 @@ func (p *process) SendCommand(cmd string) error {
 	}
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
-	if _, err := io.WriteString(p.stdin, cmd+"\n"); err != nil {
+	p.mu.Lock()
+	stdin := p.stdin
+	p.mu.Unlock()
+	if _, err := io.WriteString(stdin, cmd+"\n"); err != nil {
 		if p.Exited() {
 			return ErrExited
 		}
@@ -239,23 +328,31 @@ func (p *process) Stop(ctx context.Context) error {
 
 // escalate asks the server to stop, then signals its whole process group:
 // SIGTERM once the stop timeout passes, SIGKILL once the kill grace does.
-// It stops as soon as the process exits, and never signals a group whose
-// leader is gone: its id may be another's by then.
+// An installer reads no commands, so it gets SIGTERM at once. It stops as
+// soon as the process exits, and never signals a group whose leader is gone:
+// its id may be another's by then.
 func (p *process) escalate() {
-	if err := p.SendCommand("stop"); errors.Is(err, ErrExited) {
+	p.mu.Lock()
+	p.stopping = true // from here on p's process stays the same
+	installing := p.installing
+	p.mu.Unlock()
+	termAfter := p.stopTimeout
+	if installing {
+		termAfter = 0
+	} else if err := p.SendCommand("stop"); errors.Is(err, ErrExited) {
 		return
 	}
 	steps := []struct {
 		wait time.Duration
 		sig  syscall.Signal
-	}{{p.stopTimeout, syscall.SIGTERM}, {p.killGrace, syscall.SIGKILL}}
+	}{{termAfter, syscall.SIGTERM}, {p.killGrace, syscall.SIGKILL}}
 	for _, step := range steps {
 		select {
 		case <-p.Done():
 			return
 		case <-time.After(step.wait):
 		}
-		_ = syscall.Kill(-p.cmd.Process.Pid, step.sig)
+		_ = syscall.Kill(-p.pid(), step.sig)
 	}
 }
 
@@ -263,7 +360,7 @@ func (p *process) Stats() (Stats, error) {
 	if p.Exited() {
 		return Stats{}, ErrExited
 	}
-	proc := filepath.Join("/proc", strconv.Itoa(p.cmd.Process.Pid))
+	proc := filepath.Join("/proc", strconv.Itoa(p.pid()))
 	status, err := os.ReadFile(filepath.Join(proc, "status"))
 	if err != nil {
 		return Stats{}, fmt.Errorf("stats: %w", err)

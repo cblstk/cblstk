@@ -179,7 +179,7 @@ func newTestNodeWith(t *testing.T, cfg config) (*Local, *fakeRunner, <-chan node
 
 func testServer(id int64) nodeapi.Server {
 	return nodeapi.Server{
-		ID: id, Dir: "/srv/mc", Jar: "server.jar", JavaPath: "java",
+		ID: id, Dir: "/srv/mc", Jar: "server.jar", ArgsFile: "libraries/unix_args.txt", JavaPath: "java",
 		JavaArgs: []string{"-XX:+UseG1GC"}, MemLimitMB: 1024, Port: 25565,
 	}
 }
@@ -249,7 +249,7 @@ func TestLocalLifecycle(t *testing.T) {
 	}
 	wantEvent(t, events, 7, nodeapi.StateStopped, nodeapi.StateStarting)
 	wantState(t, n, 7, nodeapi.StateStarting)
-	want := runner.Spec{ID: 7, Dir: "/srv/mc", JavaPath: "java", JavaArgs: []string{"-XX:+UseG1GC"}, Jar: "server.jar", MemLimitMB: 1024, Port: 25565}
+	want := runner.Spec{ID: 7, Dir: "/srv/mc", JavaPath: "java", JavaArgs: []string{"-XX:+UseG1GC"}, Jar: "server.jar", ArgsFile: "libraries/unix_args.txt", MemLimitMB: 1024, Port: 25565}
 	if !reflect.DeepEqual(r.specs[0], want) {
 		t.Errorf("runner spec = %+v, want %+v", r.specs[0], want)
 	}

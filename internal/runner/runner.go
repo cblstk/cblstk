@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
+	"strings"
 	"time"
 )
 
@@ -78,6 +80,7 @@ type Spec struct {
 	JavaPath    string   // java binary, looked up in PATH when it has no slash
 	JavaArgs    []string // extra JVM arguments, before -Xmx and -jar
 	Jar         string   // plain file name of the jar inside Dir
+	ArgsFile    string   // if set, Jar is an installer, and this is what it leaves in Dir to start the server from
 	MemLimitMB  int      // passed as -Xmx
 	Port        int      // passed as --port: server.properties' server-port is not used
 	StopTimeout time.Duration
@@ -87,6 +90,19 @@ type Spec struct {
 func CheckPort(port int) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("%w: port %d", ErrInvalidSpec, port)
+	}
+	return nil
+}
+
+// CheckArgsFile refuses an args file that is not one an installer leaves:
+// a unix_args.txt under libraries, in the server's directory. None is fine.
+func CheckArgsFile(name string) error {
+	if name == "" {
+		return nil
+	}
+	clean := path.Clean(name) == name && strings.HasPrefix(name, "libraries/")
+	if !clean || path.Base(name) != "unix_args.txt" {
+		return fmt.Errorf("%w: args file %q", ErrInvalidSpec, name)
 	}
 	return nil
 }

@@ -63,6 +63,7 @@ type Server struct {
 	ID         int64
 	Dir        string   // working directory, holds the jar and world
 	Jar        string   // file name of the server jar inside Dir
+	ArgsFile   string   // if set, Jar is an installer, and this is what it leaves in Dir to start the server from
 	JavaPath   string   // java binary
 	JavaArgs   []string // extra JVM arguments, before -Xmx and -jar
 	MemLimitMB int

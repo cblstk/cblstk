@@ -242,6 +242,7 @@ func runnerSpec(s nodeapi.Server) runner.Spec {
 		JavaPath:   s.JavaPath,
 		JavaArgs:   s.JavaArgs,
 		Jar:        s.Jar,
+		ArgsFile:   s.ArgsFile,
 		MemLimitMB: s.MemLimitMB,
 		Port:       s.Port,
 	}
