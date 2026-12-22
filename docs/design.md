@@ -92,13 +92,18 @@
 
 ## systemd runner (M3, details in docs/plans/M3.md)
 - One template unit, `cblstk-server@<id>.service`, installed once by the admin. The `cblstk`
-	user may only start, stop, reset-failed, set-property and clean (with the ref that
+	user may only start, stop, reset-failed and clean (with the ref that
 	`systemctl clean` takes first) units matching
 	`cblstk-server@<digits>.service` (a polkit rule). Not `systemd-run`: polkit can't limit a
 	transient unit by name, so that right would be root
 - Each server runs as `cblstk-s<id>` (`DynamicUser=`), in its own `StateDirectory`
 	(`/var/lib/cblstk-servers/<id>`), with systemd hardening. `MemoryMax` is the heap plus
 	max(512 MiB, heap / 4), and `MemorySwapMax=0`; an out-of-memory kill is a crash
+- The limit is set before each start by a unit of its own, `cblstk-limit@<id>-<MB>.service`,
+	which the `cblstk` user may start and nothing else. It runs `cblstk set-limit` as root,
+	without capabilities or network. The server and the limit come from the unit's name, parsed
+	strictly: it reads no file. The `cblstk` user has no `set-property` right itself, because
+	polkit sees the unit and the verb but not the property, so that right covers them all
 - Inside the unit, `cblstk run-server` supervises java with the process runner's code: it
 	keeps the console ring buffer and serves it on `/run/cblstk-servers/<id>/console.sock`,
 	to the `cblstk` user only (`SO_PEERCRED`). `systemctl stop` sends it SIGTERM, which runs

@@ -287,7 +287,8 @@ count against.
 the systemd runner: each server runs as `cblstk-server@<id>.service`, as a user systemd makes for
 it (`cblstk-s<id>`), with a memory limit, no swap, and no access to the other servers' files or
 the panel's database. A polkit rule, with a D-Bus policy for cleaning up, lets the `cblstk` user
-start, stop, limit and clean up those units and no others. The panel listens on a Unix socket, `/run/cblstk/panel.sock`, that only the reverse
+start, stop and clean up those units and no others; a small unit that runs as root,
+`cblstk-limit@<id>-<MB>.service`, sets a server's memory limit before each start. The panel listens on a Unix socket, `/run/cblstk/panel.sock`, that only the reverse
 proxy's group can open, so no other local process can reach it or choose the address its login
 attempts count against.
 
@@ -387,6 +388,11 @@ D-Bus policy that its own update.sh and install.sh put in place: get the new scr
 pull`). An older script, or a binary swapped by hand, leaves the policy out, and cblstk then
 cannot delete servers.
 Servers added before keep working as they are.
+
+**Updating to v0.5.3:** get the new scripts first here too (`git pull`): this release adds
+`cblstk-limit@.service`, and cblstk does not start without it. If an older script left it out,
+`journalctl -u cblstk` says so, and running the new update.sh puts it right; servers keep
+running meanwhile.
 
 ## Releases
 
