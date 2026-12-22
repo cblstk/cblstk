@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/control"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/db"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/node"
@@ -47,6 +49,7 @@ func openData(ctx context.Context, dataDir string) (*sql.DB, string, error) {
 // them.
 type stack struct {
 	db       *sql.DB
+	control  net.Listener // the CLI's socket, for control.Serve
 	node     *node.Local
 	panel    *panel.Service
 	accounts *panel.Accounts
@@ -59,38 +62,50 @@ type stack struct {
 // Ctrl-C during it never cuts a migration or reconcile short; the caller
 // then shuts down. The panel also records until close has the node close
 // its watch, so it outlives ctx and gets the last stops.
-func openStack(ctx context.Context, dataDir string, kind runnerKind, backupMaxMB int, log *slog.Logger) (*stack, error) {
+func openStack(ctx context.Context, dataDir string, kind runnerKind, backupMaxMB int, log *slog.Logger) (_ *stack, err error) {
 	ctx = context.WithoutCancel(ctx)
 	database, serversDir, err := openData(ctx, dataDir)
 	if err != nil {
 		return nil, err
 	}
+	st := &stack{db: database}
+	defer func() {
+		if err != nil {
+			st.abandon()
+		}
+	}()
 	data := filepath.Dir(serversDir)
 	if err := prepareData(data); err != nil {
-		_ = database.Close()
 		return nil, err
 	}
-	accounts, err := panel.NewAccounts(ctx, database)
-	if err != nil {
-		_ = database.Close()
+	// Before the node starts: listenSocket changes the umask for a moment.
+	if st.control, err = listenSocket(control.SocketPath(data), ""); err != nil {
+		return nil, fmt.Errorf("control: %w", err)
+	}
+	if st.accounts, err = panel.NewAccounts(ctx, database); err != nil {
 		return nil, err
 	}
 	r, err := newRunner(ctx, kind, data, log)
 	if err != nil {
-		_ = database.Close()
 		return nil, err
 	}
-	nd, err := node.Open(ctx, r, node.Options{Servers: serversDir, Backups: filepath.Join(data, "backups"), BackupMaxMB: backupMaxMB, Log: log})
+	st.node, err = node.Open(ctx, r, node.Options{Servers: serversDir, Backups: filepath.Join(data, "backups"), BackupMaxMB: backupMaxMB, Log: log})
 	if err != nil {
-		_ = database.Close()
 		return nil, err
 	}
-	svc, err := panel.New(ctx, database, nd, panel.Options{Servers: serversDir, Loaders: loaders.NewClient(), Log: log})
+	st.panel, err = panel.New(ctx, database, st.node, panel.Options{Servers: serversDir, Loaders: loaders.NewClient(), Log: log})
 	if err != nil {
-		_ = database.Close()
 		return nil, err
 	}
-	return &stack{db: database, node: nd, panel: svc, accounts: accounts}, nil
+	return st, nil
+}
+
+// abandon lets go of what openStack had opened when it failed.
+func (s *stack) abandon() {
+	if s.control != nil {
+		_ = s.control.Close()
+	}
+	_ = s.db.Close()
 }
 
 // close stops every server, waits for the panel to record the last state
@@ -98,6 +113,7 @@ func openStack(ctx context.Context, dataDir string, kind runnerKind, backupMaxMB
 func (s *stack) close(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
+	_ = s.control.Close() // control.Serve has closed it, if it ran
 	err := s.node.Shutdown(ctx)
 	<-s.panel.Done()
 	return errors.Join(err, s.db.Close())
