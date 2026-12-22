@@ -210,7 +210,7 @@ func (s *Service) storeEdit(ctx context.Context, by Actor, from, to Server) erro
 	}
 	// Only what changes: servers from before M5 may share a port or a
 	// directory, and stay editable.
-	var mine claim
+	mine := claim{id: to.ID}
 	if to.Name != from.Name {
 		mine.name = to.Name
 	}
@@ -229,7 +229,7 @@ func (s *Service) storeEdit(ctx context.Context, by Actor, from, to Server) erro
 }
 
 // alone runs fn on server id, if by holds at least min on it, while no other
-// start, edit or install of it goes on: what fn reads of it stays true.
+// start, edit, install or deletion of it goes on: what fn reads of it stays true.
 func (s *Service) alone(ctx context.Context, by Actor, id int64, min Role, fn func(Server) error) error {
 	// First without the lock, so only servers by may touch get one.
 	if _, err := s.allowed(ctx, by, id, min); err != nil {

@@ -91,6 +91,7 @@ func TestServerAccess(t *testing.T) {
 		{name: "Edit memory", want: admin, do: func(ctx context.Context, s *Service, by Actor) error {
 			return s.Edit(ctx, by, 1, Edit{MemLimitMB: new(4096)})
 		}},
+		{name: "Delete", want: admin, do: func(ctx context.Context, s *Service, by Actor) error { return s.Delete(ctx, by, 1, "demo") }},
 		{name: "RetryInstall", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.RetryInstall(ctx, by, 1) }},
 		{name: "Upgrades", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
 			_, err := s.Upgrades(ctx, by, 1)

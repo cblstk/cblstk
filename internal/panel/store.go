@@ -240,7 +240,7 @@ func nextID(ctx context.Context, tx *sql.Tx) (int64, error) {
 // insert stores srv, whose id is from nextID, unless another server holds
 // its name, port or directory.
 func insert(ctx context.Context, tx *sql.Tx, srv Server) error {
-	if err := (claim{name: srv.Name, dir: srv.Dir, port: srv.Port}).free(ctx, tx); err != nil {
+	if err := (claim{id: srv.ID, name: srv.Name, dir: srv.Dir, port: srv.Port}).free(ctx, tx); err != nil {
 		return err
 	}
 	args, err := encodeArgs(srv.JavaArgs)
@@ -276,21 +276,25 @@ func encodeArgs(args []string) (string, error) {
 	return string(b), err
 }
 
-// claim is what one server holds and no other may. A zero field claims
+// claim is what server id holds and no other may. A zero field claims
 // nothing.
 type claim struct {
+	id   int64
 	name string
 	dir  string // clean and absolute
 	port int
 }
 
-// free checks that no stored server holds anything of c.
+// free checks that no other stored server holds anything of c.
 func (c claim) free(ctx context.Context, tx *sql.Tx) error {
 	held, err := claims(ctx, tx)
 	if err != nil {
 		return err
 	}
 	for _, other := range held {
+		if other.id == c.id {
+			continue
+		}
 		if err := c.clash(other); err != nil {
 			return err
 		}
@@ -300,7 +304,7 @@ func (c claim) free(ctx context.Context, tx *sql.Tx) error {
 
 // claims returns what every stored server holds.
 func claims(ctx context.Context, tx *sql.Tx) ([]claim, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT name, dir, port FROM servers ORDER BY id`)
+	rows, err := tx.QueryContext(ctx, `SELECT id, name, dir, port FROM servers ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +312,7 @@ func claims(ctx context.Context, tx *sql.Tx) ([]claim, error) {
 	var held []claim
 	for rows.Next() {
 		var c claim
-		if err := rows.Scan(&c.name, &c.dir, &c.port); err != nil {
+		if err := rows.Scan(&c.id, &c.name, &c.dir, &c.port); err != nil {
 			return nil, err
 		}
 		held = append(held, c)

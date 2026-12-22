@@ -40,6 +40,7 @@ type fakeNode struct {
 	statsErr  error
 	backups   map[int64]nodeapi.Backups // what Backups returns, by server
 	tasks     []string                  // the backup calls, as "backup 1 manual" or "delete 1 <name>"
+	onDelete  func()                    // called by DeleteServer when set
 	taskErr   error                     // returned by the calls in tasks when set
 	sleeps    []nodeapi.Server          // what SleepServer was handed
 	sleepErr  error                     // returned by SleepServer when set
@@ -111,6 +112,9 @@ func (f *fakeNode) InstallServer(_ context.Context, s nodeapi.Server, d nodeapi.
 }
 
 func (f *fakeNode) DeleteServer(_ context.Context, s nodeapi.Server) error {
+	if f.onDelete != nil {
+		f.onDelete()
+	}
 	return f.task("delete server %d", s.ID)
 }
 
