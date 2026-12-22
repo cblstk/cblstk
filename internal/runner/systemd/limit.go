@@ -23,10 +23,12 @@ type Limit struct {
 // one with leading zeros or a sign, is not a limit.
 func ParseLimit(s string) (Limit, error) {
 	id, mb, _ := strings.Cut(s, "-")
-	n, idErr := strconv.ParseInt(id, 10, 64)
-	m, mbErr := strconv.ParseInt(mb, 10, 32)
+	// A number that does not parse comes back as 0 or, out of range, as one
+	// that is not spelled like s: no need to look at the errors.
+	n, _ := strconv.ParseInt(id, 10, 64)
+	m, _ := strconv.ParseInt(mb, 10, 32)
 	l := Limit{ID: n, MB: int(m)}
-	if idErr != nil || mbErr != nil || n < 1 || m < 1 || l.String() != s {
+	if n < 1 || m < 1 || l.String() != s {
 		return Limit{}, fmt.Errorf("limit %q: want <server ID>-<MB>, such as 1-2560", s)
 	}
 	return l, nil
