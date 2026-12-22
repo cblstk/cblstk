@@ -179,6 +179,7 @@ var installed = map[string]fs.FileMode{
 	"etc/systemd/system/cblstk-files@.service":             0o644,
 	"etc/systemd/system/cblstk.service.d/proxy-group.conf": 0o644,
 	"etc/polkit-1/rules.d/50-cblstk.rules":                 0o644,
+	"etc/dbus-1/system.d/cblstk-dbus.conf":                 0o644,
 	"etc/sysusers.d/cblstk.conf":                           0o644,
 	"etc/cblstk/cblstk.env":                                0o644,
 }
@@ -199,8 +200,8 @@ func TestInstall(t *testing.T) {
 		}
 	}
 	// The unit files are the binary's own.
-	for _, f := range []string{"cblstk.service", "cblstk-server@.service", "cblstk-files@.service", "50-cblstk.rules", "cblstk.conf"} {
-		dst := map[string]string{"50-cblstk.rules": "etc/polkit-1/rules.d/", "cblstk.conf": "etc/sysusers.d/"}[f]
+	for _, f := range []string{"cblstk.service", "cblstk-server@.service", "cblstk-files@.service", "50-cblstk.rules", "cblstk-dbus.conf", "cblstk.conf"} {
+		dst := map[string]string{"50-cblstk.rules": "etc/polkit-1/rules.d/", "cblstk-dbus.conf": "etc/dbus-1/system.d/", "cblstk.conf": "etc/sysusers.d/"}[f]
 		if dst == "" {
 			dst = "etc/systemd/system/"
 		}
@@ -224,6 +225,7 @@ func TestInstall(t *testing.T) {
 		"curl https://github.com/cblstk/cblstk/releases/latest/download/SHA256SUMS",
 		"systemd-sysusers "+in.path("etc/sysusers.d/cblstk.conf"),
 		"systemctl daemon-reload",
+		"systemctl reload dbus.service",
 		"systemctl enable cblstk.service",
 		"systemctl restart cblstk.service",
 	)
@@ -261,9 +263,13 @@ func TestUpdate(t *testing.T) {
 	if err := os.Rename(old, in.path("usr/local/bin/cblstk")); err != nil {
 		t.Fatal(err)
 	}
-	// An install from before M4 has no files unit; the update adds it.
-	if err := os.Remove(in.path("etc/systemd/system/cblstk-files@.service")); err != nil {
-		t.Fatal(err)
+	// An install from before M4 has no files unit, and one from before v0.5.2
+	// no D-Bus policy; the update adds them.
+	added := []string{"etc/systemd/system/cblstk-files@.service", "etc/dbus-1/system.d/cblstk-dbus.conf"}
+	for _, p := range added {
+		if err := os.Remove(in.path(p)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	out, err := in.run("update.sh", "v9.8.7")
@@ -277,14 +283,17 @@ func TestUpdate(t *testing.T) {
 	if in.read("etc/cblstk/cblstk.env") != env {
 		t.Error("update.sh changed cblstk.env")
 	}
-	if _, err := os.Stat(in.path("etc/systemd/system/cblstk-files@.service")); err != nil {
-		t.Errorf("update.sh did not install the files unit: %v", err)
+	for _, p := range added {
+		if _, err := os.Stat(in.path(p)); err != nil {
+			t.Errorf("update.sh did not install %s: %v", p, err)
+		}
 	}
 	in.wantCalls(
 		"curl https://github.com/cblstk/cblstk/releases/download/v9.8.7/cblstk-linux-"+in.arch,
 		"curl https://github.com/cblstk/cblstk/releases/download/v9.8.7/SHA256SUMS",
 		"systemd-sysusers "+in.path("etc/sysusers.d/cblstk.conf"),
 		"systemctl daemon-reload",
+		"systemctl reload dbus.service",
 		"systemctl enable cblstk.service",
 		"systemctl restart cblstk.service",
 	)

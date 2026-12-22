@@ -87,7 +87,7 @@ var unitPath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 
 // Units returns the files that run cblstk with binary and data under the
 // manager mode. ModeSystem: the server and files units, cblstk.service,
-// the polkit rule and the sysusers file, with data inside /var/lib.
+// the polkit rule, the D-Bus policy and the sysusers file, with data inside /var/lib.
 // ModeUser: the server and files units only.
 func Units(mode Mode, binary, data string) ([]File, error) {
 	if err := checkUnitPath("binary", binary); err != nil {
@@ -116,7 +116,7 @@ func Units(mode Mode, binary, data string) ([]File, error) {
 			return nil, fmt.Errorf("data directory %s: under the system manager it must be inside %s", data, systemState)
 		}
 		v.System, v.State = true, state
-		return render(v, serverFile, filesFile, panelFile, polkitFile, sysusersFile)
+		return render(v, serverFile, filesFile, panelFile, polkitFile, dbusFile, sysusersFile)
 	default:
 		return nil, errors.New("unknown systemd mode")
 	}
@@ -329,6 +329,23 @@ polkit.addRule(function (action, subject) {
 	}
 	return polkit.Result.NO;
 });
+`)
+
+// dbusFile opens the one call systemd's own policy keeps for root and cblstk
+// needs. The polkit rule still decides which units it may clean.
+var dbusFile = newFile("cblstk-dbus.conf", `<!-- {{.Marker}}; do not edit -->
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+	"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<!-- systemd lets only root send it CleanUnit, which removes a deleted server's
+     world. This lets the {{.NodeUser}} user ask; systemd then asks polkit, whose rule
+     (50-cblstk.rules) allows it for cblstk's server units only. -->
+<busconfig>
+	<policy user="{{.NodeUser}}">
+		<allow send_destination="org.freedesktop.systemd1"
+			send_interface="org.freedesktop.systemd1.Manager"
+			send_member="CleanUnit"/>
+	</policy>
+</busconfig>
 `)
 
 var sysusersFile = newFile("cblstk.conf", `# {{.Marker}}; do not edit

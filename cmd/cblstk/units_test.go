@@ -25,7 +25,7 @@ func TestUnitsWritesTheFiles(t *testing.T) {
 			t.Errorf("stdout %q does not name %s", stdout, e.Name())
 		}
 	}
-	if want := []string{"50-cblstk.rules", "cblstk-files@.service", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
+	if want := []string{"50-cblstk.rules", "cblstk-dbus.conf", "cblstk-files@.service", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
 		t.Errorf("files = %q, want %q", names, want)
 	}
 	unit, err := os.ReadFile(filepath.Join(out, "cblstk-server@.service"))

@@ -1,6 +1,7 @@
 package systemd
 
 import (
+	"encoding/xml"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,7 +51,7 @@ func TestUnitsSystem(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"50-cblstk.rules", "cblstk-files@.service", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
+	if want := []string{"50-cblstk.rules", "cblstk-dbus.conf", "cblstk-files@.service", "cblstk-server@.service", "cblstk.conf", "cblstk.service"}; !slices.Equal(names, want) {
 		t.Errorf("files = %q, want %q", names, want)
 	}
 
@@ -144,6 +145,34 @@ func TestUnitsSystem(t *testing.T) {
 		if !strings.Contains(rule, want) {
 			t.Errorf("polkit rule lacks %q:\n%s", want, rule)
 		}
+	}
+}
+
+// systemd's own D-Bus policy lets only root send it CleanUnit: the message
+// would never reach polkit. cblstk may send that one, and nothing else new.
+func TestUnitsLetCblstkAskForAClean(t *testing.T) {
+	type rule struct {
+		Destination string `xml:"send_destination,attr"`
+		Interface   string `xml:"send_interface,attr"`
+		Member      string `xml:"send_member,attr"`
+	}
+	var got struct {
+		XMLName  xml.Name `xml:"busconfig"`
+		Policies []struct {
+			User  string `xml:"user,attr"`
+			Allow []rule `xml:"allow"`
+		} `xml:"policy"`
+	}
+	content := unitFiles(t, ModeSystem, "/usr/local/bin/cblstk", "/var/lib/cblstk")["cblstk-dbus.conf"]
+	if err := xml.Unmarshal([]byte(content), &got); err != nil {
+		t.Fatalf("cblstk-dbus.conf: %v\n%s", err, content)
+	}
+	if len(got.Policies) != 1 || got.Policies[0].User != "cblstk" {
+		t.Fatalf("policies = %+v, want one, for the user cblstk", got.Policies)
+	}
+	want := []rule{{Destination: "org.freedesktop.systemd1", Interface: "org.freedesktop.systemd1.Manager", Member: "CleanUnit"}}
+	if !slices.Equal(got.Policies[0].Allow, want) {
+		t.Errorf("cblstk may send %+v, want %+v", got.Policies[0].Allow, want)
 	}
 }
 

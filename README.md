@@ -286,8 +286,8 @@ count against.
 `deploy/install.sh` installs cblstk as `cblstk.service`, running as its own `cblstk` user, with
 the systemd runner: each server runs as `cblstk-server@<id>.service`, as a user systemd makes for
 it (`cblstk-s<id>`), with a memory limit, no swap, and no access to the other servers' files or
-the panel's database. A polkit rule lets the `cblstk` user start, stop, limit and clean up those
-units and no others. The panel listens on a Unix socket, `/run/cblstk/panel.sock`, that only the reverse
+the panel's database. A polkit rule, with a D-Bus policy for cleaning up, lets the `cblstk` user
+start, stop, limit and clean up those units and no others. The panel listens on a Unix socket, `/run/cblstk/panel.sock`, that only the reverse
 proxy's group can open, so no other local process can reach it or choose the address its login
 attempts count against.
 
@@ -308,7 +308,7 @@ sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 
 install.sh downloads the latest release for this machine (or `--version vX.Y.Z`), checks it
 against the release's `SHA256SUMS`, and installs `/usr/local/bin/cblstk`, the units, the polkit
-rule, the `cblstk` user and `/etc/cblstk/cblstk.env`, then starts `cblstk.service`. It writes
+rule, the D-Bus policy, the `cblstk` user and `/etc/cblstk/cblstk.env`, then starts `cblstk.service`. It writes
 only paths named `cblstk` and never replaces a file it did not write. `--proxy-group` is the
 group the proxy runs as (`caddy` for Caddy, `www-data` for nginx on Debian); cblstk joins it to
 give the socket to it. Run install.sh again to change the URL or the group.
@@ -382,8 +382,10 @@ updating, check each server's two ports match: one that differs moves to the pan
 its next start. The update also installs
 `cblstk-files@.service`, which backups need.
 
-**Updating to M5's release:** update.sh also installs a new polkit rule, which lets cblstk
-remove a deleted server's world. A binary swapped by hand, without it, cannot delete servers.
+**Updating to M5's release:** deleting servers needs v0.5.2 or later, and the polkit rule and the
+D-Bus policy that its own update.sh and install.sh put in place: get the new scripts first (`git
+pull`). An older script, or a binary swapped by hand, leaves the policy out, and cblstk then
+cannot delete servers.
 Servers added before keep working as they are.
 
 ## Releases

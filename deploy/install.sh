@@ -10,12 +10,14 @@
 #   /usr/local/bin/cblstk
 #   /etc/sysusers.d/cblstk.conf         the cblstk user, made by systemd-sysusers
 #   /etc/polkit-1/rules.d/50-cblstk.rules
+#   /etc/dbus-1/system.d/cblstk-dbus.conf   lets cblstk ask systemd to clean up
+#     a deleted server; the polkit rule says which units
 #   /etc/systemd/system/cblstk.service, cblstk-server@.service and
 #     cblstk-files@.service, which backs up and restores a server's world
 #   /etc/systemd/system/cblstk.service.d/proxy-group.conf
 #   /etc/cblstk/cblstk.env              the public URL and the proxy's group
 # and enables and (re)starts cblstk.service. Servers keep running through a
-# restart. The unit files and the polkit rule come from the binary itself
+# restart. The unit files, the polkit rule and the D-Bus policy come from the binary itself
 # (cblstk units), so they always match its version.
 #
 # It writes no path that is not named cblstk, and never replaces a file that
@@ -32,6 +34,7 @@ BIN=$ROOT/usr/local/bin/cblstk
 UNITS=$ROOT/etc/systemd/system
 DROPIN=$UNITS/cblstk.service.d/proxy-group.conf
 POLKIT=$ROOT/etc/polkit-1/rules.d/50-cblstk.rules
+DBUS=$ROOT/etc/dbus-1/system.d/cblstk-dbus.conf
 SYSUSERS=$ROOT/etc/sysusers.d/cblstk.conf
 ENV=$ROOT/etc/cblstk/cblstk.env
 # The first lines of the files cblstk units writes, and of this script's.
@@ -146,6 +149,7 @@ fi
 	cat <<EOF
 units/cblstk.conf $SYSUSERS $GENERATED
 units/50-cblstk.rules $POLKIT $GENERATED
+units/cblstk-dbus.conf $DBUS $GENERATED
 units/cblstk.service $UNITS/cblstk.service $GENERATED
 units/cblstk-server@.service $UNITS/cblstk-server@.service $GENERATED
 units/cblstk-files@.service $UNITS/cblstk-files@.service $GENERATED
@@ -178,6 +182,9 @@ done <"$tmp/plan"
 
 systemd-sysusers "$SYSUSERS"
 systemctl daemon-reload
+# The bus skips a policy for a user it does not know: reload it now that
+# systemd-sysusers has made cblstk.
+systemctl reload dbus.service
 systemctl enable cblstk.service
 systemctl restart cblstk.service
 printf 'cblstk: installed %s; cblstk.service is running\n' "$("$BIN" version)"

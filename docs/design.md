@@ -145,7 +145,8 @@
 	saved
 - Delete: a stopped, crashed or sleeping server, by an admin who types its name. The node
 	removes the world (under systemd `systemctl clean --what=state`, the polkit rule's `clean`
-	verb for server units only), the template or dir and the backups; then the panel copies
+	verb for server units only, and a D-Bus policy, since systemd's own keeps CleanUnit for
+	root), the template or dir and the backups; then the panel copies
 	its usage to deleted_usage, deletes every row about it and audits the deletion with no
 	server id
 - The CLI asks the running cblstk on `<data>/control.sock` (0600, the peer's UID must be
