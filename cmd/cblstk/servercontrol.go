@@ -70,10 +70,8 @@ func runServerCreate(ctx context.Context, args []string, stdout, stderr io.Write
 			return fmt.Errorf("%w: a server needs the Minecraft EULA accepted: read https://aka.ms/MinecraftEULA, then add -accept-eula", errUsage)
 		}
 		cs := panel.CreateServer{
-			Name: *name, Loader: l, Game: *game, JavaPath: *java, Port: *port, MemLimitMB: *mem, Owner: *owner, AcceptEULA: true,
-		}
-		if fields := strings.Fields(*javaArgs); len(fields) > 0 {
-			cs.JavaArgs = fields
+			Name: *name, Loader: l, Game: *game, JavaPath: *java, JavaArgs: strings.Fields(*javaArgs),
+			Port: *port, MemLimitMB: *mem, Owner: *owner, AcceptEULA: true,
 		}
 		c := control.NewClient(*data)
 		id, dir, err := c.Create(ctx, cs)

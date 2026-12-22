@@ -93,7 +93,7 @@ func TestServerControlCommands(t *testing.T) {
 	}{
 		{
 			name: "create", give: create, wantCalls: "create, wait",
-			wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", Port: 25565, MemLimitMB: 4096, AcceptEULA: true},
+			wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", JavaArgs: []string{}, Port: 25565, MemLimitMB: 4096, AcceptEULA: true},
 			wantOut:    "created server 3 \"smp\" in /data/servers/3\ninstalled\n",
 		},
 		{
@@ -107,13 +107,13 @@ func TestServerControlCommands(t *testing.T) {
 			wantOut: "installed",
 		},
 		{name: "create refused", give: create, err: panel.ErrNameTaken, wantCode: exitError, wantCalls: "create",
-			wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", Port: 25565, MemLimitMB: 4096, AcceptEULA: true},
+			wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", JavaArgs: []string{}, Port: 25565, MemLimitMB: 4096, AcceptEULA: true},
 			wantErr:    "cblstk server create: server name already taken"},
 		{name: "create, install refused", give: create, err: nodeapi.ErrBusy, wantCode: exitError, wantCalls: "create",
-			wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", Port: 25565, MemLimitMB: 4096, AcceptEULA: true},
+			wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", JavaArgs: []string{}, Port: 25565, MemLimitMB: 4096, AcceptEULA: true},
 			wantOut:    "created server 3", wantErr: "busy"},
 		{name: "create, install failed", give: create, last: failed, wantCode: exitError, wantCalls: "create, wait",
-			wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", Port: 25565, MemLimitMB: 4096, AcceptEULA: true},
+			wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", JavaArgs: []string{}, Port: 25565, MemLimitMB: 4096, AcceptEULA: true},
 			wantOut:    "created server 3", wantErr: "install failed"},
 		{name: "rename", give: []string{"edit", "-id", "3", "-name", "x"}, wantCalls: "edit 3", wantEdit: panel.Edit{Name: new("x")}, wantOut: "changed server 3\n"},
 		{name: "upgrade", give: []string{"edit", "-id", "3", "-version", "26.4"}, wantCalls: "edit 3, wait", wantEdit: panel.Edit{Game: new("26.4")}, wantOut: "changed server 3\ninstalled\n"},
@@ -209,5 +209,14 @@ func TestServerVersions(t *testing.T) {
 	up = false
 	if code, stdout, stderr := runCLI(t, "server", "versions", "-loader", "vanilla"); code != exitError || stdout != "" || !strings.Contains(stderr, "503") {
 		t.Errorf("versions, source down: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// TestServerEditHelp checks that edit promises no defaults: what is not given
+// stays as it is.
+func TestServerEditHelp(t *testing.T) {
+	code, _, stderr := runCLI(t, "server", "edit", "-h")
+	if code != exitOK || !strings.Contains(stderr, "-mem") || strings.Count(stderr, "(default") != 1 {
+		t.Errorf("edit -h: exit %d, %s; want one default, -data's", code, stderr)
 	}
 }
