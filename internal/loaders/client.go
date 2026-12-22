@@ -27,6 +27,7 @@ var versionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$`)
 type Client struct {
 	Mojang string
 	Fabric string
+	Paper  string
 
 	http *http.Client
 	now  func() time.Time
@@ -46,6 +47,7 @@ func NewClient() *Client {
 	return &Client{
 		Mojang: "https://piston-meta.mojang.com",
 		Fabric: "https://meta.fabricmc.net",
+		Paper:  "https://fill.papermc.io",
 		http:   &http.Client{Timeout: fetchTimeout},
 		now:    time.Now,
 		cache:  map[string]page{},

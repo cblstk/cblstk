@@ -69,14 +69,17 @@ func newTestClient(t *testing.T) (*Client, *sources) {
 	s := &sources{hits: map[string]int{}, bodies: map[string]string{}, files: map[string]string{
 		manifestPath: "mojang-manifest.json",
 		"/mojang/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json": "mojang-26.4.1.json",
-		"/fabric/v2/versions/game":      "fabric-game.json",
-		"/fabric/v2/versions/loader":    "fabric-loader.json",
-		"/fabric/v2/versions/installer": "fabric-installer.json",
+		"/fabric/v2/versions/game":                      "fabric-game.json",
+		"/fabric/v2/versions/loader":                    "fabric-loader.json",
+		"/fabric/v2/versions/installer":                 "fabric-installer.json",
+		"/paper/v3/projects/paper":                      "paper-project.json",
+		"/paper/v3/projects/paper/versions/26.2/builds": "paper-26.2.json",
+		"/paper/v3/projects/paper/versions/26.4/builds": "paper-26.4.json",
 	}}
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	c := NewClient()
-	c.Mojang, c.Fabric = srv.URL+"/mojang", srv.URL+"/fabric"
+	c.Mojang, c.Fabric, c.Paper = srv.URL+"/mojang", srv.URL+"/fabric", srv.URL+"/paper"
 	return c, s
 }
 
@@ -101,6 +104,8 @@ func TestVersions(t *testing.T) {
 		// From 1.2.5, the first with a server jar in the metadata; no snapshots.
 		{give: Vanilla, want: "26.4.1 26.4 26.3 26.2 26.1.2 26.1 1.21.11 1.21.1 1.21 1.20.2 1.20.1 1.17 1.16.5 1.14 1.13.2 1.2.5"},
 		{give: Fabric, want: "26.4.1 26.4 26.3 26.2 26.1.2 26.1 1.21.11 1.21.1 1.21 1.20.2 1.20.1 1.17 1.16.5 1.14"},
+		// Paper skipped 26.1, and has no release candidates here.
+		{give: Paper, want: "26.4.1 26.4 26.3 26.2 26.1.2 1.21.11 1.21.1 1.21 1.20.2 1.20.1 1.17 1.16.5 1.14 1.13.2"},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.give), func(t *testing.T) {
@@ -198,6 +203,11 @@ func TestResolve(t *testing.T) {
 			wantURL:  "https://meta.fabricmc.net/v2/versions/loader/26.4/0.20.1/2.0.1/server/jar",
 			wantFile: "fabric-server-26.4-0.20.1+2.0.1.jar",
 		},
+		{
+			name: "paper", giveLoader: Paper, giveGame: "26.2", wantBuild: "135",
+			wantURL:  "https://fill-data.papermc.io/v1/objects/ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1/paper-26.2-135.jar",
+			wantFile: "paper-26.2-135.jar", wantHash: "sha256:ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -251,6 +261,10 @@ func TestResolveRefuses(t *testing.T) {
 		{name: "no stable fabric loader", giveLoader: Fabric, giveGame: "26.4", path: "/fabric/v2/versions/loader", body: `[{"version": "0.21.0", "stable": false}]`, wantErr: ErrNoBuild},
 		{name: "no stable fabric installer", giveLoader: Fabric, giveGame: "26.4", path: "/fabric/v2/versions/installer", body: `[]`, wantErr: ErrNoBuild},
 		{name: "a fabric loader that is no version", giveLoader: Fabric, giveGame: "26.4", path: "/fabric/v2/versions/loader", body: `[{"version": "../x", "stable": true}]`, wantErr: ErrNoBuild},
+		{name: "paper with only alpha builds", giveLoader: Paper, giveGame: "26.4", wantErr: ErrNoBuild},
+		{name: "a version paper lacks", giveLoader: Paper, giveGame: "26.1", wantErr: ErrNoBuild},
+		{name: "a paper build without a jar", giveLoader: Paper, giveGame: "26.2", path: paperBuilds, body: `[{"id": 9, "channel": "STABLE", "downloads": {}}]`, wantErr: nodeapi.ErrInvalidDownload},
+		{name: "paper builds that are no JSON", giveLoader: Paper, giveGame: "26.2", path: paperBuilds, body: `<html>`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -266,6 +280,23 @@ func TestResolveRefuses(t *testing.T) {
 				t.Errorf("Resolve returned %+v and %+v with an error", p, d)
 			}
 		})
+	}
+}
+
+const paperBuilds = "/paper/v3/projects/paper/versions/26.2/builds"
+
+// TestResolvePaperTakesTheLatestStable gives Paper's builds in no order,
+// with a newer build that is not stable.
+func TestResolvePaperTakesTheLatestStable(t *testing.T) {
+	c, s := newTestClient(t)
+	build := func(id, channel string) string {
+		return `{"id": ` + id + `, "channel": "` + channel + `", "downloads": {"server:default": {
+			"checksums": {"sha256": "` + strings.Repeat("ab", 32) + `"}, "url": "https://fill-data.papermc.io/` + id + `.jar"}}}`
+	}
+	s.set(paperBuilds, "["+build("9", "STABLE")+","+build("10", "STABLE")+","+build("11", "BETA")+","+build("8", "STABLE")+"]")
+	p, d, err := c.Resolve(t.Context(), Paper, "26.2")
+	if err != nil || p.Build != "10" || d.URL() != "https://fill-data.papermc.io/10.jar" {
+		t.Errorf("Resolve = %+v from %s, %v; want build 10", p, d.URL(), err)
 	}
 }
 
@@ -294,6 +325,7 @@ func TestNewer(t *testing.T) {
 		{name: "a later build", from: Pinned{Fabric, "26.4", "0.9.9+2.0.1"}, to: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}, want: true},
 		{name: "a later installer", from: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}, to: Pinned{Fabric, "26.4", "0.20.1+2.0.10"}, want: true},
 		{name: "an earlier build", from: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}, to: Pinned{Fabric, "26.4", "0.20.0+2.0.1"}},
+		{name: "a later paper build", from: Pinned{Paper, "26.2", "99"}, to: Pinned{Paper, "26.2", "135"}, want: true},
 		{name: "another loader", from: Pinned{Vanilla, "26.3", ""}, to: Pinned{Fabric, "26.4", "0.20.1+2.0.1"}},
 	}
 	for _, tt := range tests {
@@ -369,6 +401,24 @@ func FuzzParseFabric(f *testing.F) {
 			if err != nil || !versionPattern.MatchString(v) {
 				t.Errorf("version %q, %v; want only valid versions", v, err)
 			}
+		}
+	})
+}
+
+func FuzzParsePaperGames(f *testing.F) {
+	seed(f, "paper-project.json")
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if list, err := parsePaperGames(data); (len(list) == 0) != (err != nil) {
+			t.Errorf("parsePaperGames = %v, %v; want versions or an error", list, err)
+		}
+	})
+}
+
+func FuzzParsePaperBuilds(f *testing.F) {
+	seed(f, "paper-26*.json")
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if b, err := parsePaperBuilds(data); err == nil && b.Channel != "STABLE" {
+			t.Errorf("parsePaperBuilds = %+v, want a stable build or an error", b)
 		}
 	})
 }

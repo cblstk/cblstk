@@ -19,6 +19,7 @@ type Loader string
 const (
 	Vanilla Loader = "vanilla"
 	Fabric  Loader = "fabric"
+	Paper   Loader = "paper"
 )
 
 var (
@@ -29,7 +30,7 @@ var (
 )
 
 // All returns every loader, in the order a form shows them.
-func All() []Loader { return []Loader{Vanilla, Fabric} }
+func All() []Loader { return []Loader{Vanilla, Fabric, Paper} }
 
 // ParseLoader reads a loader's name.
 func ParseLoader(s string) (Loader, error) {
@@ -44,7 +45,7 @@ func ParseLoader(s string) (Loader, error) {
 type Pinned struct {
 	Loader Loader
 	Game   string
-	Build  string // "" for Vanilla; Fabric's is <loader>+<installer>
+	Build  string // "" for Vanilla; Fabric's is <loader>+<installer>, Paper's a number
 }
 
 // Files returns the file name p's jar is kept under, and the file its server
@@ -55,6 +56,8 @@ func (p Pinned) Files() (jar, argsFile string) {
 		return "minecraft-server-" + p.Game + ".jar", ""
 	case Fabric:
 		return "fabric-server-" + p.Game + "-" + p.Build + ".jar", ""
+	case Paper:
+		return "paper-" + p.Game + "-" + p.Build + ".jar", ""
 	}
 	return "", ""
 }
@@ -75,6 +78,8 @@ func (c *Client) source(l Loader) (source, error) {
 		return source{oldest: "1.2.5", pin: c.pinVanilla}, nil
 	case Fabric:
 		return source{oldest: "1.14", games: c.fabricGames, pin: c.pinFabric}, nil
+	case Paper:
+		return source{oldest: "1.7.10", games: c.paperGames, pin: c.pinPaper}, nil
 	}
 	return source{}, fmt.Errorf("%w: %q", ErrUnknownLoader, l)
 }
