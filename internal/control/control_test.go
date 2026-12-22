@@ -249,3 +249,52 @@ func TestNotRunning(t *testing.T) {
 		t.Errorf("with a stale socket: %v, want ErrNotRunning", err)
 	}
 }
+
+func TestNotAllowedToConnect(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root may connect to any socket")
+	}
+	data := t.TempDir()
+	ln, err := net.Listen("unix", SocketPath(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := os.Chmod(SocketPath(data), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewClient(data).Install(t.Context(), 1); err == nil || !strings.Contains(err.Error(), "as the user cblstk runs as") {
+		t.Errorf("Install = %v, want who may do it", err)
+	}
+}
+
+// TestStrangeAnswers checks that whatever is no plain success is an error.
+func TestStrangeAnswers(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{name: "no JSON", status: http.StatusOK, body: "hello", want: "200 OK"},
+		{name: "a status without a reason", status: http.StatusTeapot, body: "{}", want: "418"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := t.TempDir()
+			ln, err := net.Listen("unix", SocketPath(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})}
+			go func() { _ = srv.Serve(ln) }()
+			defer srv.Close()
+			if err := NewClient(data).Install(t.Context(), 1); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Install = %v, want an error with %q", err, tt.want)
+			}
+		})
+	}
+}

@@ -100,28 +100,42 @@ func serverPath(id int64, what string) string { return fmt.Sprintf("/servers/%d/
 // ask sends body, if any, as JSON, and returns the answer: with the error it
 // holds, if it holds one.
 func (c *Client) ask(ctx context.Context, method, path string, body any) (answer, error) {
-	var send io.Reader
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			return answer{}, err
-		}
-		send = bytes.NewReader(data)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://cblstk"+path, send)
+	req, err := newRequest(ctx, method, path, body)
 	if err != nil {
 		return answer{}, err
 	}
 	resp, err := c.http.Do(req)
-	switch {
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ECONNREFUSED):
-		return answer{}, ErrNotRunning
-	case errors.Is(err, fs.ErrPermission):
-		return answer{}, fmt.Errorf("%w: run this as the user cblstk runs as", err)
-	case err != nil:
-		return answer{}, err
+	if err != nil {
+		return answer{}, unreachable(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	return readAnswer(resp)
+}
+
+func newRequest(ctx context.Context, method, path string, body any) (*http.Request, error) {
+	var send io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		send = bytes.NewReader(data)
+	}
+	return http.NewRequestWithContext(ctx, method, "http://cblstk"+path, send)
+}
+
+// unreachable says what to do about err, why no answer came.
+func unreachable(err error) error {
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ECONNREFUSED):
+		return ErrNotRunning
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Errorf("%w: run this as the user cblstk runs as", err)
+	}
+	return err
+}
+
+func readAnswer(resp *http.Response) (answer, error) {
 	var a answer
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&a); err != nil {
 		return answer{}, fmt.Errorf("cblstk's answer (%s): %w", resp.Status, err)
