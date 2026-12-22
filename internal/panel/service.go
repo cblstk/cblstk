@@ -22,11 +22,20 @@ const timeFormat = "2006-01-02T15:04:05.000Z"
 // server state and usage rows: it records what the node reports.
 type Service struct {
 	*Store
-	db   *sql.DB
-	node nodeapi.API
-	log  *slog.Logger
-	done chan struct{}
-	now  func() time.Time // the clock, for this month's hours
+	db         *sql.DB
+	node       nodeapi.API
+	serversDir string
+	loaders    Loaders
+	log        *slog.Logger
+	done       chan struct{}
+	now        func() time.Time // the clock, for this month's hours
+}
+
+// Options are what a Service needs besides its database and node.
+type Options struct {
+	Servers string  // the directory, absolute, that every server's is in
+	Loaders Loaders // where versions and downloads are looked up
+	Log     *slog.Logger
 }
 
 // New reconciles the stored state with a node that has just started, then
@@ -35,8 +44,11 @@ type Service struct {
 // It watches before it reconciles: a change the node makes in between, such
 // as a server it took back becoming running, waits in the watch and is
 // recorded after the reconcile.
-func New(ctx context.Context, db *sql.DB, node nodeapi.API, log *slog.Logger) (*Service, error) {
-	s := &Service{Store: NewStore(db), db: db, node: node, log: log, done: make(chan struct{}), now: time.Now}
+func New(ctx context.Context, db *sql.DB, node nodeapi.API, opts Options) (*Service, error) {
+	s := &Service{
+		Store: NewStore(db), db: db, node: node, serversDir: opts.Servers, loaders: opts.Loaders,
+		log: opts.Log, done: make(chan struct{}), now: time.Now,
+	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	events := node.Watch(watchCtx)
 	if err := s.reconcile(ctx); err != nil {

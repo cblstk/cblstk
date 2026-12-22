@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/db"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/node"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
@@ -84,7 +85,7 @@ func openStack(ctx context.Context, dataDir string, kind runnerKind, backupMaxMB
 		_ = database.Close()
 		return nil, err
 	}
-	svc, err := panel.New(ctx, database, nd, log)
+	svc, err := panel.New(ctx, database, nd, panel.Options{Servers: serversDir, Loaders: loaders.NewClient(), Log: log})
 	if err != nil {
 		_ = database.Close()
 		return nil, err

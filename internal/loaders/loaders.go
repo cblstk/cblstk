@@ -50,6 +50,10 @@ type Pinned struct {
 	Build  string // "" for Vanilla; Fabric's is <loader>+<installer>, Paper's a number
 }
 
+func (p Pinned) String() string {
+	return strings.TrimSpace(string(p.Loader) + " " + p.Game + " " + p.Build)
+}
+
 // Files returns the file name p's jar is kept under. For Forge and NeoForge
 // that jar is an installer, and argsFile is what it leaves in the server's
 // directory to start the server from; for the others argsFile is "".

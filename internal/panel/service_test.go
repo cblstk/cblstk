@@ -161,10 +161,11 @@ func (f *fakeNode) emit(ev nodeapi.StateEvent) {
 }
 
 type fixture struct {
-	db   *sql.DB
-	node *fakeNode
-	svc  *Service
-	logs *bytes.Buffer
+	db     *sql.DB
+	node   *fakeNode
+	source *fakeLoaders
+	svc    *Service
+	logs   *bytes.Buffer
 }
 
 // newFixture opens a fresh database, runs seed against it, then starts the
@@ -193,9 +194,12 @@ func newFixtureNode(t *testing.T, node *fakeNode, seed ...string) *fixture {
 			t.Fatalf("seed %q: %v", q, err)
 		}
 	}
-	f := &fixture{db: database, node: node, logs: &bytes.Buffer{}}
+	f := &fixture{
+		db: database, node: node, logs: &bytes.Buffer{},
+		source: &fakeLoaders{games: []string{"26.4", "26.3"}, build: "7"},
+	}
 	log := slog.New(slog.NewTextHandler(f.logs, nil))
-	f.svc, err = New(ctx, database, f.node, log)
+	f.svc, err = New(ctx, database, f.node, Options{Servers: serversDir, Loaders: f.source, Log: log})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -461,7 +465,7 @@ func TestNewFailsWhenTheNodeCannotList(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 	node := &fakeNode{events: make(chan nodeapi.StateEvent), listErr: errors.New("node unreachable")}
-	if _, err := New(context.Background(), database, node, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "unreachable") {
+	if _, err := New(context.Background(), database, node, Options{Log: slog.New(slog.DiscardHandler)}); err == nil || !strings.Contains(err.Error(), "unreachable") {
 		t.Errorf("New = %v, want the node's error", err)
 	}
 }
@@ -606,7 +610,7 @@ func TestNewFailsWithoutDatabase(t *testing.T) {
 	}
 	database.Close()
 	node := &fakeNode{events: make(chan nodeapi.StateEvent)}
-	if _, err := New(context.Background(), database, node, slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := New(context.Background(), database, node, Options{Log: slog.New(slog.DiscardHandler)}); err == nil {
 		t.Error("New on a closed database succeeded")
 	}
 }
@@ -618,7 +622,7 @@ func TestDoneWhenTheNodeClosesWatch(t *testing.T) {
 	}
 	defer database.Close()
 	node := &fakeNode{events: make(chan nodeapi.StateEvent)}
-	svc, err := New(context.Background(), database, node, slog.New(slog.DiscardHandler))
+	svc, err := New(context.Background(), database, node, Options{Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

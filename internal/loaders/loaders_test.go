@@ -554,3 +554,19 @@ func FuzzParseNeoForge(f *testing.F) {
 		}
 	})
 }
+
+func TestPinnedString(t *testing.T) {
+	tests := []struct {
+		give Pinned
+		want string
+	}{
+		{give: Pinned{Loader: Paper, Game: "26.2", Build: "123"}, want: "paper 26.2 123"},
+		{give: Pinned{Loader: Vanilla, Game: "26.4.1"}, want: "vanilla 26.4.1"},
+		{give: Pinned{}, want: ""},
+	}
+	for _, tt := range tests {
+		if got := tt.give.String(); got != tt.want {
+			t.Errorf("%#v.String() = %q, want %q", tt.give, got, tt.want)
+		}
+	}
+}
