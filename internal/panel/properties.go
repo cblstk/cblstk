@@ -96,11 +96,17 @@ var knownProperties = []Property{
 // empty.
 var textStarters = []string{"motd", "level-seed"}
 
+// inRange reports whether value is a number p can have.
+func (p Property) inRange(value string) bool {
+	n, err := strconv.Atoi(value)
+	return err == nil && n >= p.Min && n <= p.Max
+}
+
 // problem says what is wrong with value for p, or "".
 func (p Property) problem(value string) string {
 	switch p.Kind {
 	case PropertyNumber:
-		if n, err := strconv.Atoi(value); err != nil || n < p.Min || n > p.Max {
+		if !p.inRange(value) {
 			return fmt.Sprintf("%s: a whole number from %d to %d.", p.Label, p.Min, p.Max)
 		}
 	case PropertyChoice:

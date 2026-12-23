@@ -137,20 +137,32 @@ func (p *pages) upload(r *http.Request, srv panel.Server, dir nodeapi.FilePath, 
 		}
 		switch name := part.FileName(); {
 		case part.FormName() == fieldReplace:
-			value, err := io.ReadAll(io.LimitReader(part, maxField))
-			if err != nil {
-				return done, "", errors.Join(errBadUpload, err)
+			if replace, err = isYes(part); err != nil {
+				return done, "", err
 			}
-			replace = string(value) == "yes"
 		case part.FormName() == fieldFile && name != "":
-			target, err := dir.Join(name)
-			if err == nil {
-				err = p.panel.Upload(r.Context(), actor(r), srv.ID, target, replace, part)
-			}
-			if err != nil {
+			if err := p.uploadFile(r, srv, dir, name, replace, part); err != nil {
 				return done, name, err
 			}
 			done = append(done, name)
 		}
 	}
+}
+
+// isYes reads a checkbox of the upload form.
+func isYes(part io.Reader) (bool, error) {
+	value, err := io.ReadAll(io.LimitReader(part, maxField))
+	if err != nil {
+		return false, errors.Join(errBadUpload, err)
+	}
+	return string(value) == "yes", nil
+}
+
+// uploadFile writes content as the file name in srv's folder dir.
+func (p *pages) uploadFile(r *http.Request, srv panel.Server, dir nodeapi.FilePath, name string, replace bool, content io.Reader) error {
+	target, err := dir.Join(name)
+	if err != nil {
+		return err
+	}
+	return p.panel.Upload(r.Context(), actor(r), srv.ID, target, replace, content)
 }
