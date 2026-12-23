@@ -6,11 +6,11 @@ import (
 	"fmt"
 )
 
-// maxPlan is the most versions one install adds: far more than any mod
-// needs, but finite.
-const maxPlan = 64
+// maxLookups is how often one plan asks Modrinth, and so the most versions
+// it adds: far more than any mod needs, but finite.
+const maxLookups = 64
 
-// ErrTooMuch means a version needs more than maxPlan others.
+// ErrTooMuch means a plan takes more than maxLookups lookups.
 var ErrTooMuch = errors.New("it needs too many other projects")
 
 // Plan is what installing a version takes.
@@ -31,9 +31,6 @@ func (c *Client) Plan(ctx context.Context, t Target, v Version, have []Version) 
 	}
 	p.plan.Add = []Version{v}
 	for i := 0; i < len(p.plan.Add); i++ { // it grows meanwhile
-		if len(p.plan.Add) > maxPlan {
-			return Plan{}, fmt.Errorf("install Modrinth version %s: %w", v.ID, ErrTooMuch)
-		}
 		for _, need := range p.plan.Add[i].Needs {
 			if err := p.add(ctx, need); err != nil {
 				return Plan{}, fmt.Errorf("what Modrinth version %s needs: %w", v.ID, err)
@@ -49,7 +46,17 @@ type planner struct {
 	client *Client
 	target Target
 	seen   map[ID]bool // projects the server has, or that were looked at
+	asked  int         // lookups so far
 	plan   Plan
+}
+
+// lookUp counts a lookup, or refuses it if there were too many.
+func (p *planner) lookUp() error {
+	if p.asked == maxLookups {
+		return ErrTooMuch
+	}
+	p.asked++
+	return nil
 }
 
 // add adds what need asks for to the plan, unless it is there already.
@@ -58,6 +65,9 @@ func (p *planner) add(ctx context.Context, need Dependency) error {
 		return nil
 	}
 	if need.Project == "" {
+		if err := p.lookUp(); err != nil {
+			return err
+		}
 		project, err := p.client.projectOf(ctx, need.Version)
 		if errors.Is(err, ErrNotFound) {
 			return nil // it names nothing that is still there
@@ -71,6 +81,9 @@ func (p *planner) add(ctx context.Context, need Dependency) error {
 		return nil
 	}
 	p.seen[need.Project] = true
+	if err := p.lookUp(); err != nil {
+		return err
+	}
 	list, err := p.client.Versions(ctx, need.Project, p.target)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err

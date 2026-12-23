@@ -456,8 +456,28 @@ func TestPlanOfARealMod(t *testing.T) {
 	}
 }
 
+// TestPlanLooksUpOnlySoMuch: whoever wrote a version says what it needs, and
+// must not make cblstk ask Modrinth without end.
+func TestPlanLooksUpOnlySoMuch(t *testing.T) {
+	for name, need := range map[string]func(ID) Dependency{
+		"projects that are gone": func(id ID) Dependency { return Dependency{Project: id} },
+		"versions that are gone": func(id ID) Dependency { return Dependency{Version: id} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := Version{ID: "aaaaaaaa", Project: "aaaaaaaa"}
+			for i := range 10 * maxLookups {
+				v.Needs = append(v.Needs, need(ID(fmt.Sprintf("need%04d", i))))
+			}
+			c, s := newTestClient(t, nil)
+			if _, err := c.Plan(t.Context(), fabric, v, nil); !errors.Is(err, ErrTooMuch) || len(s.queries) != maxLookups {
+				t.Errorf("Plan: %v after %d requests, want ErrTooMuch after %d", err, len(s.queries), maxLookups)
+			}
+		})
+	}
+}
+
 func TestPlanEnds(t *testing.T) {
-	for n, wantErr := range map[int]bool{maxPlan - 1: false, maxPlan: true} {
+	for n, wantErr := range map[int]bool{maxLookups: false, maxLookups + 1: true} {
 		v := Version{ID: "aaaaaaaa", Project: "aaaaaaaa"}
 		bodies := map[string]string{}
 		for i := range n {
