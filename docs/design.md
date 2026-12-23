@@ -1,4 +1,4 @@
-# Design - M0 to M5
+# Design - M0 to M6
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -13,6 +13,8 @@
 - M5: a server's whole lifecycle in the panel and the CLI: create (the jar or installer
 	downloaded for the chosen loader and version), edit, upgrade and delete; details in
 	docs/plans/M5.md
+- M6: a server's files in the panel: a file manager, a `server.properties` form and cleaning up
+	after upgrades; details in docs/plans/M6.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
@@ -54,6 +56,7 @@
 | see backups, back up now | | yes | yes | yes |
 | download, restore, delete a backup | | | yes | yes |
 | change sleep and backup settings | | | yes | yes |
+| see, download and change the server's files and properties, clean up | | | yes | yes |
 | create a server (with an optional owner) | | | | yes |
 | rename, upgrade to a newer version or build, retry an install | | | yes | yes |
 | change memory, port, Java path and arguments | | | | yes |
@@ -161,6 +164,17 @@
 - The CLI asks the running cblstk on `<data>/control.sock` (0600, the peer's UID must be
 	cblstk's), as the CLI actor, through the same panel methods as the web
 
+## Server files (M6, details in docs/plans/M6.md)
+- A file request (list, read, write, make a folder, move, remove) goes where a backup does:
+	`runner.Files`. The process runner does it itself; under systemd `cblstk-files@<id>.service`
+	does, as the server's own user. Every rule about what may be touched is in internal/world,
+	through an os.Root; links and special files are never opened
+- One request per server at a time, and none during a task. A change keeps the server from
+	starting; a read does not. While the server runs, world data and the lists Minecraft
+	rewrites can't be changed, and nothing is renamed or removed
+- An owner who uploads a jar runs code: in the server's sandbox under systemd, as cblstk's own
+	user with the process runner
+
 ## Stats (M4)
 - The node samples every server with a process every 10 s: memory (cgroup memory.current, or
 	the RSS of its processes without a memory controller), CPU, and players by a Server List
@@ -194,11 +208,11 @@
 	server's spec carries its port and sleep setting, and its status the task running
 - M5: InstallServer and DeleteServer; a spec carries its args file, and a task can be `install`
 	or `delete`
+- M6: ListFiles, ReadFile, WriteFile, MakeDir, MoveFile and RemoveFile, each with a parsed
+	`FilePath`
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
-- M6 server files: the files unit reads and writes a world for the node; a `server.properties`
-	editor, a file manager, and clearing what an upgrade left behind (an old jar, old libraries)
 - M7 Modrinth, built on M6's file access; it knows which mods are server-side only
 	- Mods (Fabric, Forge, NeoForge), plugins (Paper) and data packs (every loader): a server's
 		owners and admins install, update and remove them
@@ -212,4 +226,4 @@
 - M8 OIDC login (Forgejo)
 - M9 the Docker image
 
-M8 and M9 depend on neither M6 nor M7 and can move up
+M8 and M9 don't depend on M7 and can move up
