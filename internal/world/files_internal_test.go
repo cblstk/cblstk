@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
@@ -74,6 +75,21 @@ func TestWriteLimits(t *testing.T) {
 				t.Errorf("a refused write left %v", entries)
 			}
 		})
+	}
+}
+
+// TestAWriteLooksAtTheDiskAsItGoes: before it begins, and after every
+// freeEvery bytes.
+func TestAWriteLooksAtTheDiskAsItGoes(t *testing.T) {
+	root, _ := testRoot(t)
+	looks := 0
+	lim := fileLimits{bytes: 100, freeEvery: 10, free: func(*os.Root) (uint64, error) { looks++; return 1, nil }}
+	content := iotest.OneByteReader(strings.NewReader(strings.Repeat("a", 100)))
+	if err := do(root, Request{Op: OpWrite, Path: newPath(t, "f")}, content, nil, lim); err != nil {
+		t.Fatal(err)
+	}
+	if looks != 11 {
+		t.Errorf("%d looks at the free space, want 11", looks)
 	}
 }
 

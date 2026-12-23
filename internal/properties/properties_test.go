@@ -5,6 +5,10 @@ import "testing"
 func TestGet(t *testing.T) {
 	const give = "#Minecraft server properties\n" +
 		"! also a comment = no\n" +
+		"# goes nowhere \\\n" +
+		"after=a comment\n" +
+		"\\\n" +
+		"late=start\n" +
 		"\n" +
 		"motd=A Minecraft Server\r\n" +
 		"  indented : colon\n" +
@@ -25,6 +29,8 @@ func TestGet(t *testing.T) {
 		wantOK bool
 	}{
 		{key: "motd", want: "A Minecraft Server", wantOK: true},
+		{key: "after", want: "a comment", wantOK: true},
+		{key: "late", want: "start", wantOK: true},
 		{key: "indented", want: "colon", wantOK: true},
 		{key: "space", want: "separated", wantOK: true},
 		{key: "tabbed", want: "x ", wantOK: true},
@@ -40,6 +46,7 @@ func TestGet(t *testing.T) {
 		{key: "also", wantOK: false},
 		{key: "#Minecraft", wantOK: false},
 		{key: "missing", wantOK: false},
+		{key: "", wantOK: false},
 	}
 	f := Parse(give)
 	for _, tt := range tests {
@@ -70,6 +77,10 @@ func TestSet(t *testing.T) {
 		{name: "one of several", give: "# c\na=1\nb = 2\r\nc=3", key: "b", value: "4", want: "# c\na=1\nb=4\nc=3"},
 		{name: "a new one", give: "a=1\n", key: "b", value: "2", want: "a=1\nb=2\n"},
 		{name: "after a line that has no end", give: "a=1", key: "b", value: "2", want: "a=1\nb=2\n"},
+		{name: "after a Windows line", give: "a=1\r\n", key: "b", value: "2", want: "a=1\r\nb=2\n"},
+		{name: "after a comment that ends in a backslash", give: "# c\\\n", key: "b", value: "2", want: "# c\\\nb=2\n"},
+		{name: "after blanks", give: "a=1\n  ", key: "b", value: "2", want: "a=1\n  \nb=2\n"},
+		{name: "the last characters of ASCII", give: "", key: "a", value: "}~\x7f", want: "a=}~\\u007f\n"},
 		{name: "in no file", give: "", key: "motd", value: "hi", want: "motd=hi\n"},
 		{name: "a wrapped one", give: "a=1,\\\n 2\nb=3\n", key: "a", value: "4", want: "a=4\nb=3\n"},
 		{name: "one that is there twice", give: "a=1\na=2\n", key: "a", value: "3", want: "a=1\na=3\n"},
@@ -90,6 +101,15 @@ func TestSet(t *testing.T) {
 				t.Errorf("read back: %q, %t; want %q", got, ok, tt.value)
 			}
 		})
+	}
+}
+
+func TestSetTwice(t *testing.T) {
+	var f File
+	f.Set("a", "1")
+	f.Set("a", "2")
+	if got, _ := f.Get("a"); got != "2" || f.String() != "a=2\n" {
+		t.Errorf("Get = %q from %q, want 2, there once", got, f.String())
 	}
 }
 

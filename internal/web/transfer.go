@@ -99,9 +99,7 @@ func (p *pages) uploadFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	done, failed, err := p.upload(r, srv, dir, parts)
-	if err != nil {
-		_, _ = io.CopyN(io.Discard, r.Body, maxDrain)
-	}
+	_, _ = io.CopyN(io.Discard, r.Body, maxDrain) // what a refused one still sends
 	if refused(w, r, err) {
 		return
 	}

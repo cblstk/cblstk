@@ -19,6 +19,7 @@ func TestParseFilePath(t *testing.T) {
 		{give: "..hidden/...", wantName: "...", wantDir: "..hidden"},
 		{give: "mods/süß.jar", wantName: "süß.jar", wantDir: "mods"},
 		{give: strings.Repeat("a", 240), wantName: strings.Repeat("a", 240), wantDir: ""},
+		{give: strings.Repeat("a/", 511) + "bb", wantName: "bb", wantDir: strings.TrimSuffix(strings.Repeat("a/", 511), "/")}, // the longest
 	}
 	for _, tt := range tests {
 		t.Run(tt.give, func(t *testing.T) {

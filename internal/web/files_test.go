@@ -160,6 +160,9 @@ func TestFilesPageOfTheServer(t *testing.T) {
 	p := fabricPanel(panel.RoleOwner)
 	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/files", false)
 	wantBody(t, rec.Body.String(), "No files yet")
+	if strings.Contains(rec.Body.String(), `data-testid="clean-up"`) {
+		t.Error("clean-up is offered with nothing left over")
+	}
 
 	p.servers[0].Jar, p.servers[0].State = "fabric-server-26.3-7.jar", nodeapi.StateRunning
 	p.files.Entries = []nodeapi.FileEntry{
@@ -170,6 +173,35 @@ func TestFilesPageOfTheServer(t *testing.T) {
 	wantBody(t, body, `data-testid="files-running"`, `action="/servers/1/files/cleanup"`)
 	if got := strings.Count(body, `data-testid="leftover"`); got != 2 {
 		t.Errorf("%d leftovers, want 2", got)
+	}
+
+	p.files.Entries = p.files.Entries[1:]
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/files", false)
+	wantBody(t, rec.Body.String(), `data-testid="leftover">fabric-server-26.2-6.jar</li>`)
+}
+
+func TestFileSizes(t *testing.T) {
+	tests := []struct {
+		size     int64
+		want     string
+		wantEdit bool
+	}{
+		{size: 0, want: "0 B", wantEdit: true},
+		{size: 1023, want: "1023 B", wantEdit: true},
+		{size: 1024, want: "1.0 KiB", wantEdit: true},
+		{size: 1<<20 - 1, want: "1024.0 KiB", wantEdit: true},
+		{size: panel.MaxTextBytes, want: "1.0 MiB", wantEdit: true},
+		{size: panel.MaxTextBytes + 1, want: "1.0 MiB", wantEdit: false},
+		{size: 3 << 30, want: "3.0 GiB", wantEdit: false},
+	}
+	for _, tt := range tests {
+		p := fabricPanel(panel.RoleOwner)
+		p.files.Entries = []nodeapi.FileEntry{{Name: "a.txt", Kind: nodeapi.KindFile, Size: tt.size}}
+		rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/files", false)
+		body := rec.Body.String()
+		if edit := strings.Contains(body, `data-testid="file-edit"`); !strings.Contains(body, ">"+tt.want+"<") || edit != tt.wantEdit {
+			t.Errorf("%d bytes: not shown as %q, or edit offered = %t, want %t", tt.size, tt.want, edit, tt.wantEdit)
+		}
 	}
 }
 
@@ -204,8 +236,8 @@ func TestFileRoutes_ByRole(t *testing.T) {
 			}
 			p := fabricPanel("")
 			p.gone.Store(true)
-			if rec, _ := request(panelHandler(p), tt.method, tt.path, bobToken, tt.form, nil); rec.Code != http.StatusNotFound {
-				t.Errorf("no role: status %d, want 404", rec.Code)
+			if rec, _ := request(panelHandler(p), tt.method, tt.path, bobToken, tt.form, nil); rec.Code != http.StatusNotFound || rec.Body.String() != "404 page not found\n" {
+				t.Errorf("no role: status %d, body %q; want a bare 404", rec.Code, rec.Body)
 			}
 			// The role can go between the page's look and the panel's.
 			p = fabricPanel(panel.RoleOwner)
@@ -449,6 +481,9 @@ func TestUpload(t *testing.T) {
 				t.Errorf("status %d, asked %q, listed %q; want %d, %q", rec.Code, p.tasks, p.listed, tt.wantCode, tt.want)
 			}
 			wantBody(t, rec.Body.String(), tt.wantBody...)
+			if len(tt.want) == 0 && strings.Contains(rec.Body.String(), "Uploaded") {
+				t.Error("the page says something was uploaded")
+			}
 			if body.Len() != 0 {
 				t.Errorf("%d bytes were not read: the browser would show a broken connection", body.Len())
 			}

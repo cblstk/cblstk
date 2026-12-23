@@ -46,6 +46,9 @@ func TestProperties(t *testing.T) {
 	if got := propertyOf(t, ps, "difficulty"); got.Value != "2" || !slices.Contains(got.Choices, "2") || !slices.Contains(got.Choices, "hard") {
 		t.Errorf("difficulty = %+v", got)
 	}
+	if got := propertyOf(t, ps, "white-list"); !slices.Equal(got.Choices, []string{"true", "false"}) {
+		t.Errorf("white-list = %+v", got)
+	}
 }
 
 func TestPropertiesBeforeTheFirstStart(t *testing.T) {
@@ -89,6 +92,9 @@ func TestSetProperties(t *testing.T) {
 			name: "everything wrong", problems: []string{"Difficulty", "Message", "Player limit", "Whitelist", "server-port"},
 			give: map[string]string{"difficulty": "3", "motd": "a\nserver-port=1", "max-players": "many", "white-list": "yes", "server-port": "1"},
 		},
+		{name: "the fewest", give: map[string]string{"max-players": "0"}, want: strings.Replace(before, "max-players=20\r", "max-players=0", 1)},
+		{name: "the most", give: map[string]string{"max-players": "100000"}, want: strings.Replace(before, "max-players=20\r", "max-players=100000", 1)},
+		{name: "the longest", give: map[string]string{"motd": strings.Repeat("x", 1024)}, want: strings.Replace(before, "motd=Hi\r", "motd="+strings.Repeat("x", 1024), 1)},
 		{name: "too few", give: map[string]string{"max-players": "-1"}, problems: []string{"Player limit"}},
 		{name: "too long", give: map[string]string{"motd": strings.Repeat("x", 1025)}, problems: []string{"Message"}},
 	}

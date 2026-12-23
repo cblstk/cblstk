@@ -101,7 +101,7 @@ func cutLine(text string) (first, rest string) {
 	if start != "" && (start[0] == '#' || start[0] == '!') {
 		return text[:n], text[n:]
 	}
-	for from := 0; n < len(text) && goesOn(trimEnd(text[from:n])); {
+	for from := 0; goesOn(trimEnd(text[from:n])); {
 		from = n
 		n += naturalLine(text[n:])
 	}
@@ -137,7 +137,7 @@ func goesOn(s string) bool {
 
 // parseLine reads one logical line.
 func parseLine(raw string) (property bool, key, value string) {
-	s := strings.TrimLeft(join(raw), blanks)
+	s := join(raw)
 	if s == "" || s[0] == '#' || s[0] == '!' {
 		return false, "", ""
 	}
@@ -149,17 +149,15 @@ func parseLine(raw string) (property bool, key, value string) {
 	return true, unescape(s[:end]), unescape(rest)
 }
 
-// join puts the lines raw goes on over together, without what joins them.
+// join puts the lines raw goes on over together, without what joins them
+// and the blanks that start each.
 func join(raw string) string {
 	var b strings.Builder
-	for i := 0; raw != ""; i++ {
+	for raw != "" {
 		n := naturalLine(raw)
-		s := trimEnd(raw[:n])
+		s := strings.TrimLeft(trimEnd(raw[:n]), blanks)
 		raw = raw[n:]
-		if i > 0 {
-			s = strings.TrimLeft(s, blanks)
-		}
-		if goesOn(s) && s != "" {
+		if goesOn(s) {
 			s = s[:len(s)-1]
 		}
 		b.WriteString(s)
@@ -185,6 +183,8 @@ var (
 	escapes   = map[rune]string{'\\': `\\`, '\t': `\t`, '\n': `\n`, '\r': `\r`, '\f': `\f`}
 )
 
+// unescape reads a key or a value. Neither ends in a backslash that nothing
+// escapes: join takes it off.
 func unescape(s string) string {
 	var units []uint16 // \u escapes are UTF-16: a rune can take two
 	var b strings.Builder
@@ -193,7 +193,7 @@ func unescape(s string) string {
 		units = units[:0]
 	}
 	for i := 0; i < len(s); i++ {
-		if s[i] != '\\' || i+1 == len(s) {
+		if s[i] != '\\' {
 			flush()
 			b.WriteByte(s[i])
 			continue
