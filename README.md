@@ -7,14 +7,23 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> Status: early development, M5 released (the latest release is v0.5.3): the
-> panel creates, upgrades and deletes servers (Vanilla, Fabric, Paper, Forge, NeoForge), starts
-> and stops them, and shows a live console and stats in the browser, with local accounts,
-> two-factor login and per-server roles. It backs worlds up by hand or on a schedule,
-> and puts a server nobody plays on to sleep until a player joins. On a systemd machine, such
-> as a Raspberry Pi, each server runs as its own unit with a memory limit and a user of its own,
-> and keeps running when cblstk restarts. The panel listens on loopback or on a Unix socket,
-> behind a TLS reverse proxy. See the [roadmap](#roadmap).
+> **Status:** early development, before 1.0. Milestones M0 to M5 are done, M5 checked on a
+> Raspberry Pi 5; the latest release is v0.5.3, a [security fix](#updating). Next is M6, server
+> files, which has not been started. See the [roadmap](#roadmap).
+
+What works today:
+
+- **Servers:** create, upgrade and delete them (Vanilla, Fabric, Paper, Forge, NeoForge), in the
+	panel or from the command line; start and stop them, with a live console and stats in the browser
+- **Users:** local accounts, two-factor login and per-server roles
+- **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
+	sleeps until a player joins
+- **Running it:** on a systemd machine, such as a Raspberry Pi, each server is its own unit with
+	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
+	on loopback or on a Unix socket, behind a TLS reverse proxy
+
+Not there yet: editing `server.properties` and other server files in the panel, installing mods
+from Modrinth, OIDC login and a Docker image.
 
 ## Targets
 
@@ -420,7 +429,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M3](docs/plans/M3.md) | The systemd runner (memory limit and a dedicated user per server), servers that outlive cblstk, the panel on a Unix socket, install.sh and update.sh | done, released as v0.3.0; v0.3.1 fixes what the first install on a Pi found |
 | [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | done, released as v0.4.0; v0.4.1 and v0.4.2 fix live backups and the backup buttons |
 | [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | done, released as v0.5.0; v0.5.2 fixes deleting servers on a system install; v0.5.3 is a security fix |
-| M6 | Server files: a `server.properties` editor and a file manager | later |
+| M6 | Server files: a `server.properties` editor and a file manager | next, no plan yet |
 | M7 | Modrinth mods and modpacks | later |
 | M8 | OIDC login (Forgejo) | later |
 | M9 | A Docker image | later |
