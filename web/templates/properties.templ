@@ -1,0 +1,59 @@
+package templates
+
+// Properties is the form for a server's server.properties.
+templ Properties(page PropertiesPage) {
+	@Layout("Properties of "+page.Server.Label+" - Cobblestack", nil) {
+		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
+		<h1>Properties</h1>
+		if page.Notice != "" {
+			<p class="notice" role="status" data-testid="properties-notice">{ page.Notice }</p>
+		}
+		if len(page.Problems) > 0 {
+			<ul class="error" role="alert">
+				for _, problem := range page.Problems {
+					<li data-testid="properties-problem">{ problem }</li>
+				}
+			</ul>
+		}
+		if page.AgainURL != "" {
+			<p><a href={ templ.URL(page.AgainURL) } data-testid="properties-again">Show the settings as they are now</a></p>
+		}
+		if page.New {
+			<p class="hint" data-testid="properties-new">The server has not started yet. Choose these before it makes its world; it adds the other settings when it first starts.</p>
+		}
+		if page.Running {
+			<p class="hint" data-testid="properties-running">The server is running. What you change here takes effect at its next start.</p>
+		}
+		<section class="settings">
+			if len(page.Fields) > 0 {
+				<form method="post" action={ templ.URL(page.URL) } data-testid="properties">
+					<input type="hidden" name="sum" value={ page.Sum }/>
+					for _, f := range page.Fields {
+						@propertyField(f)
+					}
+					<button type="submit">Save</button>
+				</form>
+			}
+			if page.TextURL != "" {
+				<p><a href={ templ.URL(page.TextURL) } data-testid="properties-text">Edit server.properties as text</a></p>
+			}
+		</section>
+	}
+}
+
+templ propertyField(f PropertyField) {
+	<label data-testid="property">
+		<span>{ f.Label } <span class="hint">({ f.Key })</span></span>
+		if len(f.Options) > 0 {
+			<select name={ f.Name }>
+				for _, o := range f.Options {
+					<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+				}
+			</select>
+		} else if f.Max != "" {
+			@settingInput(f.Name, SettingField{Value: f.Value, Min: f.Min, Max: f.Max})
+		} else {
+			<input name={ f.Name } value={ f.Value } maxlength="1024" autocomplete="off"/>
+		}
+	</label>
+}

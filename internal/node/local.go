@@ -29,7 +29,7 @@ type Local struct {
 	runner      runner.Runner
 	cfg         config
 	supervisors sync.WaitGroup // and the sampler
-	tasks       sync.WaitGroup // backups, restores and installs
+	tasks       sync.WaitGroup // backups, restores, installs and file requests
 	// background is the sampler's and the tasks' context, which Shutdown
 	// ends with stopBackground.
 	background     context.Context
@@ -38,6 +38,7 @@ type Local struct {
 	mu       sync.Mutex
 	closed   bool
 	servers  map[int64]*server
+	files    map[int64]*fileUse // the file request each server serves, if any
 	watchers map[*watcher]struct{}
 }
 
@@ -146,7 +147,10 @@ func open(ctx context.Context, r runner.Runner, cfg config) (*Local, error) {
 	if err := prepareBackups(cfg.backups); err != nil {
 		return nil, fmt.Errorf("open node: %w", err)
 	}
-	n := &Local{runner: r, cfg: cfg, servers: make(map[int64]*server), watchers: make(map[*watcher]struct{})}
+	n := &Local{
+		runner: r, cfg: cfg, servers: make(map[int64]*server), files: make(map[int64]*fileUse),
+		watchers: make(map[*watcher]struct{}),
+	}
 	if err := n.adopt(ctx); err != nil {
 		return nil, err
 	}
@@ -189,8 +193,8 @@ func (n *Local) ListServers(_ context.Context) ([]nodeapi.Status, error) {
 	return list, nil
 }
 
-// StartServer starts s if it is stopped, crashed or sleeping, and has no
-// task. A sleeping server lets its port go first, for the server to bind. A
+// StartServer starts s if it is stopped, crashed or sleeping, has no task
+// and none of its files is being changed. A sleeping server lets its port go first, for the server to bind. A
 // start the runner refuses leaves the server as it was.
 func (n *Local) StartServer(ctx context.Context, s nodeapi.Server) error {
 	n.mu.Lock()
@@ -207,7 +211,7 @@ func (n *Local) start(ctx context.Context, s nodeapi.Server) error {
 		return ErrClosed
 	}
 	srv := n.server(s.ID)
-	if srv.task != nodeapi.TaskNone {
+	if use := n.files[s.ID]; srv.task != nodeapi.TaskNone || use != nil && use.change {
 		return nodeapi.ErrBusy
 	}
 	if _, err := nodeapi.Transition(srv.state, nodeapi.EventStart); err != nil {

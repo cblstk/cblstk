@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
 )
 
@@ -25,7 +26,17 @@ type Worlds interface {
 	Remove(ctx context.Context, s Spec) error
 }
 
-var _ Worlds = (*Process)(nil)
+// Files is a runner that does file requests on its servers' worlds.
+type Files interface {
+	// File does what req asks in the world of s, as world.Do does, until
+	// ctx ends. Its errors are world.Do's.
+	File(ctx context.Context, s Spec, req world.Request, content io.Reader, open nodeapi.FileSink) error
+}
+
+var (
+	_ Worlds = (*Process)(nil)
+	_ Files  = (*Process)(nil)
+)
 
 // Pack writes the world in s.Dir, which must be inside the root, to w.
 func (p *Process) Pack(ctx context.Context, s Spec, w io.Writer) error {
@@ -54,6 +65,13 @@ func (p *Process) Remove(ctx context.Context, s Spec) error {
 		return fmt.Errorf("remove world: %w", err)
 	}
 	return nil
+}
+
+// File does what req asks in s.Dir, which must be inside the root.
+func (p *Process) File(ctx context.Context, s Spec, req world.Request, content io.Reader, open nodeapi.FileSink) error {
+	return p.inWorld(ctx, s, func(dir *os.Root) error {
+		return world.Do(dir, req, ctxReader{ctx: ctx, r: content}, open)
+	})
 }
 
 // inWorld calls f with the world of s, once s.Dir is checked.
@@ -88,7 +106,7 @@ func (c ctxWriter) Write(b []byte) (int, error) {
 	return c.w.Write(b)
 }
 
-// ctxReader reads from r until ctx ends. It lives for one Restore call.
+// ctxReader reads from r until ctx ends. It lives for one call.
 type ctxReader struct {
 	ctx context.Context
 	r   io.Reader

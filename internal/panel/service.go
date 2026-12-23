@@ -326,8 +326,10 @@ func (s *Service) SendCommand(ctx context.Context, by Actor, id int64, cmd strin
 }
 
 // audit writes the audit row for what by did on server id. The action
-// has already happened, so a failure is logged rather than returned.
+// has already happened, so a failure is logged rather than returned, and
+// whoever asked can't keep it out of the log by leaving.
 func (s *Service) audit(ctx context.Context, by Actor, id int64, action, detail string) {
+	ctx = context.WithoutCancel(ctx)
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error { return auditOn(ctx, tx, by, id, action, detail) })
 	if err != nil {
 		s.log.Error("record server action", "action", action, "server_id", id, "err", err)

@@ -73,6 +73,13 @@ func (p Pinned) Files() (jar, argsFile string) {
 	return "", ""
 }
 
+// jarNames matches the names Files gives, for every loader.
+var jarNames = regexp.MustCompile(`^(minecraft-server-[0-9][^/]*|fabric-server-[0-9][^/]*-[^/]+|paper-[0-9][^/]*-[0-9]+|(neo)?forge-[0-9][^/]*-installer)\.jar$`)
+
+// IsJar reports whether name is one that cblstk gives a jar it installs, so
+// that one an upgrade left behind can be told from the owner's own.
+func IsJar(name string) bool { return jarNames.MatchString(name) }
+
 // source is how one loader is looked up.
 type source struct {
 	oldest string // the first Minecraft version it is offered for

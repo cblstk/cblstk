@@ -62,6 +62,27 @@ type API interface {
 	OpenBackup(ctx context.Context, id int64, name BackupName) (io.ReadCloser, error)
 	// DeleteBackup deletes server id's backup name.
 	DeleteBackup(ctx context.Context, id int64, name BackupName) error
+
+	// The files of a server, by their path in its own folder: the world
+	// Backup packs. One request for a server is served at a time, and
+	// none while it has a task: ErrBusy. Links are never followed. While
+	// the server runs, its world data and lists don't change, and nothing
+	// is moved or removed: ErrRunning. It doesn't start during a change.
+
+	// ListFiles returns what is in the folder dir.
+	ListFiles(ctx context.Context, s Server, dir FilePath) (FileList, error)
+	// ReadFile gives open the size of the file p, then writes the file to
+	// what open returns.
+	ReadFile(ctx context.Context, s Server, p FilePath, open FileSink) error
+	// WriteFile writes content to the file p, if rule lets it. After an
+	// error p is as it was.
+	WriteFile(ctx context.Context, s Server, p FilePath, rule WriteRule, content io.Reader) error
+	// MakeDir makes the folder p.
+	MakeDir(ctx context.Context, s Server, p FilePath) error
+	// MoveFile moves or renames from to to, which must be free.
+	MoveFile(ctx context.Context, s Server, from, to FilePath) error
+	// RemoveFile removes p, with all a folder holds.
+	RemoveFile(ctx context.Context, s Server, p FilePath) error
 }
 
 // Server is everything a node needs to run one Minecraft server.

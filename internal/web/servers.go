@@ -44,6 +44,17 @@ type Panel interface {
 	Upgrades(ctx context.Context, by panel.Actor, id int64) ([]string, error)
 	RetryInstall(ctx context.Context, by panel.Actor, id int64) error
 	Delete(ctx context.Context, by panel.Actor, id int64, confirm string) error
+	Files(ctx context.Context, by panel.Actor, id int64, dir nodeapi.FilePath) (nodeapi.FileList, error)
+	Download(ctx context.Context, by panel.Actor, id int64, p nodeapi.FilePath, open nodeapi.FileSink) error
+	OpenText(ctx context.Context, by panel.Actor, id int64, p nodeapi.FilePath) (panel.Text, error)
+	SaveText(ctx context.Context, by panel.Actor, id int64, p nodeapi.FilePath, t panel.Text) error
+	Upload(ctx context.Context, by panel.Actor, id int64, p nodeapi.FilePath, replace bool, content io.Reader) error
+	MakeDir(ctx context.Context, by panel.Actor, id int64, p nodeapi.FilePath) error
+	MoveFile(ctx context.Context, by panel.Actor, id int64, from, to nodeapi.FilePath) error
+	RemoveFile(ctx context.Context, by panel.Actor, id int64, p nodeapi.FilePath) error
+	CleanUp(ctx context.Context, by panel.Actor, id int64) error
+	Properties(ctx context.Context, by panel.Actor, id int64) (panel.Properties, error)
+	SetProperties(ctx context.Context, by panel.Actor, id int64, sum string, values map[string]string) error
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)
 }
@@ -82,6 +93,18 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/install", p.serverInstall)
 	mux.HandleFunc("POST /servers/{id}/install", p.retryInstall)
 	mux.HandleFunc("POST /servers/{id}/delete", p.deleteServer)
+	mux.HandleFunc("GET /servers/{id}/files", p.serverFiles)
+	mux.HandleFunc("GET /servers/{id}/files/download", p.downloadFile)
+	mux.HandleFunc("GET /servers/{id}/files/edit", p.editFile)
+	mux.HandleFunc("POST /servers/{id}/files/edit", p.saveFile)
+	mux.HandleFunc("GET /servers/{id}/files/item", p.fileItem)
+	mux.HandleFunc("POST /servers/{id}/files/upload", p.uploadFiles)
+	mux.HandleFunc("POST /servers/{id}/files/folder", p.makeFolder)
+	mux.HandleFunc("POST /servers/{id}/files/move", p.moveFile)
+	mux.HandleFunc("POST /servers/{id}/files/remove", p.removeFile)
+	mux.HandleFunc("POST /servers/{id}/files/cleanup", p.cleanUpFiles)
+	mux.HandleFunc("GET /servers/{id}/properties", p.serverProperties)
+	mux.HandleFunc("POST /servers/{id}/properties", p.setProperties)
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +159,7 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	}
 	access := notes.access
 	if panel.Can(by, srv.Role, panel.RoleOwner) {
+		page.FilesURL, page.PropsURL = serverURL(srv.ID)+"/files", propertiesURL(srv.ID)
 		edit := p.editView(r, srv, notes.edit)
 		if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {
 			upgrade, ok := p.upgrade(w, r, srv)
@@ -307,8 +331,11 @@ const maxForm = 4 << 10
 
 // readForm parses r's form into r.PostForm. It answers 400 itself, and
 // reports false, when the form is broken or too big.
-func readForm(w http.ResponseWriter, r *http.Request) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+func readForm(w http.ResponseWriter, r *http.Request) bool { return readFormOf(w, r, maxForm) }
+
+// readFormOf is readForm for a form of at most limit bytes.
+func readFormOf(w http.ResponseWriter, r *http.Request, limit int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return false

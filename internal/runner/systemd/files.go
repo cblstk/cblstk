@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,12 +26,13 @@ const FilesName = "files.sock"
 // and closes the connection; for restore, the node writes the backup and
 // closes its side, and the helper closes the connection once it has
 // written the world. Only the unit's exit status says whether either
-// worked.
+// worked. A file request has answers: see filerequests.go.
 const (
-	filesGreeting = "cblstk-files 1\n"
+	filesGreeting = "cblstk-files 2\n"
 	filesPack     = "pack\n"
 	filesRestore  = "restore\n"
-	maxFilesLine  = 16
+	fileRequest   = "file "  // and a world.Request in JSON
+	maxFilesLine  = 16 << 10 // two paths, escaped
 
 	// filesIdle bounds each read and write of either side: a peer that
 	// stalls fails the request instead of holding it until RuntimeMaxSec.
@@ -39,8 +41,8 @@ const (
 
 // FilesHelper serves one request about a server's world, inside its files
 // unit, as the server's user: cblstk run-files. It packs the world into a
-// backup for the node, or restores one the node sends. cblstk itself never
-// reads a world.
+// backup for the node, restores one the node sends, or does one file
+// request. cblstk itself never reads a world.
 type FilesHelper struct {
 	Unit // Runtime holds files.sock
 	Log  *slog.Logger
@@ -105,7 +107,10 @@ func serveFiles(conn net.Conn, dir *os.Root, log *slog.Logger) error {
 	case filesRestore:
 		return world.Restore(r, dir)
 	}
-	return fmt.Errorf("request %q is neither pack nor restore", line)
+	if req, ok := strings.CutPrefix(line, fileRequest); ok {
+		return serveFile(w, r, req, dir)
+	}
+	return fmt.Errorf("unknown request %q", line)
 }
 
 // packTo writes the world dir to w as a backup.

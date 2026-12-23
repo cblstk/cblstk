@@ -37,7 +37,9 @@ func TestRefusal(t *testing.T) {
 			}
 		})
 	}
-	for _, err := range []error{ErrEULA, ErrUserNotFound, ErrNameTaken, ErrPortTaken, ErrDirTaken, ErrNotConfirmed, ErrOwnJar} {
+	for _, err := range []error{ErrEULA, ErrUserNotFound, ErrNameTaken, ErrPortTaken, ErrDirTaken, ErrNotConfirmed, ErrOwnJar, ErrNotText,
+		nodeapi.ErrRunning, nodeapi.ErrInvalidFilePath, nodeapi.ErrNoFile, nodeapi.ErrNotFile, nodeapi.ErrNotFolder,
+		nodeapi.ErrFileExists, nodeapi.ErrFileChanged, nodeapi.ErrFileTooBig, nodeapi.ErrNoSpace} {
 		if got, ok := Refusal(fmt.Errorf("x: %w", err)); !ok || got != err.Error() {
 			t.Errorf("Refusal of %q = %q, %v", err, got, ok)
 		}

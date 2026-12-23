@@ -1,0 +1,169 @@
+package templates
+
+// Files is the page of one folder of a server. Every form also works
+// without JavaScript.
+templ Files(page FilesPage) {
+	@Layout("Files of "+page.Server.Label+" - Cobblestack", nil) {
+		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
+		<h1>Files</h1>
+		@filesNotes(page.Notice, page.Error)
+		<nav class="trail" aria-label="Folder" data-testid="files-trail">
+			for _, l := range page.Trail {
+				<a href={ templ.URL(l.URL) }>{ l.Label }</a> <span>/</span>
+			}
+		</nav>
+		if page.Running {
+			<p class="hint" data-testid="files-running">
+				The server is running. What you change here takes effect at its next start. Its worlds, its player lists, renaming and deleting have to wait until it is stopped; data packs don't.
+			</p>
+		}
+		if page.Leftovers != nil {
+			@cleanUp(*page.Leftovers)
+		}
+		if len(page.Rows) == 0 {
+			<p data-testid="no-files">{ page.Empty }</p>
+		} else {
+			<table class="users" data-testid="file-list">
+				<thead>
+					<tr><th>Name</th><th>Size</th><th>Changed</th><th>Actions</th></tr>
+				</thead>
+				<tbody>
+					for _, f := range page.Rows {
+						@fileRow(f)
+					}
+				</tbody>
+			</table>
+		}
+		if page.More != "" {
+			<p data-testid="files-more">{ page.More }</p>
+		}
+		<section class="settings">
+			<h2>Add to this folder</h2>
+			<form method="post" enctype="multipart/form-data" action={ templ.URL(page.UploadURL) } data-testid="upload">
+				<label class="checkbox">
+					<input type="checkbox" name="replace" value="yes"/>
+					Replace files of the same name
+				</label>
+				<label>
+					Files <span class="hint">(at most 1 GiB each)</span>
+					<input type="file" name="file" multiple required/>
+				</label>
+				<button type="submit">Upload</button>
+			</form>
+			<form method="post" action={ templ.URL(page.FolderURL) } data-testid="new-folder">
+				<input type="hidden" name="path" value={ page.Path }/>
+				<label>
+					New folder
+					<input name="name" maxlength="240" autocomplete="off" required/>
+				</label>
+				<button type="submit">Make the folder</button>
+			</form>
+		</section>
+	}
+}
+
+templ filesNotes(notice, problem string) {
+	if notice != "" {
+		<p class="notice" role="status" data-testid="files-notice">{ notice }</p>
+	}
+	if problem != "" {
+		<p class="error" role="alert" data-testid="files-error">{ problem }</p>
+	}
+}
+
+templ fileRow(f FileRow) {
+	<tr data-testid="file-row">
+		<td>
+			if f.OpenURL != "" {
+				<a href={ templ.URL(f.OpenURL) }>{ f.Name }/</a>
+			} else {
+				{ f.Name }
+			}
+		</td>
+		<td class="nowrap">{ f.Size }</td>
+		<td class="nowrap">{ f.Modified }</td>
+		<td>
+			<div class="actions">
+				if f.EditURL != "" {
+					<a href={ templ.URL(f.EditURL) } data-testid="file-edit">Edit</a>
+				}
+				if f.DownloadURL != "" {
+					<a href={ templ.URL(f.DownloadURL) } download data-testid="file-download">Download</a>
+				}
+				if f.ItemURL != "" {
+					<a href={ templ.URL(f.ItemURL) } data-testid="file-item">Rename or delete</a>
+				}
+			</div>
+		</td>
+	</tr>
+}
+
+// cleanUp offers to remove what upgrades left behind, and names it.
+templ cleanUp(v CleanUpView) {
+	<section class="settings" data-testid="clean-up">
+		<h2>Left by upgrades</h2>
+		<p>These are of an older version. The server downloads or unpacks what it still needs at its next start, so that start takes longer. It has to be stopped now.</p>
+		<ul>
+			for _, name := range v.Names {
+				<li data-testid="leftover">{ name }</li>
+			}
+		</ul>
+		<form method="post" action={ templ.URL(v.URL) }>
+			<button type="submit">Delete these</button>
+		</form>
+	</section>
+}
+
+// FileEdit is a text file in an editor. The line break before the content
+// is not part of it: a browser drops the first one in a textarea.
+templ FileEdit(page FileEditPage) {
+	@Layout(page.Path+" - Cobblestack", nil) {
+		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
+		<h1 data-testid="file-name">{ page.Path }</h1>
+		if page.Error != "" {
+			<p class="error" role="alert" data-testid="files-error">
+				{ page.Error }
+				if page.AgainURL != "" {
+					<a href={ templ.URL(page.AgainURL) } target="_blank" rel="noopener">Open it as it is now</a>
+				}
+			</p>
+		}
+		if page.Running {
+			<p class="hint">The server is running. What you change here takes effect at its next start.</p>
+		}
+		<form method="post" action={ templ.URL(page.URL) } class="editor" data-testid="file-editor">
+			<input type="hidden" name="path" value={ page.Path }/>
+			<input type="hidden" name="sum" value={ page.Sum }/>
+			<input type="hidden" name="crlf" value={ page.CRLF }/>
+			<textarea name="content" aria-label={ page.Path } spellcheck="false" autocomplete="off" wrap="off">{ "\n" + page.Content }</textarea>
+			<button type="submit">Save</button>
+		</form>
+	}
+}
+
+// FileItem renames and deletes one file or folder.
+templ FileItem(page FileItemPage) {
+	@Layout(page.Path+" - Cobblestack", nil) {
+		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
+		<h1 data-testid="file-name">{ page.Path }</h1>
+		<section class="settings">
+			<h2>Rename or move</h2>
+			<form method="post" action={ templ.URL(page.MoveURL) } data-testid="file-move">
+				<input type="hidden" name="path" value={ page.Path }/>
+				<label>
+					New path <span class="hint">(from the server's folder; its folder must exist)</span>
+					<input name="to" value={ page.Path } maxlength="1024" autocomplete="off" required/>
+				</label>
+				<button type="submit">Rename</button>
+			</form>
+		</section>
+		<section class="settings">
+			<h2>Delete</h2>
+			<p>{ "This deletes " + page.Path + " for good. If it is a folder, everything in it goes too." }</p>
+			<form method="post" action={ templ.URL(page.RemoveURL) } data-testid="file-remove">
+				<input type="hidden" name="path" value={ page.Path }/>
+				<button type="submit">Delete</button>
+			</form>
+		</section>
+	}
+}
