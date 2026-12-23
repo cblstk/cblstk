@@ -115,6 +115,10 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer = found
 	case strings.HasPrefix(path, "/project/"):
+		if !slices.ContainsFunc(s.releases, func(v release) bool { return strings.Contains(path, v.project) }) {
+			http.NotFound(w, r)
+			return
+		}
 		found := []any{}
 		for _, v := range s.releases {
 			if strings.Contains(path, v.project) && v.fits(list("loaders"), list("game_versions"), nil) {
@@ -182,7 +186,7 @@ const (
 
 func TestContent(t *testing.T) {
 	f, s := withContent(t, map[string]string{
-		"mods/a.jar": "aversio1", "mods/b.jar": "bversio2", "mods/c.jar": "cversio1", "mods/d.jar": "dversio2",
+		"mods/a.jar": "aversio1", "mods/b.jar": "bversio2", "mods/c.jar": "cversio1", "mods/d.jar": "dversio2", "mods/e.jar": "eversio1", "mods/f.jar": "fversio2",
 		"mods/own.jar": "my own", "mods/notes.txt": "x", "mods/off.jar.disabled": "aversio1",
 	},
 		release{id: "aversio1", project: "aaaaaaaa", day: 1}, release{id: "aversio2", project: "aaaaaaaa", day: 2},
@@ -191,6 +195,8 @@ func TestContent(t *testing.T) {
 		release{id: "bversio3", project: "bbbbbbbb", day: 3, channel: "beta"},
 		release{id: "cversio1", project: "cccccccc", day: 1, games: "26.2"},
 		release{id: "dversio2", project: "dddddddd", day: 2}, release{id: "dversio1", project: "dddddddd", day: 1},
+		release{id: "eversio1", project: "eeeeeeee", day: 1}, release{id: "eversio2", project: "eeeeeeee", day: 2, channel: "beta"},
+		release{id: "fversio2", project: "ffffffff", day: 2, channel: "beta"}, release{id: "fversio1", project: "ffffffff", day: 1},
 	)
 	list, err := f.svc.Content(t.Context(), accessActors["owner"], 1, modrinth.Mod)
 	if err != nil || list.Offline {
@@ -205,6 +211,8 @@ func TestContent(t *testing.T) {
 		"b.jar BBBBBBBB bversio2 fits=true update=bversio3", // a beta moves on to betas
 		"c.jar CCCCCCCC cversio1 fits=false update=",
 		"d.jar DDDDDDDD dversio2 fits=true update=",
+		"e.jar EEEEEEEE eversio1 fits=true update=", // a release does not move on to a beta
+		"f.jar FFFFFFFF fversio2 fits=true update=", // the newest beta stays
 		"own.jar   fits=false update=",
 	}
 	if !slices.Equal(got, want) {
@@ -213,7 +221,7 @@ func TestContent(t *testing.T) {
 
 	s.down = true
 	list, err = f.svc.Content(t.Context(), accessActors["owner"], 1, modrinth.Mod)
-	if err != nil || !list.Offline || len(list.Items) != 5 || list.Items[0].File != "a.jar" {
+	if err != nil || !list.Offline || len(list.Items) != 7 || list.Items[0].File != "a.jar" {
 		t.Errorf("with Modrinth down, Content = %+v, %v; want the files all the same", list, err)
 	}
 	if !strings.Contains(f.logs.String(), "502") {
@@ -264,6 +272,9 @@ func TestFindContent(t *testing.T) {
 	}
 	if len(s.searched) != 1 || !strings.Contains(s.searched[0], "offset=40") || !strings.Contains(s.searched[0], "versions%3A26.3") {
 		t.Errorf("Modrinth was asked %q, want page 3 for 26.3", s.searched)
+	}
+	if _, err := f.svc.FindContent(t.Context(), CLI, 1, modrinth.Mod, "", 0); err != nil || !strings.Contains(s.searched[1], "offset=0") {
+		t.Errorf("page 0: %v, asked %q; want the first", err, s.searched)
 	}
 	s.down = true
 	if _, err := f.svc.FindContent(t.Context(), CLI, 1, modrinth.Mod, "", 1); !errors.Is(err, ErrModrinth) {
@@ -359,6 +370,10 @@ func TestInstallContent(t *testing.T) {
 func TestInstallContentRefuses(t *testing.T) {
 	f, s := withContent(t, nil, release{id: "aversio1", project: "aaaaaaaa", day: 1})
 	ctx := t.Context()
+	err := f.svc.InstallContent(ctx, CLI, 1, modrinth.Mod, "gonegone", "aversio1")
+	if message, _ := Refusal(err); message != modrinth.ErrNotFound.Error() {
+		t.Errorf("a project that is gone: told %q, not that it is gone", message)
+	}
 	if err := f.svc.InstallContent(ctx, CLI, 1, modrinth.Mod, projA, ""); !errors.Is(err, modrinth.ErrNotFound) {
 		t.Errorf("no version named: %v, want ErrNotFound", err)
 	}

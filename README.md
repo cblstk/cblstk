@@ -233,7 +233,8 @@ from [Modrinth](https://modrinth.com).
 - **Install** offers the newest release; a beta only if you pick it. The page before it lists
 	what the mod needs, which is installed along, and what it does not work with. It works while
 	the server runs, and counts from the next start
-- **Update and remove** need the server stopped. Nothing is updated on its own
+- **Update and remove** need the server stopped. An update also installs what the new version
+	newly needs. Nothing is updated on its own
 - **Upgrading Minecraft:** the upgrade form lists what has nothing for the version you choose.
 	It warns; it does not stop you, and it does not update the mods: do that after the upgrade
 - **The resource pack** is a setting in `server.properties`. Players download it from Modrinth

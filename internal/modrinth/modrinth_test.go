@@ -227,6 +227,9 @@ func TestVersionsAreNewestFirstAndUsable(t *testing.T) {
 	if v, ok := Newest(got); !ok || v.ID != "older000" {
 		t.Errorf("Newest = %v, %v; want the release, not the later beta", v.ID, ok)
 	}
+	if v, ok := Newest(got[1:]); !ok || v.ID != "older000" {
+		t.Errorf("Newest = %v, %v; want the release, which is first now", v.ID, ok)
+	}
 	if v, ok := Newest(got[:1]); ok {
 		t.Errorf("Newest of a beta = %v, want none", v.ID)
 	}
@@ -521,6 +524,7 @@ func TestProjectOfFile(t *testing.T) {
 		"https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/pack.zip": lithium,
 		"https://cdn.modrinth.com/data/short/versions/8yeb3Imo/pack.zip":    "",
 		"https://cdn.modrinth.com/data/gvQqBUqZ":                            "",
+		"https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo":          "",
 		"https://example.com/data/gvQqBUqZ/versions/8yeb3Imo/pack.zip":      "",
 		"": "",
 	} {

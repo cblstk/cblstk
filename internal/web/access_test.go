@@ -18,7 +18,7 @@ import (
 // GrantRole and RevokeRole record the change in changes as
 // action|by|server|username[|role] and return roleErr.
 func (f *fakeAccounts) Roles(context.Context, panel.Actor, int64) ([]panel.Grant, error) {
-	return f.grants, nil
+	return f.grants, f.grantsErr
 }
 
 func (f *fakeAccounts) GrantRole(_ context.Context, by panel.Actor, id int64, username string, role panel.Role) error {

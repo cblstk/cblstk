@@ -74,6 +74,28 @@ func TestPropertiesBeforeTheFirstStart(t *testing.T) {
 	}
 }
 
+func TestSetPropertiesTellsHowItWent(t *testing.T) {
+	const before = "motd=Hi\n"
+	f := withFiles(t, map[string]string{propertiesFile: before})
+	set := func(motd string) error {
+		return f.svc.SetProperties(t.Context(), accessActors["owner"], 1, sumOf(before), map[string]string{"motd": motd})
+	}
+	f.node.taskErr = nodeapi.ErrNoSpace
+	if err := set("Yo"); !errors.Is(err, nodeapi.ErrNoSpace) {
+		t.Errorf("on a full disk: %v, want ErrNoSpace", err)
+	}
+	if got := scalar(t, f.db, auditRows); got != "" {
+		t.Errorf("audit rows = %q for a change that failed", got)
+	}
+	f.node.taskErr = nil
+	if err := set("Yo"); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, f.db, auditRows); got != "2|file_write|server.properties" {
+		t.Errorf("audit rows = %q", got)
+	}
+}
+
 func TestSetProperties(t *testing.T) {
 	const before = "#c\r\nmotd=Hi\r\ndifficulty=2\r\nunknown=x\r\nmax-players=20\r\n"
 	tests := []struct {

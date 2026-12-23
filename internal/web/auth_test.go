@@ -45,6 +45,7 @@ type fakeAccounts struct {
 	accountErr error // returned by every account change when set
 	adminErr   error // returned by every user-management call when set
 	grants     []panel.Grant
+	grantsErr  error       // returned by Roles when set
 	roleErr    error       // returned by GrantRole and RevokeRole when set
 	ended      atomic.Bool // every session has ended, as after a logout
 

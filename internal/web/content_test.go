@@ -2,10 +2,13 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +121,14 @@ func TestContentPage(t *testing.T) {
 	if strings.Contains(rec.Body.String(), `content/remove`) {
 		t.Error("removing is offered with nothing there")
 	}
+	wantBody(t, rec.Body.String(), `<a href="/servers/1/content?kind=datapack" aria-current="page">Data packs</a>`, `<a href="/servers/1/content?kind=mod">Mods</a>`)
+
+	p = contentPanel()
+	p.contents.Items = p.contents.Items[1:]
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+	if strings.Contains(rec.Body.String(), "Update") {
+		t.Error("updating is offered with nothing newer")
+	}
 }
 
 func TestContentKinds(t *testing.T) {
@@ -175,6 +186,41 @@ func TestSearchContent(t *testing.T) {
 	wantBody(t, rec.Body.String(), "Could not search: can&#39;t read Modrinth right now.", `data-testid="content-item"`)
 	if strings.Contains(rec.Body.String(), "502") || !strings.Contains(logs, "502") {
 		t.Errorf("the cause belongs in the log only: %s", logs)
+	}
+}
+
+func TestResultPages(t *testing.T) {
+	tests := []struct {
+		total, page         int
+		label, older, newer string // "" for none
+	}{
+		{total: 0, page: 1},
+		{total: 20, page: 1},
+		{total: 21, page: 1, label: "Page 1 of 2", newer: "2"},
+		{total: 40, page: 2, label: "Page 2 of 2", older: "1"},
+		{total: 60, page: 2, label: "Page 2 of 3", older: "1", newer: "3"},
+		{total: 20 * maxResultPage * 2, page: maxResultPage, label: "Page 500 of 500", older: "499"},
+	}
+	for _, tt := range tests {
+		a := contentAsk{srv: panel.Server{ID: 1}, kind: modrinth.Mod, form: url.Values{"q": {"a"}, "page": {strconv.Itoa(tt.page)}}}
+		link := func(page string) string {
+			if page == "" {
+				return ""
+			}
+			return "/servers/1/content?kind=mod&page=" + page + "&q=a"
+		}
+		got := resultsView(a, modrinth.Found{Total: tt.total})
+		if got.Page != tt.label || got.Older != link(tt.older) || got.Newer != link(tt.newer) {
+			t.Errorf("page %d of %d results = %+v, want %+v", tt.page, tt.total, got, tt)
+		}
+	}
+}
+
+func TestCount(t *testing.T) {
+	for give, want := range map[int]string{0: "0", 999: "999", 1000: "1.0 k", 279449: "279.4 k", 1000000: "1.0 M"} {
+		if got := count(give); got != want {
+			t.Errorf("count(%d) = %q, want %q", give, got, want)
+		}
 	}
 }
 
@@ -300,6 +346,16 @@ func TestContentTask(t *testing.T) {
 		t.Errorf("once it ended: HX-Trigger = %q, body %s; want the list told, and no more polls", got, rec.Body)
 	}
 
+	p.backupsErr = errors.New("node is away")
+	rec, logs := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod", false)
+	if rec.Code != http.StatusOK || !strings.Contains(logs, "node is away") {
+		t.Errorf("no status: %d, logs %q; want the page, and why in the log", rec.Code, logs)
+	}
+	p.backupsErr = nil
+	if _, logs := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod", false); strings.Contains(logs, "content status") {
+		t.Errorf("logs = %q with nothing wrong", logs)
+	}
+
 	p.backups.Last = nodeapi.LastTask{Task: nodeapi.TaskContent, At: time.Now(), Failed: true}
 	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod", false)
 	wantBody(t, rec.Body.String(), "The last download from Modrinth failed")
@@ -359,6 +415,12 @@ func TestUpgradeCheck(t *testing.T) {
 	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/upgrades/check?version=26.4", true)
 	wantBody(t, rec.Body.String(), `data-testid="upgrade-fits"`)
 
+	for version, want := range map[string]int{"": http.StatusNotFound, strings.Repeat("2", maxGame): http.StatusOK, strings.Repeat("2", maxGame+1): http.StatusNotFound} {
+		if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/upgrades/check?version="+version, true); rec.Code != want {
+			t.Errorf("a version of %d characters: status %d, want %d", len(version), rec.Code, want)
+		}
+	}
+
 	p.fileErr = fmt.Errorf("%w: status 502", panel.ErrModrinth)
 	rec, logs := serveAs(bobToken, p, http.MethodGet, "/servers/1/upgrades/check?version=26.4", true)
 	wantBody(t, rec.Body.String(), `data-testid="upgrade-unchecked"`)
@@ -391,5 +453,32 @@ func TestContentPageDuringATask(t *testing.T) {
 		if rec.Code != http.StatusConflict {
 			t.Errorf("%s, busy without a task: status %d, want 409", kind, rec.Code)
 		}
+	}
+}
+
+func TestContentFormTooBig(t *testing.T) {
+	p := fabricPanel(panel.RoleOwner)
+	form := url.Values{"kind": {"mod"}, "file": {strings.Repeat("x", maxContentForm)}}
+	rec, _ := request(panelHandler(p), http.MethodPost, "/servers/1/content/update", bobToken, form, nil)
+	if rec.Code != http.StatusBadRequest || len(p.tasks) != 0 || rec.Body.String() != "bad form\n" {
+		t.Errorf("status %d, body %q, asked %q; want a bare 400 and nothing", rec.Code, rec.Body, p.tasks)
+	}
+}
+
+// A role can go, and the database fail, while the server page is made: then
+// there is no page at all.
+func TestServerPageThatCannotBeMade(t *testing.T) {
+	p := fabricPanel(panel.RoleOwner)
+	p.sourceErr = panel.ErrForbidden
+	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1?upgrade=show", false); rec.Code != http.StatusForbidden || rec.Body.String() != "forbidden\n" || len(p.tasks) != 0 {
+		t.Errorf("refused the upgrades: status %d, body %q, asked %q; want a bare 403", rec.Code, rec.Body, p.tasks)
+	}
+	a := &fakeAccounts{grantsErr: errors.New("disk on fire")}
+	h := func(log *slog.Logger) http.Handler {
+		return NewHandler(Site{Port: "8080"}, fabricPanel(panel.RoleOwner), a, log)
+	}
+	rec, logs := request(h, http.MethodGet, "/servers/1", bobToken, nil, nil)
+	if rec.Code != http.StatusInternalServerError || rec.Body.String() != "internal error\n" || !strings.Contains(logs, "disk on fire") {
+		t.Errorf("no roles: status %d, body %q, logs %q; want a bare 500", rec.Code, rec.Body, logs)
 	}
 }

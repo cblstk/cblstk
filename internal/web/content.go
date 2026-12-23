@@ -388,7 +388,7 @@ func installOffer(a contentAsk, o panel.Offer) *templates.InstallOffer {
 }
 
 func projectLinks(list []modrinth.Project) []templates.Link {
-	links := make([]templates.Link, 0, len(list))
+	var links []templates.Link
 	for _, p := range list {
 		links = append(links, projectLink(p))
 	}

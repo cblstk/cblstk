@@ -66,8 +66,8 @@ func ProjectOfFile(rawURL string) (ID, bool) {
 	if err != nil || !nodeapi.ContentDownloadable(u) {
 		return "", false
 	}
-	parts := strings.Split(u.Path, "/") // "", data, the project, versions, ...
-	if len(parts) < 5 || parts[1] != "data" {
+	parts := strings.Split(u.Path, "/") // "", data, the project, versions, the version, the file
+	if len(parts) < 6 || parts[1] != "data" {
 		return "", false
 	}
 	id, err := ParseID(parts[2])

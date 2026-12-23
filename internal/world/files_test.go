@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -406,6 +407,12 @@ func TestSumsOfAFolder(t *testing.T) {
 	}
 	if got, err := sums(t, dir, "bare"); err != nil || len(got) != 0 {
 		t.Errorf("sums of an empty folder = %v, %v", got, err)
+	}
+	if os.Geteuid() != 0 { // root reads everything
+		writeWorld(t, dir, map[string]file{"locked/a.jar": {"a", 0o000}})
+		if got, err := sums(t, dir, "locked"); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("sums with a file nobody can read = %v, %v; want ErrPermission", got, err)
+		}
 	}
 	if req := (world.Request{Op: world.OpSums}); !req.Reads() {
 		t.Error("a request for sums does not count as reading")

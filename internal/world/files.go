@@ -270,10 +270,10 @@ func (w files) sums(p nodeapi.FilePath) ([]nodeapi.FileSum, error) {
 }
 
 // hash writes the file p to h, and returns its size.
-func (w files) hash(p nodeapi.FilePath, h hash.Hash) (int64, error) {
+func (w files) hash(p nodeapi.FilePath, h hash.Hash) (size int64, err error) {
 	f, _, err := w.openFile(p)
 	if err != nil {
-		return 0, err
+		return size, err
 	}
 	defer func() { _ = f.Close() }()
 	return io.Copy(h, f)
