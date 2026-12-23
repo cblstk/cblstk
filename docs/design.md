@@ -1,4 +1,4 @@
-# Design - M0 to M6
+# Design - M0 to M7
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -15,6 +15,8 @@
 	docs/plans/M5.md
 - M6: a server's files in the panel: a file manager, a `server.properties` form and cleaning up
 	after upgrades; details in docs/plans/M6.md
+- M7: mods, plugins, data packs and a resource pack from Modrinth (v0.7.0), then servers
+	created from a modpack (v0.7.1); details in docs/plans/M7.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
@@ -57,7 +59,8 @@
 | download, restore, delete a backup | | | yes | yes |
 | change sleep and backup settings | | | yes | yes |
 | see, download and change the server's files and properties, clean up | | | yes | yes |
-| create a server (with an optional owner) | | | | yes |
+| find, install, update and remove mods, plugins and packs from Modrinth (M7) | | | yes | yes |
+| create a server (with an optional owner), from a modpack too (M7) | | | | yes |
 | rename, upgrade to a newer version or build, retry an install | | | yes | yes |
 | change memory, port, Java path and arguments | | | | yes |
 | delete a server | | | | yes |
@@ -175,6 +178,19 @@
 - An owner who uploads a jar runs code: in the server's sandbox under systemd, as cblstk's own
 	user with the process runner
 
+## Content from Modrinth (M7, details in docs/plans/M7.md)
+- **Content** is what Modrinth has for a server: mods (Fabric, Forge, NeoForge), plugins (Paper),
+	data packs (every loader) and one resource pack, which players download from Modrinth
+- Nothing is stored about it: the files are the truth. The node hashes the files in a content
+	folder and the panel asks Modrinth which versions they are, so what was uploaded by hand or
+	came back with a backup is recognised too. Modrinth sees the hashes of all of them
+- Only the panel talks to Modrinth's API, never the browser. internal/modrinth reads it, as
+	internal/loaders reads the loaders' metadata
+- The node downloads, as a task: https from `cdn.modrinth.com` only, every file checked against
+	its SHA-512 before anything in the server changes. Adding works while the server runs;
+	replacing and removing need it stopped
+- A mod is code, as an uploaded jar is: it runs in the server's sandbox
+
 ## Stats (M4)
 - The node samples every server with a process every 10 s: memory (cgroup memory.current, or
 	the RSS of its processes without a memory controller), CPU, and players by a Server List
@@ -210,20 +226,16 @@
 	or `delete`
 - M6: ListFiles, ReadFile, WriteFile, MakeDir, MoveFile and RemoveFile, each with a parsed
 	`FilePath`
+- M7: SumFiles and InstallFiles; a task can be `content`. Then InstallServer with a modpack
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
-- M7 Modrinth, built on M6's file access; it knows which mods are server-side only
-	- Mods (Fabric, Forge, NeoForge), plugins (Paper) and data packs (every loader): a server's
-		owners and admins install, update and remove them
-	- A server resource pack: its URL and SHA-1 go into `server.properties` (M6's editor), and
-		players download it from Modrinth, not from cblstk
-	- Modpacks only when creating a server, so by an admin: the pack sets the loader and the
-		Minecraft version. A pack is never applied to a server that exists
-	- CurseForge is not planned: its API needs a key, which an open-source binary can't keep
-		secret, and authors can forbid downloads by other apps. Its files can be uploaded by hand
-		in M6's file manager
 - M8 OIDC login (Forgejo)
 - M9 the Docker image
+
+- Optional, if someone wants them: CurseForge (its API needs a key, which an open-source binary
+	can't keep secret, and authors can forbid downloads by other apps; its files can be uploaded
+	by hand in the file manager), applying a modpack to a server that exists or updating it,
+	automatic updates of mods, disabling a mod without removing it, and content in the CLI
 
 M8 and M9 don't depend on M7 and can move up
