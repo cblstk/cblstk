@@ -23,7 +23,7 @@ What works today:
 	on loopback or on a Unix socket, behind a TLS reverse proxy
 
 Not there yet: editing `server.properties` and other server files in the panel, installing mods
-from Modrinth, OIDC login and a Docker image.
+and plugins from Modrinth, OIDC login and a Docker image.
 
 ## Targets
 
@@ -430,7 +430,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | done, released as v0.4.0; v0.4.1 and v0.4.2 fix live backups and the backup buttons |
 | [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | done, released as v0.5.0; v0.5.2 fixes deleting servers on a system install; v0.5.3 is a security fix |
 | M6 | Server files: a `server.properties` editor and a file manager | next, no plan yet |
-| M7 | Modrinth mods and modpacks | later |
+| M7 | Modrinth: mods, plugins, data packs, resource packs and modpacks | later |
 | M8 | OIDC login (Forgejo) | later |
 | M9 | A Docker image | later |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |

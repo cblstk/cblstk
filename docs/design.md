@@ -200,6 +200,15 @@
 - M6 server files: the files unit reads and writes a world for the node; a `server.properties`
 	editor, a file manager, and clearing what an upgrade left behind (an old jar, old libraries)
 - M7 Modrinth, built on M6's file access; it knows which mods are server-side only
+	- Mods (Fabric, Forge, NeoForge), plugins (Paper) and data packs (every loader): a server's
+		owners and admins install, update and remove them
+	- A server resource pack: its URL and SHA-1 go into `server.properties` (M6's editor), and
+		players download it from Modrinth, not from cblstk
+	- Modpacks only when creating a server, so by an admin: the pack sets the loader and the
+		Minecraft version. A pack is never applied to a server that exists
+	- CurseForge is not planned: its API needs a key, which an open-source binary can't keep
+		secret, and authors can forbid downloads by other apps. Its files can be uploaded by hand
+		in M6's file manager
 - M8 OIDC login (Forgejo)
 - M9 the Docker image
 
