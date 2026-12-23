@@ -80,18 +80,20 @@ templ fileRow(f FileRow) {
 				{ f.Name }
 			}
 		</td>
-		<td>{ f.Size }</td>
-		<td>{ f.Modified }</td>
-		<td class="actions">
-			if f.EditURL != "" {
-				<a href={ templ.URL(f.EditURL) } data-testid="file-edit">Edit</a>
-			}
-			if f.DownloadURL != "" {
-				<a href={ templ.URL(f.DownloadURL) } download data-testid="file-download">Download</a>
-			}
-			if f.ItemURL != "" {
-				<a href={ templ.URL(f.ItemURL) } data-testid="file-item">Rename or delete</a>
-			}
+		<td class="nowrap">{ f.Size }</td>
+		<td class="nowrap">{ f.Modified }</td>
+		<td>
+			<div class="actions">
+				if f.EditURL != "" {
+					<a href={ templ.URL(f.EditURL) } data-testid="file-edit">Edit</a>
+				}
+				if f.DownloadURL != "" {
+					<a href={ templ.URL(f.DownloadURL) } download data-testid="file-download">Download</a>
+				}
+				if f.ItemURL != "" {
+					<a href={ templ.URL(f.ItemURL) } data-testid="file-item">Rename or delete</a>
+				}
+			</div>
 		</td>
 	</tr>
 }
