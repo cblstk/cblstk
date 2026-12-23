@@ -1,0 +1,395 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+)
+
+// The fake panel's content: each call is recorded in f.tasks, reads too,
+// and answers f.fileErr, or as the test has set.
+
+func (f *fakePanel) Content(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind) (panel.ContentList, error) {
+	return f.contents, f.fileTask(ctx, by, id, "content %s", k)
+}
+
+func (f *fakePanel) FindContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, query string, page int) (modrinth.Found, error) {
+	if err := f.fileTask(ctx, by, id, "find %s %q %d", k, query, page); err != nil {
+		return modrinth.Found{}, err
+	}
+	return f.found, f.findErr
+}
+
+func (f *fakePanel) OfferContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) (panel.Offer, error) {
+	return f.offer, f.fileTask(ctx, by, id, "offer %s %s %s", k, project, version)
+}
+
+// change is fileTask for a change, which can fail while the page can be read.
+func (f *fakePanel) change(ctx context.Context, by panel.Actor, id int64, format string, args ...any) error {
+	if err := f.fileTask(ctx, by, id, format, args...); err != nil {
+		return err
+	}
+	return f.changeErr
+}
+
+func (f *fakePanel) InstallContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) error {
+	return f.change(ctx, by, id, "install %s %s %s", k, project, version)
+}
+
+func (f *fakePanel) UpdateContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error {
+	return f.change(ctx, by, id, "update %s %q", k, files)
+}
+
+func (f *fakePanel) RemoveContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error {
+	return f.change(ctx, by, id, "remove %s %q", k, files)
+}
+
+func (f *fakePanel) ResourcePack(ctx context.Context, by panel.Actor, id int64) (panel.ResourcePack, error) {
+	return f.pack, f.fileTask(ctx, by, id, "pack")
+}
+
+func (f *fakePanel) SetResourcePack(ctx context.Context, by panel.Actor, id int64, project, version modrinth.ID, require bool) error {
+	return f.change(ctx, by, id, "set pack %s %s %t", project, version, require)
+}
+
+func (f *fakePanel) RemoveResourcePack(ctx context.Context, by panel.Actor, id int64) error {
+	return f.change(ctx, by, id, "remove pack")
+}
+
+func (f *fakePanel) CheckUpgrade(ctx context.Context, by panel.Actor, id int64, game string) (panel.UpgradeCheck, error) {
+	return f.check, f.fileTask(ctx, by, id, "check %s", game)
+}
+
+func aVersion(id, number string, c modrinth.Channel) modrinth.Version {
+	return modrinth.Version{ID: modrinth.ID(id), Project: "aaaaaaaa", Number: number, Channel: c, Published: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+}
+
+// contentPanel is a server with one mod to update, one that is current, and
+// one nobody knows.
+func contentPanel() *fakePanel {
+	p := fabricPanel(panel.RoleOwner)
+	p.contents.Items = []panel.Item{
+		{File: "a&b.jar", Size: 2048, Project: modrinth.Project{ID: "aaaaaaaa", Title: "Mod <A>", Side: modrinth.SideBoth}, Version: aVersion("aversio1", "1.0", modrinth.Release), Fits: true, Update: aVersion("aversio2", "2.0", modrinth.Release)},
+		{File: "c.jar", Size: 5, Project: modrinth.Project{ID: "cccccccc", Title: "Mod C", Side: modrinth.SideServer}, Version: aVersion("cversio1", "7", modrinth.Beta)},
+		{File: "own.jar", Size: 5},
+	}
+	return p
+}
+
+func TestContentPage(t *testing.T) {
+	p := contentPanel()
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !slices.Equal(p.tasks, []string{"content mod"}) {
+		t.Fatalf("status %d, asked %q; want the mods and no search", rec.Code, p.tasks)
+	}
+	wantBody(t, body,
+		"Mod &lt;A&gt;", `href="https://modrinth.com/project/aaaaaaaa"`, "2.0 KiB", "players need it too", "server only", "7 (beta)",
+		`name="file" value="a&amp;b.jar"`, `name="kind" value="mod"`, `href="/servers/1/content?kind=datapack"`, `href="/servers/1/content?kind=resourcepack"`,
+		`action="/servers/1/content/update"`, `formaction="/servers/1/content/remove"`, "Update all (1)",
+	)
+	for what, want := range map[string]int{"content-item": 3, "content-update": 1, "content-misfit": 1, "content-unknown": 1, "content-running": 0, "content-result": 0, "content-task": 0} {
+		if got := strings.Count(body, `data-testid="`+what+`"`); got != want {
+			t.Errorf("%d %s, want %d", got, what, want)
+		}
+	}
+
+	p.contents.Offline, p.servers[0].State = true, nodeapi.StateRunning
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod", false)
+	body = rec.Body.String()
+	wantBody(t, body, `data-testid="content-offline"`, `data-testid="content-running"`)
+	if strings.Contains(body, `data-testid="content-misfit"`) || strings.Contains(body, `data-testid="content-unknown"`) {
+		t.Error("with Modrinth down, the page claims to know what fits")
+	}
+
+	p = fabricPanel(panel.RoleOwner)
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=datapack", false)
+	wantBody(t, rec.Body.String(), `data-testid="no-content"`)
+	if strings.Contains(rec.Body.String(), `content/remove`) {
+		t.Error("removing is offered with nothing there")
+	}
+}
+
+func TestContentKinds(t *testing.T) {
+	for loader, want := range map[loaders.Loader]string{loaders.Paper: "content plugin", loaders.Vanilla: "content datapack"} {
+		p := fabricPanel(panel.RoleOwner)
+		p.servers[0].Software.Loader = loader
+		serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+		if !slices.Equal(p.tasks, []string{want}) {
+			t.Errorf("%s: asked %q, want %q", loader, p.tasks, want)
+		}
+		rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1", false)
+		wantBody(t, rec.Body.String(), `data-testid="content-link"`)
+	}
+	p := fabricPanel(panel.RoleOwner)
+	p.servers[0].Software = loaders.Pinned{}
+	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false); rec.Code != http.StatusNotFound {
+		t.Errorf("a jar of the server's own: status %d, want 404", rec.Code)
+	}
+	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1", false); strings.Contains(rec.Body.String(), `data-testid="content-link"`) {
+		t.Error("a jar of the server's own: content is offered")
+	}
+}
+
+func TestSearchContent(t *testing.T) {
+	p := contentPanel()
+	p.found = modrinth.Found{Total: 45, Projects: []modrinth.Project{
+		{ID: "dddddddd", Title: "<D>", Description: "does & makes", Side: modrinth.SideAny, Downloads: 1234567},
+		{ID: "eeeeeeee", Title: "E", Side: modrinth.SidePlayers, Downloads: 12},
+	}}
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod&q=a+%22b%22&page=2", false)
+	if !slices.Contains(p.tasks, `find mod "a \"b\"" 2`) {
+		t.Errorf("asked %q", p.tasks)
+	}
+	wantBody(t, rec.Body.String(),
+		"&lt;D&gt;", "does &amp; makes", "1.2 M downloads", "12 downloads", "Page 2 of 3",
+		`href="/servers/1/content/offer?kind=mod&amp;project=dddddddd"`,
+		`href="/servers/1/content?kind=mod&amp;page=1&amp;q=a+%22b%22"`, `href="/servers/1/content?kind=mod&amp;page=3&amp;q=a+%22b%22"`,
+		`name="q" value="a &#34;b&#34;"`,
+	)
+
+	for page, want := range map[string]string{"": "1", "x": "1", "-3": "1", "0": "1", "99999999999999999999": "1", "500": "500", "501": "500"} {
+		p := contentPanel()
+		serveAs(bobToken, p, http.MethodGet, "/servers/1/content?q=&page="+page, false)
+		if !slices.Contains(p.tasks, `find mod "" `+want) {
+			t.Errorf("page %q: asked %q, want page %s", page, p.tasks, want)
+		}
+	}
+
+	p.found = modrinth.Found{}
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?q=x", false)
+	wantBody(t, rec.Body.String(), `data-testid="no-results"`)
+
+	p.findErr = fmt.Errorf("%w: status 502", panel.ErrModrinth)
+	rec, logs := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?q=x", false)
+	wantBody(t, rec.Body.String(), "Could not search: can&#39;t read Modrinth right now.", `data-testid="content-item"`)
+	if strings.Contains(rec.Body.String(), "502") || !strings.Contains(logs, "502") {
+		t.Errorf("the cause belongs in the log only: %s", logs)
+	}
+}
+
+func TestOfferPage(t *testing.T) {
+	offer := panel.Offer{
+		Project:  modrinth.Project{ID: "aaaaaaaa", Title: "Mod A", Description: "does & makes", Side: modrinth.SideBoth},
+		Versions: []modrinth.Version{aVersion("aversio3", "3.0", modrinth.Beta), aVersion("aversio2", "2.0", modrinth.Release)},
+		Version:  aVersion("aversio2", "2.0", modrinth.Release), Installed: aVersion("aversio1", "1.0", modrinth.Release), Replaces: "a.jar",
+		Needs:     []panel.Need{{Project: modrinth.Project{ID: "bbbbbbbb", Title: "Lib B"}, Version: aVersion("bversio1", "0.9", modrinth.Release)}},
+		Missing:   []modrinth.Project{{ID: "mmmmmmmm", Title: "Gone M"}},
+		Conflicts: []modrinth.Project{{ID: "xxxxxxxx", Title: "Foe X"}},
+	}
+	p := fabricPanel(panel.RoleOwner)
+	p.offer = offer
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/offer?kind=mod&project=aaaaaaaa&version=aversio2", false)
+	if rec.Code != http.StatusOK || !slices.Equal(p.tasks, []string{"offer mod aaaaaaaa aversio2"}) {
+		t.Fatalf("status %d, asked %q", rec.Code, p.tasks)
+	}
+	wantBody(t, rec.Body.String(),
+		"does &amp; makes", "players need it too", `<option value="aversio3">3.0 (beta)</option>`, `<option value="aversio2" selected>2.0</option>`,
+		"Lib B", "0.9", "Gone M", "Foe X", "a.jar", `data-testid="offer-needs"`, `data-testid="offer-missing"`, `data-testid="offer-conflicts"`,
+		`action="/servers/1/content/install"`, `name="project" value="aaaaaaaa"`, `name="version" value="aversio2"`, ">Replace 1.0 with 2.0<",
+	)
+
+	const install = `data-testid="offer-install"`
+	tests := []struct {
+		name  string
+		spoil func(*panel.Offer)
+		want  string
+	}{
+		{name: "only betas", spoil: func(o *panel.Offer) { o.Version = modrinth.Version{} }, want: `data-testid="offer-no-release"`},
+		{name: "nothing fits", spoil: func(o *panel.Offer) { o.Version, o.Versions = modrinth.Version{}, nil }, want: `data-testid="offer-nothing"`},
+		{name: "installed", spoil: func(o *panel.Offer) { o.Installed = o.Version }, want: `data-testid="offer-installed"`},
+	}
+	for _, tt := range tests {
+		p.offer = offer
+		tt.spoil(&p.offer)
+		rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/offer?kind=mod&project=aaaaaaaa", false)
+		wantBody(t, rec.Body.String(), tt.want)
+		if strings.Contains(rec.Body.String(), install) {
+			t.Errorf("%s: installing is offered", tt.name)
+		}
+	}
+
+	p.offer = offer
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content/offer?kind=resourcepack&project=aaaaaaaa", false)
+	wantBody(t, rec.Body.String(), `name="require" value="yes"`, install)
+
+	p.fileErr = fmt.Errorf("versions: %w", modrinth.ErrNotFound)
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content/offer?kind=mod&project=aaaaaaaa", false)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("a project that is gone: status %d, want 404", rec.Code)
+	}
+}
+
+func TestChangeContent(t *testing.T) {
+	kind := func(k string, more url.Values) url.Values {
+		form := url.Values{"kind": {k}}
+		for key, v := range more {
+			form[key] = v
+		}
+		return form
+	}
+	chosen := url.Values{"project": {"aaaaaaaa"}, "version": {"aversio2"}}
+	tests := []struct {
+		name, path, want, notice string
+		form                     url.Values
+	}{
+		{name: "install", path: "install", form: kind("mod", chosen), want: "install mod aaaaaaaa aversio2", notice: "Installing"},
+		{name: "a pack", path: "install", form: kind("resourcepack", chosen), want: "set pack aaaaaaaa aversio2 false", notice: "next start"},
+		{name: "a required pack", path: "install", form: kind("resourcepack", url.Values{"project": {"aaaaaaaa"}, "version": {"aversio2"}, "require": {"yes"}}), want: "set pack aaaaaaaa aversio2 true", notice: "next start"},
+		{name: "update", path: "update", form: kind("mod", url.Values{"file": {"a.jar", "b.jar"}}), want: `update mod ["a.jar" "b.jar"]`, notice: "Updating"},
+		{name: "remove", path: "remove", form: kind("datapack", url.Values{"file": {"a.zip"}}), want: `remove datapack ["a.zip"]`, notice: "Removed a.zip."},
+		{name: "remove the pack", path: "remove", form: kind("resourcepack", nil), want: "remove pack", notice: "next start"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := fabricPanel(panel.RoleOwner)
+			rec, _ := request(panelHandler(p), http.MethodPost, "/servers/1/content/"+tt.path, bobToken, tt.form, nil)
+			if rec.Code != http.StatusOK || len(p.tasks) == 0 || p.tasks[0] != tt.want {
+				t.Errorf("status %d, asked %q; want %q", rec.Code, p.tasks, tt.want)
+			}
+			wantBody(t, rec.Body.String(), `data-testid="content-notice"`, tt.notice)
+
+			p = fabricPanel(panel.RoleOwner)
+			p.changeErr = fmt.Errorf("x: %w", nodeapi.ErrRunning)
+			rec, _ = request(panelHandler(p), http.MethodPost, "/servers/1/content/"+tt.path, bobToken, tt.form, nil)
+			if rec.Code != http.StatusConflict || strings.Contains(rec.Body.String(), `data-testid="content-notice"`) {
+				t.Errorf("refused: status %d, want 409 and no notice", rec.Code)
+			}
+			wantBody(t, rec.Body.String(), `data-testid="content-error"`, "server is running: stop it first.")
+		})
+	}
+}
+
+func TestResourcePackPage(t *testing.T) {
+	p := fabricPanel(panel.RoleOwner)
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=resourcepack", false)
+	wantBody(t, rec.Body.String(), `data-testid="no-content"`)
+
+	p.pack = panel.ResourcePack{URL: "https://example.com/p.zip", Require: true}
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=resourcepack", false)
+	wantBody(t, rec.Body.String(), `data-testid="pack"`, "https://example.com/p.zip", "can&#39;t join", `action="/servers/1/content/remove"`)
+
+	p.pack.Project = modrinth.Project{ID: "aaaaaaaa", Title: "Pack A"}
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=resourcepack", false)
+	wantBody(t, rec.Body.String(), "Pack A", `href="https://modrinth.com/project/aaaaaaaa"`)
+}
+
+func TestContentTask(t *testing.T) {
+	p := contentPanel()
+	p.backups.Task = nodeapi.TaskContent
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod", false)
+	wantBody(t, rec.Body.String(), `data-testid="content-task"`, `hx-get="/servers/1/content/task?kind=mod"`, `hx-trigger="every 2s"`, `hx-trigger="content-changed from:body"`, "Downloading from Modrinth...")
+
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content/task?kind=mod", true)
+	if rec.Header().Get("HX-Trigger") != "" || !strings.Contains(rec.Body.String(), `data-testid="content-task"`) {
+		t.Errorf("while it runs: headers %v, body %s; want the block again", rec.Header(), rec.Body)
+	}
+	p.backups.Task = nodeapi.TaskNone
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content/task?kind=mod", true)
+	if got := rec.Header().Get("HX-Trigger"); got != "content-changed" || strings.Contains(rec.Body.String(), "hx-get") {
+		t.Errorf("once it ended: HX-Trigger = %q, body %s; want the list told, and no more polls", got, rec.Body)
+	}
+
+	p.backups.Last = nodeapi.LastTask{Task: nodeapi.TaskContent, At: time.Now(), Failed: true}
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod", false)
+	wantBody(t, rec.Body.String(), "The last download from Modrinth failed")
+	p.backups.Last.Task = nodeapi.TaskBackup
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod", false)
+	if strings.Contains(rec.Body.String(), "The last") {
+		t.Error("the page tells of a backup")
+	}
+}
+
+func TestContentRefusesBadInput(t *testing.T) {
+	for _, target := range []string{
+		"/servers/1/content?kind=plugin", "/servers/1/content/task?kind=x", "/servers/1/content/offer?kind=mod",
+		"/servers/1/content/offer?kind=mod&project=../x", "/servers/1/content/offer?kind=mod&project=aaaaaaaa&version=a%2Fb",
+	} {
+		p := fabricPanel(panel.RoleOwner)
+		if rec, _ := serveAs(bobToken, p, http.MethodGet, target, false); rec.Code != http.StatusNotFound || len(p.tasks) != 0 {
+			t.Errorf("GET %s: status %d, asked %q; want 404 and nothing", target, rec.Code, p.tasks)
+		}
+	}
+	for path, form := range map[string]url.Values{
+		"install": {"kind": {"mod"}, "project": {"aaaaaaaa"}, "version": {"../"}},
+		"update":  {"kind": {"plugin"}, "file": {"a.jar"}},
+		"remove":  {"file": {"a.jar"}},
+	} {
+		p := fabricPanel(panel.RoleOwner)
+		if rec, _ := request(panelHandler(p), http.MethodPost, "/servers/1/content/"+path, bobToken, form, nil); rec.Code != http.StatusNotFound || len(p.tasks) != 0 {
+			t.Errorf("POST %s: status %d, asked %q; want 404 and nothing", path, rec.Code, p.tasks)
+		}
+	}
+}
+
+func TestUpgradeCheck(t *testing.T) {
+	const lazy = `hx-get="/servers/1/upgrades/check"`
+	p := fabricPanel(panel.RoleOwner)
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/upgrades", true)
+	wantBody(t, rec.Body.String(), lazy, `hx-trigger="load, change from:closest form"`)
+	if len(p.tasks) != 0 {
+		t.Errorf("the form waited for %q", p.tasks)
+	}
+
+	p.check = panel.UpgradeCheck{Misfits: []string{"Mod <A>"}, Unknown: []string{"own.jar"}}
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/upgrades/check?version=26.4&loader=fabric", true)
+	if !slices.Equal(p.tasks, []string{"check 26.4"}) {
+		t.Errorf("asked %q", p.tasks)
+	}
+	wantBody(t, rec.Body.String(), lazy, `hx-trigger="change from:closest form"`, "Mod &lt;A&gt;", "own.jar", "26.4")
+
+	// Without JavaScript the page has it at once, for the version it shows.
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1?upgrade=show", false)
+	wantBody(t, rec.Body.String(), `data-testid="upgrade-misfit"`)
+	if !slices.Contains(p.tasks[1:], "check 26.4") {
+		t.Errorf("asked %q", p.tasks)
+	}
+
+	p.check = panel.UpgradeCheck{}
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/upgrades/check?version=26.4", true)
+	wantBody(t, rec.Body.String(), `data-testid="upgrade-fits"`)
+
+	p.fileErr = fmt.Errorf("%w: status 502", panel.ErrModrinth)
+	rec, logs := serveAs(bobToken, p, http.MethodGet, "/servers/1/upgrades/check?version=26.4", true)
+	wantBody(t, rec.Body.String(), `data-testid="upgrade-unchecked"`)
+	if rec.Code != http.StatusOK || !strings.Contains(logs, "502") {
+		t.Errorf("Modrinth down: status %d, logs %q", rec.Code, logs)
+	}
+	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1?upgrade=show", false); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `data-testid="upgrade"`) {
+		t.Errorf("Modrinth down blocks the upgrade form: status %d", rec.Code)
+	}
+}
+
+// While the node runs a task it lists no files. The page that has just
+// started one must not call that a failure.
+func TestContentPageDuringATask(t *testing.T) {
+	busy := fmt.Errorf("sum files: %w", nodeapi.ErrBusy)
+	for _, kind := range []string{"mod", "resourcepack"} {
+		p := contentPanel()
+		p.backups.Task, p.fileErr = nodeapi.TaskContent, busy
+		rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind="+kind, false)
+		body := rec.Body.String()
+		wantBody(t, body, `data-testid="content-task"`, `data-testid="content-later"`, `hx-trigger="content-changed from:body"`)
+		if rec.Code != http.StatusOK || strings.Contains(body, `data-testid="content-error"`) || strings.Contains(body, `data-testid="no-content"`) {
+			t.Errorf("%s: status %d; want 200, and neither an error nor an empty list", kind, rec.Code)
+		}
+
+		// Nothing would ever bring the list back here, so the user must know.
+		p.backups.Task = nodeapi.TaskNone
+		rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind="+kind, false)
+		wantBody(t, rec.Body.String(), `data-testid="content-error"`)
+		if rec.Code != http.StatusConflict {
+			t.Errorf("%s, busy without a task: status %d, want 409", kind, rec.Code)
+		}
+	}
+}

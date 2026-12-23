@@ -15,6 +15,7 @@ import (
 	"github.com/a-h/templ"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
@@ -55,6 +56,16 @@ type Panel interface {
 	CleanUp(ctx context.Context, by panel.Actor, id int64) error
 	Properties(ctx context.Context, by panel.Actor, id int64) (panel.Properties, error)
 	SetProperties(ctx context.Context, by panel.Actor, id int64, sum string, values map[string]string) error
+	Content(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind) (panel.ContentList, error)
+	FindContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, query string, page int) (modrinth.Found, error)
+	OfferContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) (panel.Offer, error)
+	InstallContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) error
+	UpdateContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error
+	RemoveContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error
+	ResourcePack(ctx context.Context, by panel.Actor, id int64) (panel.ResourcePack, error)
+	SetResourcePack(ctx context.Context, by panel.Actor, id int64, project, version modrinth.ID, require bool) error
+	RemoveResourcePack(ctx context.Context, by panel.Actor, id int64) error
+	CheckUpgrade(ctx context.Context, by panel.Actor, id int64, game string) (panel.UpgradeCheck, error)
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)
 }
@@ -90,6 +101,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/settings", p.changeSettings)
 	mux.HandleFunc("POST /servers/{id}/edit", p.editServer)
 	mux.HandleFunc("GET /servers/{id}/upgrades", p.serverUpgrades)
+	mux.HandleFunc("GET /servers/{id}/upgrades/check", p.checkUpgrade)
 	mux.HandleFunc("GET /servers/{id}/install", p.serverInstall)
 	mux.HandleFunc("POST /servers/{id}/install", p.retryInstall)
 	mux.HandleFunc("POST /servers/{id}/delete", p.deleteServer)
@@ -105,6 +117,12 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/files/cleanup", p.cleanUpFiles)
 	mux.HandleFunc("GET /servers/{id}/properties", p.serverProperties)
 	mux.HandleFunc("POST /servers/{id}/properties", p.setProperties)
+	mux.HandleFunc("GET /servers/{id}/content", p.serverContent)
+	mux.HandleFunc("GET /servers/{id}/content/task", p.contentStatus)
+	mux.HandleFunc("GET /servers/{id}/content/offer", p.offerContent)
+	mux.HandleFunc("POST /servers/{id}/content/install", p.installContent)
+	mux.HandleFunc("POST /servers/{id}/content/update", p.updateContent)
+	mux.HandleFunc("POST /servers/{id}/content/remove", p.removeContent)
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -160,11 +178,18 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	access := notes.access
 	if panel.Can(by, srv.Role, panel.RoleOwner) {
 		page.FilesURL, page.PropsURL = serverURL(srv.ID)+"/files", propertiesURL(srv.ID)
+		if first := firstKind(srv.Software.Loader); first != "" {
+			page.Content = templates.Link{Label: kindLabels[first], URL: contentURL(srv.ID, "", first, nil)}
+		}
 		edit := p.editView(r, srv, notes.edit)
 		if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {
 			upgrade, ok := p.upgrade(w, r, srv)
 			if !ok {
 				return
+			}
+			if game := chosen(upgrade.Software.Versions); game != "" {
+				c, err := p.panel.CheckUpgrade(r.Context(), by, srv.ID, game)
+				upgrade.Check = p.upgradeCheck(srv, game, c, err)
 			}
 			edit.Upgrade = &upgrade
 		}

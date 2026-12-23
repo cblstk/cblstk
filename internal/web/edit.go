@@ -132,6 +132,7 @@ func (p *pages) upgrade(w http.ResponseWriter, r *http.Request, srv panel.Server
 	base := serverURL(srv.ID)
 	return templates.UpgradeView{
 		URL:      base + "/edit",
+		Check:    pendingCheck(srv.ID),
 		Software: p.versionsView(r, srv.Software.Loader, base+"/upgrades", list, err, r.URL.Query().Get(fieldVersion)),
 	}, true
 }

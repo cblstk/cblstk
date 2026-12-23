@@ -210,6 +210,16 @@ func options(values []string, selected string) []templates.Option {
 	return list
 }
 
+// chosen is the value of list that is selected, "" if none is.
+func chosen(list []templates.Option) string {
+	for _, o := range list {
+		if o.Selected {
+			return o.Value
+		}
+	}
+	return ""
+}
+
 // needsJava says which Java a Minecraft version needs, or "" if that is not
 // known: it is a hint, so a failure is only logged.
 func (p *pages) needsJava(r *http.Request, version string) string {

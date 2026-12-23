@@ -74,6 +74,7 @@ type ServerPage struct {
 	CanCommand bool          // the user may send console commands: show the input
 	FilesURL   string        // "" unless the user may see the server's files
 	PropsURL   string        // its server.properties, for the same users
+	Content    Link          // its mods, plugins or data packs, for the same users; empty for a jar of its own
 	Backups    *BackupsView  // nil unless the user may see the server's backups
 	Edit       *EditView     // nil unless the user may change the server
 	Settings   *SettingsView // nil unless the user may change the server's settings
@@ -114,6 +115,7 @@ type MachineView struct {
 type UpgradeView struct {
 	URL      string // POST version
 	Software SoftwareView
+	Check    UpgradeCheckView // of the chosen version
 }
 
 // InstallView is a server's install block.

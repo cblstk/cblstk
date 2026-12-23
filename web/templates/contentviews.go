@@ -1,0 +1,128 @@
+package templates
+
+// ContentPage is a server's content of one kind, and a search for more, for
+// its owners and admins.
+type ContentPage struct {
+	Server  Link
+	Title   string
+	Kinds   []Tab
+	Kind    string // for the forms
+	URL     string // GET kind, q and page
+	Running bool   // the server has a process: say what that means
+	Notice  string // what the last change did
+	Error   string // why the last change, or a lookup, failed
+	Task    ContentTaskView
+	List    ContentListView
+	Query   string
+	Results *ResultsView // nil unless something was searched for
+}
+
+// Tab is a link to one of several pages, one of which is shown.
+type Tab struct {
+	Link
+	Current bool
+}
+
+// ContentTaskView is what the node is doing with a server's files.
+type ContentTaskView struct {
+	URL    string // GET: a fresh ContentTaskView, every 2 s while Task is set
+	Task   string // what it is doing, if anything
+	Last   string // how the last download ended, if there was one
+	Failed bool   // it failed
+}
+
+// ContentListView is what a server has: rows, or for a resource pack Pack.
+type ContentListView struct {
+	URL       string // GET: a page with a fresh ContentListView, when a task has ended
+	Kind      string
+	Rows      []ContentRow
+	Empty     string // what to say when there is nothing; "" if that is not known
+	Later     bool   // the files can't be read until the task that runs has ended
+	Offline   bool   // Modrinth can't be read, so rows say nothing about versions
+	Updates   []string
+	UpdateAll string // the label of the button that updates them; "" for none
+	UpdateURL string // POST kind and file, one or more
+	RemoveURL string // POST kind and file, one or more; for a pack only kind
+	Pack      *PackView
+}
+
+// ContentRow is a file of content.
+type ContentRow struct {
+	File    string
+	Size    string
+	Project Link   // its page on Modrinth; empty for a file Modrinth doesn't know
+	Side    string // who needs it
+	Version string
+	Update  string // the newer version, if there is one
+	Misfit  string // that nothing of it fits the server
+	Unknown bool   // Modrinth doesn't know it
+}
+
+// PackView is the resource pack a server asks its players to use.
+type PackView struct {
+	Link    Link
+	Require string // whether players may refuse it
+}
+
+// ResultsView is a page of what a search found.
+type ResultsView struct {
+	Rows  []ResultRow
+	Page  string // which page this is, if there are more
+	Older string // GET: the page before, "" for none
+	Newer string // GET: the page after, "" for none
+}
+
+// ResultRow is a project a search found.
+type ResultRow struct {
+	Offer       Link // the page that installs it
+	Description string
+	Side        string
+	Downloads   string
+}
+
+// OfferPage is a project to install, and what that takes.
+type OfferPage struct {
+	Server      Link
+	Back        Link // the content of its kind
+	Project     Link // its page on Modrinth
+	Description string
+	Side        string
+	Kind        string
+	ID          string
+	URL         string   // GET kind, project and version: the offer of another version
+	Versions    []Option // to pick from
+	Problem     string   // why there is nothing to install, if so
+	ProblemID   string   // which problem, for tests
+	Install     *InstallOffer
+}
+
+// InstallOffer is the form that installs a version.
+type InstallOffer struct {
+	URL       string // POST kind, project, version, and require for a resource pack
+	Version   string
+	Button    string
+	Replaces  string // the file it replaces, if any
+	Needs     []Need
+	Missing   []Link
+	Conflicts []Link
+	Pack      bool // ask whether players may refuse it
+}
+
+// Need is a project that is installed along, in Version.
+type Need struct {
+	Project Link
+	Version string
+}
+
+// UpgradeCheckView says what of a server's content has nothing for the
+// Minecraft version chosen in the upgrade form around it.
+type UpgradeCheckView struct {
+	URL     string // GET version: a fresh UpgradeCheckView
+	Trigger string // hx-trigger
+	Status  string // that it is being checked, or can't be
+	Failed  bool
+	Fits    string // that all is well
+	Version string
+	Misfits []string
+	Unknown []string
+}

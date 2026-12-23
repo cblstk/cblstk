@@ -357,8 +357,7 @@ button:disabled {
 	outline-offset: 1px;
 }
 
-.login .hint,
-.settings .hint {
+.hint {
 	color: var(--muted);
 	font-size: 0.875rem;
 }
@@ -468,4 +467,41 @@ table.users .nowrap {
 	font-family: var(--font-console);
 	font-size: 0.875rem;
 	tab-size: 4;
+}
+
+/* Content: its kinds, the list, and what a search found. */
+.tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem;
+	margin-bottom: 1rem;
+}
+
+.tabs [aria-current] {
+	color: var(--text);
+	text-decoration: none;
+	border-bottom: 2px solid var(--accent);
+}
+
+.warning {
+	color: var(--state-waking);
+}
+
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-bottom: 1rem;
+}
+
+.results {
+	max-width: 48rem;
+	padding: 0;
+	list-style: none;
+}
+
+.results li {
+	padding: 0.5rem 0;
+	border-bottom: 1px solid var(--overlay);
+	overflow-wrap: anywhere;
 }

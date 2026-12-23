@@ -1,0 +1,332 @@
+package templates
+
+// Content is a server's mods, plugins, data packs or resource pack. Every
+// form also works without JavaScript.
+templ Content(page ContentPage) {
+	@Layout(page.Title+" of "+page.Server.Label+" - Cobblestack", nil) {
+		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
+		<h1>{ page.Title }</h1>
+		<nav class="tabs" aria-label="Kind of content" data-testid="content-kinds">
+			for _, k := range page.Kinds {
+				if k.Current {
+					<a href={ templ.URL(k.URL) } aria-current="page">{ k.Label }</a>
+				} else {
+					<a href={ templ.URL(k.URL) }>{ k.Label }</a>
+				}
+			}
+		</nav>
+		if page.Notice != "" {
+			<p class="notice" role="status" data-testid="content-notice">{ page.Notice }</p>
+		}
+		if page.Error != "" {
+			<p class="error" role="alert" data-testid="content-error">{ page.Error }</p>
+		}
+		if page.Running {
+			<p class="hint" data-testid="content-running">
+				The server is running. What you add takes effect at its next start. Updating and removing have to wait until it is stopped.
+			</p>
+		}
+		@ContentTask(page.Task)
+		@contentList(page.List)
+		<section class="settings">
+			<h2>Add from Modrinth</h2>
+			<form method="get" action={ templ.URL(page.URL) } role="search" data-testid="content-search">
+				<input type="hidden" name="kind" value={ page.Kind }/>
+				<label>
+					Search <span class="hint">(leave it empty for the most popular)</span>
+					<input type="search" name="q" value={ page.Query } maxlength="100" autocomplete="off"/>
+				</label>
+				<button type="submit">Search</button>
+			</form>
+		</section>
+		if page.Results != nil {
+			@results(*page.Results)
+		}
+	}
+}
+
+// ContentTask says what the node is doing with the server's files. It asks
+// again every 2 s while that goes on.
+templ ContentTask(v ContentTaskView) {
+	if v.Task != "" {
+		<p
+			id="content-task"
+			class="notice"
+			role="status"
+			data-testid="content-task"
+			hx-get={ templ.URL(v.URL) }
+			hx-trigger="every 2s"
+			hx-swap="outerHTML"
+		>{ v.Task }</p>
+	} else if v.Failed {
+		<p id="content-task" class="error" role="alert" data-testid="content-last">{ v.Last }</p>
+	} else if v.Last != "" {
+		<p id="content-task" class="hint" data-testid="content-last">{ v.Last }</p>
+	}
+}
+
+templ contentList(v ContentListView) {
+	<section
+		id="content-list"
+		hx-get={ templ.URL(v.URL) }
+		hx-trigger="content-changed from:body"
+		hx-select="#content-list"
+		hx-swap="outerHTML"
+	>
+		if v.Offline {
+			<p class="error" role="alert" data-testid="content-offline">
+				Modrinth can't be read right now, so these are only the files. Try again in a few minutes.
+			</p>
+		}
+		if v.Later {
+			<p class="hint" data-testid="content-later">The list is back when that is done.</p>
+		} else if v.Pack != nil {
+			@pack(*v.Pack, v)
+		} else if len(v.Rows) == 0 {
+			if v.Empty != "" {
+				<p data-testid="no-content">{ v.Empty }</p>
+			}
+		} else {
+			@contentTable(v)
+		}
+	</section>
+}
+
+templ contentTable(v ContentListView) {
+	<form method="post" action={ templ.URL(v.UpdateURL) }>
+		<input type="hidden" name="kind" value={ v.Kind }/>
+		<table class="users">
+			<thead>
+				<tr><th></th><th>Name</th><th>Version</th><th>Newer</th><th>Size</th></tr>
+			</thead>
+			<tbody>
+				for _, r := range v.Rows {
+					@contentRow(r)
+				}
+			</tbody>
+		</table>
+		<div class="buttons">
+			if v.UpdateAll != "" {
+				<button type="submit" data-testid="update-chosen">Update the chosen</button>
+			}
+			<button type="submit" formaction={ templ.URL(v.RemoveURL) } data-testid="remove-chosen">Remove the chosen</button>
+		</div>
+	</form>
+	if v.UpdateAll != "" {
+		<form method="post" action={ templ.URL(v.UpdateURL) } data-testid="update-all">
+			<input type="hidden" name="kind" value={ v.Kind }/>
+			for _, file := range v.Updates {
+				<input type="hidden" name="file" value={ file }/>
+			}
+			<button type="submit">{ v.UpdateAll }</button>
+		</form>
+	}
+}
+
+templ contentRow(r ContentRow) {
+	<tr data-testid="content-item">
+		<td><input type="checkbox" name="file" value={ r.File } aria-label={ r.File }/></td>
+		<td>
+			if r.Project.URL != "" {
+				<a href={ templ.URL(r.Project.URL) } target="_blank" rel="noopener noreferrer">{ r.Project.Label }</a>
+				<br/>
+				<span class="hint">{ r.File }</span>
+			} else {
+				{ r.File }
+			}
+			if r.Side != "" {
+				<span class="hint">{ "- " + r.Side }</span>
+			}
+		</td>
+		<td>{ r.Version }</td>
+		<td>
+			if r.Update != "" {
+				<span data-testid="content-update">{ r.Update }</span>
+			} else if r.Misfit != "" {
+				<span class="warning" data-testid="content-misfit">{ r.Misfit }</span>
+			} else if r.Unknown {
+				<span class="hint" data-testid="content-unknown">not from Modrinth</span>
+			}
+		</td>
+		<td class="nowrap">{ r.Size }</td>
+	</tr>
+}
+
+templ pack(p PackView, v ContentListView) {
+	<p data-testid="pack">
+		Players are asked for <a href={ templ.URL(p.Link.URL) } target="_blank" rel="noopener noreferrer">{ p.Link.Label }</a>. { p.Require }
+	</p>
+	<form method="post" action={ templ.URL(v.RemoveURL) }>
+		<input type="hidden" name="kind" value={ v.Kind }/>
+		<button type="submit">Ask for no pack</button>
+	</form>
+}
+
+templ results(v ResultsView) {
+	<section data-testid="content-results">
+		if len(v.Rows) == 0 {
+			<p data-testid="no-results">Nothing here for this server.</p>
+		}
+		<ul class="results">
+			for _, r := range v.Rows {
+				<li data-testid="content-result">
+					<a href={ templ.URL(r.Offer.URL) }>{ r.Offer.Label }</a>
+					<span class="hint">{ r.Downloads }</span>
+					if r.Side != "" {
+						<span class="hint">{ "- " + r.Side }</span>
+					}
+					<br/>
+					{ r.Description }
+				</li>
+			}
+		</ul>
+		if v.Page != "" {
+			<nav class="trail" aria-label="Pages of results">
+				if v.Older != "" {
+					<a href={ templ.URL(v.Older) } rel="prev">Previous</a>
+				}
+				<span>{ v.Page }</span>
+				if v.Newer != "" {
+					<a href={ templ.URL(v.Newer) } rel="next">Next</a>
+				}
+			</nav>
+		}
+	</section>
+}
+
+// Offer is a project to install: which version, and what comes with it.
+templ Offer(page OfferPage) {
+	@Layout(page.Project.Label+" - Cobblestack", nil) {
+		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
+		<h1 data-testid="offer-name">{ page.Project.Label }</h1>
+		<p>{ page.Description }</p>
+		<p>
+			if page.Side != "" {
+				<span data-testid="offer-side">{ page.Side }</span>
+				{ " - " }
+			}
+			<a href={ templ.URL(page.Project.URL) } target="_blank" rel="noopener noreferrer">About it on Modrinth</a>
+		</p>
+		<section class="settings">
+			if len(page.Versions) > 0 {
+				<form method="get" action={ templ.URL(page.URL) } data-testid="offer-versions">
+					<input type="hidden" name="kind" value={ page.Kind }/>
+					<input type="hidden" name="project" value={ page.ID }/>
+					<label>
+						Version
+						<select name="version">
+							@selectOptions(page.Versions)
+						</select>
+					</label>
+					<button type="submit">Show this version</button>
+				</form>
+			}
+			if page.Problem != "" {
+				<p class="notice" data-testid={ page.ProblemID }>{ page.Problem }</p>
+			}
+			if page.Install != nil {
+				@installOffer(page, *page.Install)
+			}
+		</section>
+	}
+}
+
+templ installOffer(page OfferPage, v InstallOffer) {
+	if len(v.Needs) > 0 {
+		<h2>Installed with it</h2>
+		<ul data-testid="offer-needs">
+			for _, n := range v.Needs {
+				<li>
+					@outside(n.Project)
+					{ " " + n.Version }
+				</li>
+			}
+		</ul>
+	}
+	if len(v.Missing) > 0 {
+		<div class="error" role="alert" data-testid="offer-missing">
+			It needs these, which have nothing for this server. It may not start without them:
+			<ul>
+				for _, l := range v.Missing {
+					<li>
+						@outside(l)
+					</li>
+				}
+			</ul>
+		</div>
+	}
+	if len(v.Conflicts) > 0 {
+		<div class="error" role="alert" data-testid="offer-conflicts">
+			It does not work together with these:
+			<ul>
+				for _, l := range v.Conflicts {
+					<li>
+						@outside(l)
+					</li>
+				}
+			</ul>
+		</div>
+	}
+	<form method="post" action={ templ.URL(v.URL) } data-testid="offer-install">
+		<input type="hidden" name="kind" value={ page.Kind }/>
+		<input type="hidden" name="project" value={ page.ID }/>
+		<input type="hidden" name="version" value={ v.Version }/>
+		if v.Pack {
+			<label class="checkbox">
+				<input type="checkbox" name="require" value="yes"/>
+				Players who refuse it can't join
+			</label>
+		}
+		if v.Replaces != "" {
+			<p class="hint">{ "This replaces " + v.Replaces + ". The server must be stopped." }</p>
+		}
+		<button type="submit">{ v.Button }</button>
+	</form>
+}
+
+// outside links a page that is not cblstk's.
+templ outside(l Link) {
+	<a href={ templ.URL(l.URL) } target="_blank" rel="noopener noreferrer">{ l.Label }</a>
+}
+
+// UpgradeCheck lists the content that has nothing for the version chosen in
+// the form around it, and does so again when another is chosen.
+templ UpgradeCheck(v UpgradeCheckView) {
+	<div
+		id="upgrade-check"
+		class="fields"
+		hx-get={ templ.URL(v.URL) }
+		hx-trigger={ v.Trigger }
+		hx-include="closest form"
+		hx-swap="outerHTML"
+	>
+		if v.Failed {
+			<p class="error" role="alert" data-testid="upgrade-unchecked">{ v.Status }</p>
+		} else if v.Status != "" {
+			<p class="hint" role="status">{ v.Status }</p>
+		}
+		if v.Fits != "" {
+			<p class="hint" data-testid="upgrade-fits">{ v.Fits }</p>
+		}
+		if len(v.Misfits) > 0 {
+			<div class="error" role="alert">
+				{ "These have no version for " + v.Version + " yet. Without them the server may not start:" }
+				<ul>
+					for _, name := range v.Misfits {
+						<li data-testid="upgrade-misfit">{ name }</li>
+					}
+				</ul>
+			</div>
+		}
+		if len(v.Unknown) > 0 {
+			<div class="hint">
+				Modrinth doesn't know these, so check them yourself:
+				<ul>
+					for _, name := range v.Unknown {
+						<li data-testid="upgrade-unknown">{ name }</li>
+					}
+				</ul>
+			</div>
+		}
+	</div>
+}
