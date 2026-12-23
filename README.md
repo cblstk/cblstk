@@ -8,15 +8,15 @@
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
 > **Status:** early development, before 1.0. Milestones M0 to M6 are done, M6 checked on a
-> Raspberry Pi 5; the latest release is v0.5.3, a [security fix](#updating). M6, server files, is
-> not in a release yet. Next is M7, Modrinth. See the [roadmap](#roadmap).
+> Raspberry Pi 5; the latest release is v0.6.0. Update if yours is older than v0.5.3, a
+> [security fix](#updating). Next is M7, Modrinth. See the [roadmap](#roadmap).
 
 What works today:
 
 - **Servers:** create, upgrade and delete them (Vanilla, Fabric, Paper, Forge, NeoForge), in the
 	panel or from the command line; start and stop them, with a live console and stats in the browser
 - **Files:** browse, edit, upload and download a server's files, and set `server.properties` in
-	a form (not in a release yet)
+	a form
 - **Users:** local accounts, two-factor login and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
@@ -341,8 +341,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless   # or the version your servers need
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.5.3/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.5.3/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.6.0/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.6.0/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -410,7 +410,7 @@ why one failed.
 ### Updating
 
 ```sh
-sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.5.3
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.6.0
 ```
 
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
@@ -460,7 +460,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M3](docs/plans/M3.md) | The systemd runner (memory limit and a dedicated user per server), servers that outlive cblstk, the panel on a Unix socket, install.sh and update.sh | done, released as v0.3.0; v0.3.1 fixes what the first install on a Pi found |
 | [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | done, released as v0.4.0; v0.4.1 and v0.4.2 fix live backups and the backup buttons |
 | [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | done, released as v0.5.0; v0.5.2 fixes deleting servers on a system install; v0.5.3 is a security fix |
-| [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | done, checked on a Raspberry Pi 5, not released yet |
+| [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | done, released as v0.6.0 |
 | M7 | Modrinth: mods, plugins, data packs, resource packs and modpacks | next, no plan yet |
 | M8 | OIDC login (Forgejo) | later |
 | M9 | A Docker image | later |
