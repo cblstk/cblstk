@@ -71,6 +71,9 @@ type API interface {
 
 	// ListFiles returns what is in the folder dir.
 	ListFiles(ctx context.Context, s Server, dir FilePath) (FileList, error)
+	// SumFiles returns the regular files in the folder dir, by name, and
+	// what each hashes to. It reads them all.
+	SumFiles(ctx context.Context, s Server, dir FilePath) ([]FileSum, error)
 	// ReadFile gives open the size of the file p, then writes the file to
 	// what open returns.
 	ReadFile(ctx context.Context, s Server, p FilePath, open FileSink) error

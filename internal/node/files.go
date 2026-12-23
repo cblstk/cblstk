@@ -25,16 +25,26 @@ type fileUse struct {
 
 // ListFiles returns what is in the folder dir of s.
 func (n *Local) ListFiles(ctx context.Context, s nodeapi.Server, dir nodeapi.FilePath) (nodeapi.FileList, error) {
+	return fileAnswer[nodeapi.FileList](ctx, n, s, world.Request{Op: world.OpList, Path: dir})
+}
+
+// SumFiles returns the regular files in the folder dir of s, and what each
+// hashes to.
+func (n *Local) SumFiles(ctx context.Context, s nodeapi.Server, dir nodeapi.FilePath) ([]nodeapi.FileSum, error) {
+	return fileAnswer[[]nodeapi.FileSum](ctx, n, s, world.Request{Op: world.OpSums, Path: dir})
+}
+
+// fileAnswer does req, which is answered in JSON, on s's files.
+func fileAnswer[T any](ctx context.Context, n *Local, s nodeapi.Server, req world.Request) (T, error) {
+	var none, answer T
 	var out bytes.Buffer
-	req := world.Request{Op: world.OpList, Path: dir}
 	if err := n.file(ctx, s, req, nil, func(int64) (io.Writer, error) { return &out, nil }); err != nil {
-		return nodeapi.FileList{}, err
+		return none, err
 	}
-	var l nodeapi.FileList
-	if err := json.Unmarshal(out.Bytes(), &l); err != nil {
-		return nodeapi.FileList{}, fmt.Errorf("list files of server %d: %w", s.ID, err)
+	if err := json.Unmarshal(out.Bytes(), &answer); err != nil {
+		return none, fmt.Errorf("%s files of server %d: %w", req.Op, s.ID, err)
 	}
-	return l, nil
+	return answer, nil
 }
 
 // ReadFile writes the file p of s to what open returns for its size.
