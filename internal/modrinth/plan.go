@@ -1,0 +1,145 @@
+package modrinth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+)
+
+// maxPlan is the most versions one install adds: far more than any mod
+// needs, but finite.
+const maxPlan = 64
+
+// ErrTooMuch means a version needs more than maxPlan others.
+var ErrTooMuch = errors.New("it needs too many other projects")
+
+// Plan is what installing a version takes.
+type Plan struct {
+	Add       []Version // the version, then what it needs that the server lacks
+	Missing   []ID      // projects it needs that have nothing for the server
+	Conflicts []ID      // projects the server has, or gets, that don't go with the others
+}
+
+// Plan works out what installing v takes on a server that has the versions
+// in have already, of any kind of content. What v needs is looked up for t:
+// the version v asks for if it says one that fits, or the newest release,
+// or the newest of any channel.
+func (c *Client) Plan(ctx context.Context, t Target, v Version, have []Version) (Plan, error) {
+	p := planner{client: c, target: t, seen: map[ID]bool{v.Project: true}}
+	for _, h := range have {
+		p.seen[h.Project] = true
+	}
+	p.plan.Add = []Version{v}
+	for i := 0; i < len(p.plan.Add); i++ { // it grows meanwhile
+		if len(p.plan.Add) > maxPlan {
+			return Plan{}, fmt.Errorf("install Modrinth version %s: %w", v.ID, ErrTooMuch)
+		}
+		for _, need := range p.plan.Add[i].Needs {
+			if err := p.add(ctx, need); err != nil {
+				return Plan{}, fmt.Errorf("what Modrinth version %s needs: %w", v.ID, err)
+			}
+		}
+	}
+	p.plan.Conflicts = conflicts(p.plan.Add, have)
+	return p.plan, nil
+}
+
+// planner is a Plan being made.
+type planner struct {
+	client *Client
+	target Target
+	seen   map[ID]bool // projects the server has, or that were looked at
+	plan   Plan
+}
+
+// add adds what need asks for to the plan, unless it is there already.
+func (p *planner) add(ctx context.Context, need Dependency) error {
+	if need.Conflict {
+		return nil
+	}
+	if need.Project == "" {
+		project, err := p.client.projectOf(ctx, need.Version)
+		if errors.Is(err, ErrNotFound) {
+			return nil // it names nothing that is still there
+		}
+		if err != nil {
+			return err
+		}
+		need.Project = project
+	}
+	if p.seen[need.Project] {
+		return nil
+	}
+	p.seen[need.Project] = true
+	list, err := p.client.Versions(ctx, need.Project, p.target)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if len(list) == 0 {
+		p.plan.Missing = append(p.plan.Missing, need.Project)
+		return nil
+	}
+	p.plan.Add = append(p.plan.Add, choose(list, need.Version))
+	return nil
+}
+
+// choose returns the version of list called want, or the newest release, or
+// the newest.
+func choose(list []Version, want ID) Version {
+	for _, v := range list {
+		if v.ID == want {
+			return v
+		}
+	}
+	if v, ok := Newest(list); ok {
+		return v
+	}
+	return list[0]
+}
+
+// projectOf returns the project a version is of.
+func (c *Client) projectOf(ctx context.Context, version ID) (ID, error) {
+	var raw rawVersion
+	if err := c.get(ctx, "/version/"+string(version), nil, &raw); err != nil {
+		return "", err
+	}
+	return ParseID(raw.ProjectID)
+}
+
+// conflicts returns the projects that a version in add doesn't go with, or
+// that don't go with one in add. A version in add replaces the one in have
+// of its project.
+func conflicts(add, have []Version) []ID {
+	added, all := projectsOf(add), projectsOf(append(add[:len(add):len(add)], have...))
+	var list []ID
+	seen := map[ID]bool{}
+	note := func(id ID) {
+		if !seen[id] {
+			seen[id] = true
+			list = append(list, id)
+		}
+	}
+	for _, v := range add {
+		for _, d := range v.Needs {
+			if d.Conflict && all[d.Project] {
+				note(d.Project)
+			}
+		}
+	}
+	for _, v := range have {
+		for _, d := range v.Needs {
+			if d.Conflict && added[d.Project] && !added[v.Project] {
+				note(v.Project)
+			}
+		}
+	}
+	return list
+}
+
+func projectsOf(list []Version) map[ID]bool {
+	ids := make(map[ID]bool, len(list))
+	for _, v := range list {
+		ids[v.Project] = true
+	}
+	return ids
+}

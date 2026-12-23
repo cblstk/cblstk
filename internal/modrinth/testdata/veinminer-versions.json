@@ -1,0 +1,59 @@
+[
+ {
+  "game_versions": [
+   "26.4",
+   "26.4.1"
+  ],
+  "loaders": [
+   "fabric",
+   "quilt"
+  ],
+  "environment": "server_only",
+  "id": "8NK9x1R9",
+  "project_id": "OhduvhIc",
+  "author_id": "BTUi4ZVT",
+  "featured": false,
+  "name": "Veinminer Fabric - 2.14.1",
+  "version_number": "2.14.1",
+  "changelog_url": null,
+  "date_published": "2026-12-08T18:29:27.221825Z",
+  "downloads": 474283,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "Ob96IsJz",
+    "hashes": {
+     "sha512": "f2afeba56c9f5cd15fd92da61470930f32f35a23f5ecb956986487c11224325aaf8c91363c02639ce3f52a3e7d1bc2160dfe47aba4327184ce5f8fdd62552ad3",
+     "sha1": "c23a7d3854fd33d1a28cf2a032bb61e22d31e856"
+    },
+    "url": "https://cdn.modrinth.com/data/OhduvhIc/versions/8NK9x1R9/veinminer-fabric-2.14.1.jar",
+    "filename": "veinminer-fabric-2.14.1.jar",
+    "primary": true,
+    "size": 994258,
+    "file_type": null
+   }
+  ],
+  "dependencies": [
+   {
+    "version_id": null,
+    "project_id": "Ha28R6CL",
+    "file_name": null,
+    "dependency_type": "required"
+   },
+   {
+    "version_id": null,
+    "project_id": "dxa0Bm8m",
+    "file_name": null,
+    "dependency_type": "optional"
+   },
+   {
+    "version_id": null,
+    "project_id": "P7dR8mSH",
+    "file_name": null,
+    "dependency_type": "required"
+   }
+  ]
+ }
+]

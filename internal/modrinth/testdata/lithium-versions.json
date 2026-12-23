@@ -1,0 +1,77 @@
+[
+ {
+  "game_versions": [
+   "26.4",
+   "26.4.1"
+  ],
+  "loaders": [
+   "fabric",
+   "quilt"
+  ],
+  "environment": "client_or_server_prefers_both",
+  "id": "8yeb3Imo",
+  "project_id": "gvQqBUqZ",
+  "author_id": "uhPSqlnd",
+  "featured": false,
+  "name": "Lithium 0.27.1 for Fabric",
+  "version_number": "mc26.4-0.27.1-fabric",
+  "changelog_url": null,
+  "date_published": "2026-12-17T17:37:09.070141Z",
+  "downloads": 412478,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "72Ke9NCp",
+    "hashes": {
+     "sha1": "990e22075068ae96cbf3c2f4400fd8e1fc893f64",
+     "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a"
+    },
+    "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/lithium-fabric-0.27.1%2Bmc26.4.jar",
+    "filename": "lithium-fabric-0.27.1+mc26.4.jar",
+    "primary": true,
+    "size": 926695,
+    "file_type": null
+   }
+  ],
+  "dependencies": []
+ },
+ {
+  "game_versions": [
+   "26.4"
+  ],
+  "loaders": [
+   "fabric",
+   "quilt"
+  ],
+  "environment": "client_or_server_prefers_both",
+  "id": "TeGISspc",
+  "project_id": "gvQqBUqZ",
+  "author_id": "uhPSqlnd",
+  "featured": false,
+  "name": "Lithium 0.27.0 for Fabric",
+  "version_number": "mc26.4-0.27.0-fabric",
+  "changelog_url": null,
+  "date_published": "2026-12-08T16:30:23.991630Z",
+  "downloads": 610503,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "riVYQnPk",
+    "hashes": {
+     "sha512": "1d0913abd81d71841010208f813e9c641a3072ee85a28f2fedc10138ac83d4a395270b624f7157431d31f73bfe2207c367ac82aa436963a62c0e69ed40ede0d6",
+     "sha1": "c7ce10c4aa6da70cfc857972bb7bfa8b6a1c9d11"
+    },
+    "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/TeGISspc/lithium-fabric-0.27.0%2Bmc26.4.jar",
+    "filename": "lithium-fabric-0.27.0+mc26.4.jar",
+    "primary": true,
+    "size": 922379,
+    "file_type": null
+   }
+  ],
+  "dependencies": []
+ }
+]
