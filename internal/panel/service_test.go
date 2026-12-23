@@ -47,7 +47,7 @@ type fakeNode struct {
 	updateErr error                     // returned by UpdateServer when set
 	updates   []nodeapi.Server          // what UpdateServer was handed
 	files     map[string]string         // in files_test.go
-	removeErr error                     // returned by RemoveFile when set
+	removeErr error                     // returned by RemoveFile for a jar when set
 }
 
 func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {

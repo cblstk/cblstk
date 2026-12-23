@@ -88,7 +88,11 @@ func (f *fakeNode) MoveFile(_ context.Context, s nodeapi.Server, from, to nodeap
 }
 
 func (f *fakeNode) RemoveFile(_ context.Context, s nodeapi.Server, p nodeapi.FilePath) error {
-	return cmp.Or(f.task("remove %d %s", s.ID, p), f.removeErr)
+	err := f.task("remove %d %s", s.ID, p)
+	if strings.HasSuffix(p.String(), ".jar") {
+		err = cmp.Or(err, f.removeErr)
+	}
+	return err
 }
 
 func sumOf(content string) string {
@@ -188,6 +192,8 @@ func TestEditText(t *testing.T) {
 		{name: "windows lines", file: "a\r\nb\r\n", wantText: "a\nb\n", typed: "a\r\nc\r\n", want: "a\r\nc\r\n"},
 		{name: "both", file: "a\r\nb\n", wantText: "a\nb\n", typed: "a\r\nb\r\n", want: "a\nb\n"},
 		{name: "not only ASCII", file: "süß", wantText: "süß", typed: "süßer", want: "süßer"},
+		{name: "one windows line", file: "a\r\n", wantText: "a\n", typed: "b\r\n", want: "b\r\n"},
+		{name: "no line ends yet", file: "a", wantText: "a", typed: "a\r\nb", want: "a\nb"},
 		{name: "empty", file: "", wantText: "", typed: "x", want: "x"},
 	}
 	for _, tt := range tests {

@@ -3,6 +3,7 @@ package panel
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -60,17 +61,24 @@ func TestLeftovers(t *testing.T) {
 			if !slices.Equal(f.node.tasks, want) {
 				t.Errorf("node calls = %q, want %q", f.node.tasks, want)
 			}
+			if got := scalar(t, f.db, `SELECT coalesce(group_concat(detail), '') FROM audit_log WHERE action = 'files_cleanup'`); got != strings.Join(tt.want, ", ") {
+				t.Errorf("audited %q, want %q", got, tt.want)
+			}
+			if got := scalar(t, f.db, `SELECT count(*) FROM audit_log`); (got == "0") != (len(tt.want) == 0) {
+				t.Errorf("%s audit rows for %q", got, tt.want)
+			}
 		})
 	}
 }
 
+// TestCleanUpStopsAtAFailure: what it had removed by then is audited.
 func TestCleanUpStopsAtAFailure(t *testing.T) {
-	f := withFiles(t, map[string]string{"fabric-server-26.2-6.jar": ""})
+	f := withFiles(t, map[string]string{"fabric-server-26.2-6.jar": "", "libraries/": ""})
 	f.node.removeErr = nodeapi.ErrRunning
 	if err := f.svc.CleanUp(t.Context(), accessActors["owner"], 1); !errors.Is(err, nodeapi.ErrRunning) {
 		t.Errorf("CleanUp: %v, want ErrRunning", err)
 	}
-	if got := scalar(t, f.db, auditRows); got != "" {
-		t.Errorf("audit rows = %q, want none", got)
+	if got := scalar(t, f.db, auditRows); got != "2|files_cleanup|libraries" {
+		t.Errorf("audit rows = %q, want the folder it removed", got)
 	}
 }

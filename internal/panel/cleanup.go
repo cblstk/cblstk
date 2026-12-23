@@ -49,8 +49,13 @@ func (s *Service) CleanUp(ctx context.Context, by Actor, id int64) error {
 		if err != nil {
 			return err
 		}
-		left := Leftovers(srv, l)
-		for _, name := range left {
+		var gone []string
+		defer func() { // also when only some of it went
+			if len(gone) > 0 {
+				s.audit(ctx, by, id, "files_cleanup", strings.Join(gone, ", "))
+			}
+		}()
+		for _, name := range Leftovers(srv, l) {
 			p, err := nodeapi.ParseFilePath(name)
 			if err != nil {
 				return err
@@ -58,9 +63,7 @@ func (s *Service) CleanUp(ctx context.Context, by Actor, id int64) error {
 			if err := s.node.RemoveFile(ctx, srv.spec(), p); err != nil {
 				return fmt.Errorf("clean up %s: %w", name, err)
 			}
-		}
-		if len(left) > 0 {
-			s.audit(ctx, by, id, "files_cleanup", strings.Join(left, ", "))
+			gone = append(gone, name)
 		}
 		return nil
 	})
