@@ -334,8 +334,8 @@ func TestOfferContent(t *testing.T) {
 	if got, err = f.svc.OfferContent(ctx, owner, 1, modrinth.Mod, projA, "aversio3"); err != nil || got.Version.ID != "aversio3" || len(got.Needs) != 1 {
 		t.Errorf("the beta that was picked = %+v, %v", got, err)
 	}
-	if got, err = f.svc.OfferContent(ctx, owner, 1, modrinth.Mod, "eeeeeeee", ""); err != nil || got.Version.ID != "" || len(got.Versions) != 1 {
-		t.Errorf("without a release = %+v, %v; want only versions to pick from", got, err)
+	if got, err = f.svc.OfferContent(ctx, owner, 1, modrinth.Mod, "eeeeeeee", ""); err != nil || got.Version.ID != "eversio1" || len(got.Versions) != 1 {
+		t.Errorf("without a release = %+v, %v; want the alpha there is", got, err)
 	}
 	for _, id := range []modrinth.ID{"bversio1", "gone0000"} {
 		if _, err = f.svc.OfferContent(ctx, owner, 1, modrinth.Mod, projA, id); !errors.Is(err, modrinth.ErrNotFound) {

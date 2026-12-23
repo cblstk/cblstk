@@ -269,18 +269,29 @@ templ Offer(page OfferPage) {
 			}
 			<a href={ templ.URL(page.Project.URL) } target="_blank" rel="noopener noreferrer">About it on Modrinth</a>
 		</p>
-		<section class="settings">
+		<section id="offer" class="settings">
 			if len(page.Versions) > 0 {
-				<form method="get" action={ templ.URL(page.URL) } data-testid="offer-versions">
+				<form
+					method="get"
+					action={ templ.URL(page.URL) }
+					data-testid="offer-versions"
+					hx-get={ templ.URL(page.URL) }
+					hx-trigger="change, submit"
+					hx-select="#offer"
+					hx-target="#offer"
+					hx-swap="outerHTML"
+					hx-replace-url="true"
+					hx-disabled-elt="#offer-install button"
+				>
 					<input type="hidden" name="kind" value={ page.Kind }/>
 					<input type="hidden" name="project" value={ page.ID }/>
 					<label>
 						Version
-						<select name="version">
+						<select id="offer-version" name="version">
 							@selectOptions(page.Versions)
 						</select>
 					</label>
-					<button type="submit">Show this version</button>
+					<noscript><button type="submit">Show this version</button></noscript>
 				</form>
 			}
 			if page.Problem != "" {
@@ -329,7 +340,10 @@ templ installOffer(page OfferPage, v InstallOffer) {
 			</ul>
 		</div>
 	}
-	<form method="post" action={ templ.URL(v.URL) } data-testid="offer-install">
+	if v.Unfinished != "" {
+		<p class="warning" role="status" data-testid="offer-unfinished">{ v.Unfinished }</p>
+	}
+	<form id="offer-install" method="post" action={ templ.URL(v.URL) } data-testid="offer-install">
 		<input type="hidden" name="kind" value={ page.Kind }/>
 		<input type="hidden" name="project" value={ page.ID }/>
 		<input type="hidden" name="version" value={ v.Version }/>

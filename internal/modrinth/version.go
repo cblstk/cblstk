@@ -129,11 +129,11 @@ func (v Version) File(k Kind) (f File, ok bool) {
 }
 
 // Newest returns the version of list to install when nobody picks one: the
-// newest release. ok is false if there is none.
+// newest release, or without a release the newest. ok is false if the list is
+// empty.
 func Newest(list []Version) (v Version, ok bool) {
-	i := slices.IndexFunc(list, func(v Version) bool { return v.Channel == Release })
-	if i < 0 {
+	if len(list) == 0 {
 		return Version{}, false
 	}
-	return list[i], true
+	return list[max(0, slices.IndexFunc(list, func(v Version) bool { return v.Channel == Release }))], true
 }

@@ -481,14 +481,45 @@ func offerPage(a contentAsk, o panel.Offer) templates.OfferPage {
 	switch {
 	case len(o.Versions) == 0:
 		page.ProblemID, page.Problem = "offer-nothing", "It has nothing for "+software+"."
-	case o.Version.ID == "":
-		page.ProblemID, page.Problem = "offer-no-release", "It has no finished release for "+software+". Choose a version above if you want one all the same."
 	case o.Version.ID == o.Installed.ID:
 		page.ProblemID, page.Problem = "offer-installed", "The server has this version."
 	default:
 		page.Install = installOffer(a, o)
+		page.Install.Unfinished = unfinished(o, software)
 	}
 	return page
+}
+
+// unfinished says what of o its authors do not call finished, "" if they do.
+func unfinished(o panel.Offer, software string) string {
+	var said []string
+	if o.Version.Channel != modrinth.Release {
+		said = append(said, "Its author calls this version "+aChannel(o.Version.Channel)+".")
+		if !slices.ContainsFunc(o.Versions, func(v modrinth.Version) bool { return v.Channel == modrinth.Release }) {
+			said[0] = "It has no finished release for " + software + " yet: its author calls this version " + aChannel(o.Version.Channel) + "."
+		}
+	}
+	var along []string
+	for _, n := range o.Needs {
+		if n.Version.Channel != modrinth.Release {
+			along = append(along, n.Project.Title+" "+versionLabel(n.Version))
+		}
+	}
+	if len(along) > 0 {
+		said = append(said, "It brings along what is not finished: "+strings.Join(along, ", ")+".")
+	}
+	if len(said) > 0 {
+		said = append(said, "It may have serious bugs: back the server up first.")
+	}
+	return strings.Join(said, " ")
+}
+
+// aChannel is c with its article.
+func aChannel(c modrinth.Channel) string {
+	if c == modrinth.Alpha {
+		return "an alpha"
+	}
+	return "a " + string(c)
 }
 
 func installOffer(a contentAsk, o panel.Offer) *templates.InstallOffer {

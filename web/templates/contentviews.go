@@ -126,7 +126,9 @@ type InstallOffer struct {
 	Needs     []Need
 	Missing   []Link
 	Conflicts []Link
-	Pack      bool // ask whether players may refuse it
+	// Unfinished says what of it is no finished release, "" if all is.
+	Unfinished string
+	Pack       bool // ask whether players may refuse it
 }
 
 // Need is a project that is installed along, in Version.

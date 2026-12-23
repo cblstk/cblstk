@@ -234,9 +234,9 @@ from [Modrinth](https://modrinth.com).
 - **Search** starts with the most popular, and can be narrowed to Modrinth's own categories. It
 	shows only what has a version for the server's software and Minecraft version, and says whether players need a mod too. Mods that do nothing on a server are left out, and so are
 	those whose authors marked them so by mistake: upload such a jar in the file manager
-- **Install** offers the newest release; a beta only if you pick it. The page before it lists
-	what the mod needs, which is installed along, and what it does not work with. It works while
-	the server runs, and counts from the next start
+- **Install** offers the newest release, or the newest beta or alpha if there is no release. The
+	page before it says so, and lists what the mod needs, which is installed along, and what it
+	does not work with. It works while the server runs, and counts from the next start
 - **Update and remove** need the server stopped. An update also installs what the new version
 	newly needs. Nothing is updated on its own
 - **Upgrading Minecraft:** the upgrade form lists what has nothing for the version you choose.

@@ -69,7 +69,7 @@ type Need struct {
 type Offer struct {
 	Project   modrinth.Project
 	Versions  []modrinth.Version // to pick from, newest first
-	Version   modrinth.Version   // the one picked; zero if none is, and then so is the rest
+	Version   modrinth.Version   // the one picked; zero if there are none, and then so is the rest
 	Installed modrinth.Version   // the one the server has, if any
 	Replaces  string             // its file
 	Needs     []Need             // what is installed along
@@ -291,7 +291,8 @@ func (s *Service) FindContent(ctx context.Context, by Actor, id int64, k modrint
 }
 
 // OfferContent says what installing project on server id takes: version, or
-// the newest release if that is "". Nothing is changed.
+// the newest release if that is "", or without a release the newest. Nothing
+// is changed.
 func (s *Service) OfferContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, project, version modrinth.ID) (Offer, error) {
 	srv, err := s.allowed(ctx, by, id, RoleOwner)
 	if err != nil {
@@ -319,7 +320,9 @@ func (s *Service) offer(ctx context.Context, sh shelf, project, version modrinth
 	if o.Versions, err = s.modrinth.Versions(ctx, project, sh.target); err != nil {
 		return Offer{}, modrinthError(err)
 	}
-	if o.Version, err = pick(o.Versions, version); err != nil {
+	if version == "" {
+		o.Version, _ = modrinth.Newest(o.Versions)
+	} else if o.Version, err = pick(o.Versions, version); err != nil {
 		return Offer{}, err
 	}
 	have := sh.of(project)
@@ -333,13 +336,8 @@ func (s *Service) offer(ctx context.Context, sh shelf, project, version modrinth
 	return o, s.name(ctx, &o, project, plan)
 }
 
-// pick returns the version of list called want, or its newest release if
-// want is "": none if it has none.
+// pick returns the version of list called want.
 func pick(list []modrinth.Version, want modrinth.ID) (modrinth.Version, error) {
-	if want == "" {
-		v, _ := modrinth.Newest(list)
-		return v, nil
-	}
 	i := slices.IndexFunc(list, func(v modrinth.Version) bool { return v.ID == want })
 	if i < 0 {
 		return modrinth.Version{}, fmt.Errorf("version %s for this server: %w", want, modrinth.ErrNotFound)

@@ -101,18 +101,16 @@ func (p *planner) projectOf(ctx context.Context, need Dependency) (ID, error) {
 	return project, err
 }
 
-// choose returns the version of list called want, or the newest release, or
-// the newest.
+// choose returns the version of list called want, or else its Newest. The
+// list is not empty.
 func choose(list []Version, want ID) Version {
 	for _, v := range list {
 		if v.ID == want {
 			return v
 		}
 	}
-	if v, ok := Newest(list); ok {
-		return v
-	}
-	return list[0]
+	v, _ := Newest(list)
+	return v
 }
 
 // projectOf returns the project a version is of.

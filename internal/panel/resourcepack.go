@@ -68,10 +68,7 @@ func (s *Service) SetResourcePack(ctx context.Context, by Actor, id int64, proje
 		if err != nil {
 			return err
 		}
-		file, ok := v.File(modrinth.ResourcePack)
-		if !ok { // no version was named, and there is no release
-			return modrinth.ErrNotFound
-		}
+		file, _ := v.File(modrinth.ResourcePack) // the client returns no version without one
 		what := file.URL()
 		if require {
 			what += " (required)"

@@ -118,6 +118,9 @@ func TestResourcePackIsForOwners(t *testing.T) {
 	if err := f.svc.SetResourcePack(ctx, CLI, 1, projR, "gone0000", false); !errors.Is(err, modrinth.ErrNotFound) {
 		t.Errorf("a version that is not there: %v, want ErrNotFound", err)
 	}
+	if err := f.svc.SetResourcePack(ctx, CLI, 1, projR, "", false); !errors.Is(err, modrinth.ErrNotFound) {
+		t.Errorf("no version: %v, want ErrNotFound: nobody was told which it would be", err)
+	}
 	f.node.taskErr = nodeapi.ErrBusy
 	if err := f.svc.SetResourcePack(ctx, CLI, 1, projR, "rversio1", false); !errors.Is(err, nodeapi.ErrBusy) {
 		t.Errorf("a busy node: %v, want ErrBusy", err)

@@ -298,8 +298,11 @@ func TestVersionsAreNewestFirstAndUsable(t *testing.T) {
 	if v, ok := Newest(got[1:]); !ok || v.ID != "older000" {
 		t.Errorf("Newest = %v, %v; want the release, which is first now", v.ID, ok)
 	}
-	if v, ok := Newest(got[:1]); ok {
-		t.Errorf("Newest of a beta = %v, want none", v.ID)
+	if v, ok := Newest(got[:1]); !ok || v.ID != got[0].ID {
+		t.Errorf("Newest of a beta = %v, %v; want it, as there is no release", v.ID, ok)
+	}
+	if v, ok := Newest(nil); ok || v.ID != "" {
+		t.Errorf("Newest of nothing = %v, want none", v.ID)
 	}
 }
 

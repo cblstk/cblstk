@@ -283,6 +283,7 @@ func TestOfferPage(t *testing.T) {
 	wantBody(t, rec.Body.String(),
 		"does &amp; makes", "players need it too", `<option value="aversio3">3.0 (beta)</option>`, `<option value="aversio2" selected>2.0</option>`,
 		"Lib B", "0.9", "Gone M", "Foe X", "a.jar", `data-testid="offer-needs"`, `data-testid="offer-missing"`, `data-testid="offer-conflicts"`,
+		`hx-get="/servers/1/content/offer"`, `hx-trigger="change, submit"`, `<noscript><button type="submit">Show this version`,
 		`action="/servers/1/content/install"`, `name="project" value="aaaaaaaa"`, `name="version" value="aversio2"`, ">Replace 1.0 with 2.0<",
 	)
 
@@ -292,7 +293,6 @@ func TestOfferPage(t *testing.T) {
 		spoil func(*panel.Offer)
 		want  string
 	}{
-		{name: "only betas", spoil: func(o *panel.Offer) { o.Version = modrinth.Version{} }, want: `data-testid="offer-no-release"`},
 		{name: "nothing fits", spoil: func(o *panel.Offer) { o.Version, o.Versions = modrinth.Version{}, nil }, want: `data-testid="offer-nothing"`},
 		{name: "installed", spoil: func(o *panel.Offer) { o.Installed = o.Version }, want: `data-testid="offer-installed"`},
 	}
@@ -304,6 +304,32 @@ func TestOfferPage(t *testing.T) {
 		if strings.Contains(rec.Body.String(), install) {
 			t.Errorf("%s: installing is offered", tt.name)
 		}
+	}
+
+	// What is not finished is said before the button that installs it.
+	alpha, beta := aVersion("bversio1", "0.9", modrinth.Alpha), aVersion("aversio3", "3.0", modrinth.Beta)
+	const unfinished = `data-testid="offer-unfinished"`
+	for _, tt := range []struct {
+		name  string
+		spoil func(*panel.Offer)
+		want  []string // none for no warning
+	}{
+		{name: "a release"},
+		{name: "a beta that was picked", spoil: func(o *panel.Offer) { o.Version = beta }, want: []string{"Its author calls this version a beta", ">Replace 1.0 with 3.0 (beta)<"}},
+		{name: "only betas", spoil: func(o *panel.Offer) { o.Version, o.Versions = beta, []modrinth.Version{beta} }, want: []string{"It has no finished release for Fabric 26.3", "a beta"}},
+		{name: "a beta brought along", spoil: func(o *panel.Offer) { o.Needs[0].Version = alpha }, want: []string{"It brings along what is not finished: Lib B 0.9 (alpha)."}},
+	} {
+		p.offer = offer
+		p.offer.Needs = slices.Clone(offer.Needs)
+		if tt.spoil != nil {
+			tt.spoil(&p.offer)
+		}
+		rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/offer?kind=mod&project=aaaaaaaa", false)
+		before, _, offered := strings.Cut(rec.Body.String(), install)
+		if got := strings.Contains(before, unfinished); !offered || got != (len(tt.want) > 0) {
+			t.Errorf("%s: a warning before the button: %v, installing offered: %v", tt.name, got, offered)
+		}
+		wantBody(t, rec.Body.String(), tt.want...)
 	}
 
 	p.offer = offer
