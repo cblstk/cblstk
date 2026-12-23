@@ -19,6 +19,9 @@ var refusals = []struct {
 	{err: ErrNotStopped}, {err: ErrNotNewer, detail: true}, {err: ErrOwnJar}, {err: ErrNotConfirmed},
 	{err: ErrSource}, {err: loaders.ErrNoBuild}, {err: loaders.ErrUnknownLoader},
 	{err: nodeapi.ErrBusy}, {err: ErrNotFound}, {err: ErrForbidden},
+	{err: nodeapi.ErrRunning}, {err: nodeapi.ErrInvalidFilePath}, {err: nodeapi.ErrNoFile}, {err: nodeapi.ErrNotFile},
+	{err: nodeapi.ErrNotFolder}, {err: nodeapi.ErrFileExists}, {err: nodeapi.ErrFileChanged},
+	{err: nodeapi.ErrFileTooBig}, {err: nodeapi.ErrNoSpace}, {err: ErrNotText},
 }
 
 // Refusal returns what to tell whoever asked for a change to a server that

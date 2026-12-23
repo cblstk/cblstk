@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -41,6 +42,7 @@ func TestServerAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	file := filePath(t, "a.txt")
 	actions := []struct {
 		name string
 		do   func(context.Context, *Service, Actor) error
@@ -93,6 +95,26 @@ func TestServerAccess(t *testing.T) {
 		}},
 		{name: "Delete", want: admin, do: func(ctx context.Context, s *Service, by Actor) error { return s.Delete(ctx, by, 1, "demo") }},
 		{name: "RetryInstall", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.RetryInstall(ctx, by, 1) }},
+		{name: "Files", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			_, err := s.Files(ctx, by, 1, nodeapi.FilePath{})
+			return err
+		}},
+		{name: "Download", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.Download(ctx, by, 1, file, func(int64) (io.Writer, error) { return io.Discard, nil })
+		}},
+		{name: "OpenText", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			_, err := s.OpenText(ctx, by, 1, file)
+			return err
+		}},
+		{name: "SaveText", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.SaveText(ctx, by, 1, file, Text{Content: "x", Sum: sumOf("a")})
+		}},
+		{name: "Upload", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.Upload(ctx, by, 1, file, true, strings.NewReader("x"))
+		}},
+		{name: "MakeDir", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.MakeDir(ctx, by, 1, file) }},
+		{name: "MoveFile", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.MoveFile(ctx, by, 1, file, file) }},
+		{name: "RemoveFile", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.RemoveFile(ctx, by, 1, file) }},
 		{name: "Upgrades", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
 			_, err := s.Upgrades(ctx, by, 1)
 			return err
@@ -101,7 +123,7 @@ func TestServerAccess(t *testing.T) {
 	for _, act := range actions {
 		for who, want := range act.want {
 			t.Run(act.name+"/"+who, func(t *testing.T) {
-				f := newEditFixture(t)
+				f := withFiles(t, map[string]string{"a.txt": "a"})
 				err := act.do(t.Context(), f.svc, accessActors[who])
 				if !errors.Is(err, want) || (want == nil && err != nil) {
 					t.Errorf("%s by %s: %v, want %v", act.name, who, err, want)
