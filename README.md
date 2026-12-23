@@ -301,8 +301,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless   # or the version your servers need
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.1/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.3.1/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.5.3/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.5.3/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -370,7 +370,7 @@ why one failed.
 ### Updating
 
 ```sh
-sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.3.1
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.5.3
 ```
 
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
