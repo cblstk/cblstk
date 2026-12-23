@@ -8,13 +8,15 @@
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
 > **Status:** early development, before 1.0. Milestones M0 to M5 are done, M5 checked on a
-> Raspberry Pi 5; the latest release is v0.5.3, a [security fix](#updating). Next is M6, server
-> files, which has not been started. See the [roadmap](#roadmap).
+> Raspberry Pi 5; the latest release is v0.5.3, a [security fix](#updating). M6, server files, is
+> written but not released yet. See the [roadmap](#roadmap).
 
 What works today:
 
 - **Servers:** create, upgrade and delete them (Vanilla, Fabric, Paper, Forge, NeoForge), in the
 	panel or from the command line; start and stop them, with a live console and stats in the browser
+- **Files:** browse, edit, upload and download a server's files, and set `server.properties` in
+	a form (not in a release yet)
 - **Users:** local accounts, two-factor login and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
@@ -22,8 +24,7 @@ What works today:
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
 	on loopback or on a Unix socket, behind a TLS reverse proxy
 
-Not there yet: editing `server.properties` and other server files in the panel, installing mods
-and plugins from Modrinth, OIDC login and a Docker image.
+Not there yet: installing mods and plugins from Modrinth, OIDC login and a Docker image.
 
 ## Targets
 
@@ -180,15 +181,43 @@ Each user sees only the servers they have a role on:
 
 - **viewer**: the server, its state, its stats and its console output
 - **operator**: also start, stop, console commands, the list of backups and Back up now
-- **owner**: also rename and upgrade the server, download, restore and delete backups, the
-	sleep and backup settings, and granting and revoking viewer and operator, in the server page's Access section
+- **owner**: also rename and upgrade the server, see and change its files and properties,
+	download, restore and delete backups, the sleep and backup settings, and granting and revoking viewer and operator, in the server page's Access section
 
 A backup holds everything in the server's directory, `server.properties` and any RCON password
-included, which is why only owners may download one.
+included, which is why only owners may download one, or see the server's files.
+
+**An owner can run code on the machine:** a jar they upload runs when the server next starts.
+Installed with systemd, it runs as that server's own user, without access to the other servers or
+the panel. With the process runner (`cblstk all` without `-runner systemd`) it runs as the user
+cblstk runs as, and can do whatever that user can. Give owner there only to people you would
+give that user's shell.
 
 Admins see and do everything on every server, create and delete servers, change their memory,
 port and Java, grant and revoke owner, and manage users on the
 Users page. Users are disabled, never deleted, so the audit log keeps who did what.
+
+## Files and properties
+
+Owners and admins find Properties and Files at the top of the server page.
+
+**Properties** is a form for the settings in `server.properties` that cblstk knows and the
+server's version has; the rest of the file is kept as it is, and can be edited as text. Before a
+server's first start the form offers a few settings that matter then, such as the world's seed.
+The port is not among them: an admin sets it on the server page.
+
+**Files** browses the server's folder. Text files up to 1 MiB open in an editor; any file can be
+downloaded, and files up to 1 GiB each uploaded, as long as 1 GiB stays free on the disk. If a
+file changed after you opened it, saving is refused and your text stays on the page. Links are
+listed but never followed.
+
+While the server runs, files can be added and edited, and take effect at its next start.
+Renaming, deleting, and changing a world or the lists Minecraft rewrites itself (operators,
+whitelist, bans) need it stopped; a world's `datapacks` folder doesn't. Changes and downloads
+are in the audit log, by path.
+
+**After an upgrade** the old jar stays, and so does what the old version unpacked. Files then
+offers to delete them. The next start unpacks or downloads again what it needs, so it takes longer.
 
 ## Stats, backups and sleep
 
@@ -280,6 +309,8 @@ server {
 		proxy_set_header Upgrade $http_upgrade;
 		proxy_set_header Connection $connection_upgrade;
 		proxy_read_timeout 1h;   # a quiet console; it reconnects after a timeout anyway
+		client_max_body_size 0;   # uploads: nginx refuses more than 1 MB; cblstk has its own limits
+		proxy_request_buffering off;   # pass an upload on as it comes, not from a temporary file
 	}
 }
 ```
