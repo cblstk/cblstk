@@ -9,10 +9,15 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
 )
 
-var _ runner.Worlds = (*Runner)(nil)
+var (
+	_ runner.Worlds = (*Runner)(nil)
+	_ runner.Files  = (*Runner)(nil)
+)
 
 // Pack has server s's files unit pack its world, and copies the backup to
 // w. It returns once the unit has ended, with an error unless the unit
@@ -32,6 +37,20 @@ func (r *Runner) Restore(ctx context.Context, s runner.Spec, backup io.Reader) e
 		}
 	}
 	return r.withFiles(ctx, s.ID, func(conn *net.UnixConn) error { return restoreFiles(conn, backup) })
+}
+
+// File has server s's files unit do what req asks in its world. What the
+// unit refuses is no failure of the unit.
+func (r *Runner) File(ctx context.Context, s runner.Spec, req world.Request, content io.Reader, open nodeapi.FileSink) error {
+	var refusal error
+	err := r.withFiles(ctx, s.ID, func(conn *net.UnixConn) (err error) {
+		refusal, err = requestFile(conn, req, content, open)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return refusal
 }
 
 // Remove has systemd remove the StateDirectory of server s's units, its
