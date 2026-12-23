@@ -515,3 +515,17 @@ func FuzzVersion(f *testing.F) {
 		}
 	})
 }
+
+func TestProjectOfFile(t *testing.T) {
+	for give, want := range map[string]ID{
+		"https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/pack.zip": lithium,
+		"https://cdn.modrinth.com/data/short/versions/8yeb3Imo/pack.zip":    "",
+		"https://cdn.modrinth.com/data/gvQqBUqZ":                            "",
+		"https://example.com/data/gvQqBUqZ/versions/8yeb3Imo/pack.zip":      "",
+		"": "",
+	} {
+		if got, ok := ProjectOfFile(give); got != want || ok != (want != "") {
+			t.Errorf("ProjectOfFile(%q) = %q, %v; want %q", give, got, ok, want)
+		}
+	}
+}

@@ -10,8 +10,6 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
-const propertiesFile = "server.properties"
-
 func propertyOf(t *testing.T, ps Properties, key string) Property {
 	t.Helper()
 	i := slices.IndexFunc(ps.Fields, func(p Property) bool { return p.Key == key })

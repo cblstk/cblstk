@@ -275,7 +275,12 @@ func (s *Service) OfferContent(ctx context.Context, by Actor, id int64, k modrin
 	if err != nil {
 		return Offer{}, err
 	}
-	sh, err := s.shelf(ctx, srv, k)
+	sh := shelf{srv: srv}
+	if k == modrinth.ResourcePack { // it is a setting, not a file
+		sh.target, err = contentTarget(srv, k)
+	} else {
+		sh, err = s.shelf(ctx, srv, k)
+	}
 	if err != nil {
 		return Offer{}, err
 	}
@@ -292,7 +297,7 @@ func (s *Service) OfferContent(ctx context.Context, by Actor, id int64, k modrin
 	have := sh.of(project)
 	o.Installed, o.Replaces = have.Version, have.File
 	var plan modrinth.Plan
-	if o.Version.ID != "" {
+	if o.Version.ID != "" && k != modrinth.ResourcePack {
 		if plan, err = s.modrinth.Plan(ctx, sh.target, o.Version, sh.versions()); err != nil {
 			return Offer{}, modrinthError(err)
 		}

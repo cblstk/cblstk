@@ -121,8 +121,10 @@ func (p Property) problem(value string) string {
 	return ""
 }
 
-// propertiesPath is where a server keeps its properties.
-func propertiesPath() (nodeapi.FilePath, error) { return nodeapi.ParseFilePath("server.properties") }
+// propertiesFile is where a server keeps its properties.
+const propertiesFile = "server.properties"
+
+func propertiesPath() (nodeapi.FilePath, error) { return nodeapi.ParseFilePath(propertiesFile) }
 
 // readProperties reads srv's server.properties, and its SHA-256: none for a
 // server without one.
@@ -193,15 +195,24 @@ func (s *Service) SetProperties(ctx context.Context, by Actor, id int64, sum str
 	if err := setAll(&f, values); err != nil {
 		return err
 	}
-	after := f.String()
-	if after == before {
+	if f.String() == before {
 		return nil
 	}
+	if err := s.storeProperties(ctx, srv, f, sum); err != nil {
+		return err
+	}
+	s.audit(ctx, by, srv.ID, "file_write", propertiesFile)
+	return nil
+}
+
+// storeProperties writes f as srv's server.properties, over the file with
+// the SHA-256 sum, or as a new one if that is "".
+func (s *Service) storeProperties(ctx context.Context, srv Server, f properties.File, sum string) error {
 	p, err := propertiesPath()
 	if err != nil {
 		return err
 	}
-	return s.writeFile(ctx, by, srv, p, nodeapi.WriteRule{Sum: sum}, strings.NewReader(after))
+	return s.node.WriteFile(ctx, srv.spec(), p, nodeapi.WriteRule{Sum: sum}, strings.NewReader(f.String()))
 }
 
 // setAll sets values in f, or returns everything wrong with them.

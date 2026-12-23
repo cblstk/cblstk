@@ -1,7 +1,9 @@
 package modrinth
 
 import (
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -56,6 +58,21 @@ type Project struct {
 
 // URL is the project's page, for people.
 func (p Project) URL() string { return "https://modrinth.com/project/" + string(p.ID) }
+
+// ProjectOfFile returns the project that the file at rawURL, on Modrinth's
+// own host, is of.
+func ProjectOfFile(rawURL string) (ID, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil || !nodeapi.ContentDownloadable(u) {
+		return "", false
+	}
+	parts := strings.Split(u.Path, "/") // "", data, the project, versions, ...
+	if len(parts) < 5 || parts[1] != "data" {
+		return "", false
+	}
+	id, err := ParseID(parts[2])
+	return id, err == nil
+}
 
 // Channel is how finished a version is.
 type Channel string
