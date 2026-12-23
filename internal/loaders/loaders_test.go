@@ -1,6 +1,7 @@
 package loaders
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -214,6 +215,8 @@ func TestResolve(t *testing.T) {
 		wantFile   string
 		wantHash   string
 		wantArgs   string
+		// How finished the build is; "" for stable.
+		wantChannel Channel
 	}{
 		{
 			name: "vanilla", giveLoader: Vanilla, giveGame: "26.4.1",
@@ -238,7 +241,7 @@ func TestResolve(t *testing.T) {
 			wantArgs: "libraries/net/minecraftforge/forge/26.3-66.1.13/unix_args.txt",
 		},
 		{
-			name: "forge, none recommended", giveLoader: Forge, giveGame: "26.4.1", wantBuild: "68.0.1",
+			name: "forge, none recommended", giveLoader: Forge, giveGame: "26.4.1", wantBuild: "68.0.1", wantChannel: Unrecommended,
 			wantURL:  "https://maven.minecraftforge.net/net/minecraftforge/forge/26.4.1-68.0.1/forge-26.4.1-68.0.1-installer.jar",
 			wantFile: "forge-26.4.1-68.0.1-installer.jar", wantHash: installerSHA1,
 			wantArgs: "libraries/net/minecraftforge/forge/26.4.1-68.0.1/unix_args.txt",
@@ -256,7 +259,7 @@ func TestResolve(t *testing.T) {
 			wantArgs: "libraries/net/neoforged/neoforge/21.1.268/unix_args.txt",
 		},
 		{
-			name: "neoforge with only betas", giveLoader: NeoForge, giveGame: "26.4.1", wantBuild: "26.4.1.5-beta",
+			name: "neoforge with only betas", giveLoader: NeoForge, giveGame: "26.4.1", wantBuild: "26.4.1.5-beta", wantChannel: Beta,
 			wantURL:  "https://maven.neoforged.net/releases/net/neoforged/neoforge/26.4.1.5-beta/neoforge-26.4.1.5-beta-installer.jar",
 			wantFile: "neoforge-26.4.1.5-beta-installer.jar", wantHash: installerSHA1,
 			wantArgs: "libraries/net/neoforged/neoforge/26.4.1.5-beta/unix_args.txt",
@@ -265,9 +268,13 @@ func TestResolve(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c, _ := newTestClient(t)
-			p, d, err := c.Resolve(t.Context(), tt.giveLoader, tt.giveGame)
+			got, err := c.Resolve(t.Context(), tt.giveLoader, tt.giveGame)
 			if err != nil {
 				t.Fatalf("Resolve: %v", err)
+			}
+			p, d := got.Pinned, got.Download
+			if got.Channel != cmp.Or(tt.wantChannel, Stable) {
+				t.Errorf("channel %q, want %q", got.Channel, cmp.Or(tt.wantChannel, Stable))
 			}
 			if want := (Pinned{Loader: tt.giveLoader, Game: tt.giveGame, Build: tt.wantBuild}); p != want {
 				t.Errorf("pinned %+v, want %+v", p, want)
@@ -314,7 +321,8 @@ func TestResolveRefuses(t *testing.T) {
 		{name: "no stable fabric loader", giveLoader: Fabric, giveGame: "26.4", path: "/fabric/v2/versions/loader", body: `[{"version": "0.21.0", "stable": false}]`, wantErr: ErrNoBuild},
 		{name: "no stable fabric installer", giveLoader: Fabric, giveGame: "26.4", path: "/fabric/v2/versions/installer", body: `[]`, wantErr: ErrNoBuild},
 		{name: "a fabric loader that is no version", giveLoader: Fabric, giveGame: "26.4", path: "/fabric/v2/versions/loader", body: `[{"version": "../x", "stable": true}]`, wantErr: ErrNoBuild},
-		{name: "paper with only alpha builds", giveLoader: Paper, giveGame: "26.4", wantErr: ErrNoBuild},
+		{name: "paper without a build", giveLoader: Paper, giveGame: "26.2", path: paperBuilds, body: `[]`, wantErr: ErrNoBuild},
+		{name: "paper with only builds of a channel nobody knows", giveLoader: Paper, giveGame: "26.2", path: paperBuilds, body: `[{"id": 9, "channel": "BROKEN"}]`, wantErr: ErrNoBuild},
 		{name: "a version paper lacks", giveLoader: Paper, giveGame: "26.1", wantErr: ErrNoBuild},
 		{name: "a paper build without a jar", giveLoader: Paper, giveGame: "26.2", path: paperBuilds, body: `[{"id": 9, "channel": "STABLE", "downloads": {}}]`, wantErr: nodeapi.ErrInvalidDownload},
 		{name: "forge from before the args file", giveLoader: Forge, giveGame: "1.16.5", wantErr: ErrNoBuild},
@@ -330,12 +338,12 @@ func TestResolveRefuses(t *testing.T) {
 			if tt.path != "" {
 				s.set(tt.path, tt.body)
 			}
-			p, d, err := c.Resolve(t.Context(), tt.giveLoader, tt.giveGame)
+			got, err := c.Resolve(t.Context(), tt.giveLoader, tt.giveGame)
 			if err == nil || tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
 				t.Errorf("Resolve: %v, want %v", err, tt.wantErr)
 			}
-			if p != (Pinned{}) || d != (nodeapi.Download{}) {
-				t.Errorf("Resolve returned %+v and %+v with an error", p, d)
+			if got != (Resolved{}) {
+				t.Errorf("Resolve returned %+v with an error", got)
 			}
 		})
 	}
@@ -343,18 +351,35 @@ func TestResolveRefuses(t *testing.T) {
 
 const paperBuilds = "/paper/v3/projects/paper/versions/26.2/builds"
 
-// TestResolvePaperTakesTheLatestStable gives Paper's builds in no order,
-// with a newer build that is not stable.
-func TestResolvePaperTakesTheLatestStable(t *testing.T) {
-	c, s := newTestClient(t)
-	build := func(id, channel string) string {
-		return `{"id": ` + id + `, "channel": "` + channel + `", "downloads": {"server:default": {
-			"checksums": {"sha256": "` + strings.Repeat("ab", 32) + `"}, "url": "https://fill-data.papermc.io/` + id + `.jar"}}}`
+// TestResolvePaperTakesTheMostFinished gives Paper's builds in no order: the
+// latest of the most finished channel counts, not the latest of all.
+func TestResolvePaperTakesTheMostFinished(t *testing.T) {
+	tests := []struct {
+		name        string
+		give        string // <id> <channel>, separated by commas
+		want        string
+		wantChannel Channel
+	}{
+		{name: "a stable one before a newer beta", give: "9 STABLE,10 STABLE,11 BETA,8 STABLE", want: "10", wantChannel: Stable},
+		{name: "a recommended one is stable too", give: "9 STABLE,10 RECOMMENDED,11 ALPHA", want: "10", wantChannel: Stable},
+		{name: "a beta before a newer alpha", give: "3 ALPHA,1 BETA,2 BETA,4 ALPHA", want: "2", wantChannel: Beta},
+		{name: "only alphas", give: "3 ALPHA,10 ALPHA,4 ALPHA", want: "10", wantChannel: Alpha},
 	}
-	s.set(paperBuilds, "["+build("9", "STABLE")+","+build("10", "STABLE")+","+build("11", "BETA")+","+build("8", "STABLE")+"]")
-	p, d, err := c.Resolve(t.Context(), Paper, "26.2")
-	if err != nil || p.Build != "10" || d.URL() != "https://fill-data.papermc.io/10.jar" {
-		t.Errorf("Resolve = %+v from %s, %v; want build 10", p, d.URL(), err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var list []string
+			for b := range strings.SplitSeq(tt.give, ",") {
+				id, channel, _ := strings.Cut(b, " ")
+				list = append(list, `{"id": `+id+`, "channel": "`+channel+`", "downloads": {"server:default": {
+					"checksums": {"sha256": "`+strings.Repeat("ab", 32)+`"}, "url": "https://fill-data.papermc.io/`+id+`.jar"}}}`)
+			}
+			c, s := newTestClient(t)
+			s.set(paperBuilds, "["+strings.Join(list, ",")+"]")
+			got, err := c.Resolve(t.Context(), Paper, "26.2")
+			if err != nil || got.Pinned.Build != tt.want || got.Channel != tt.wantChannel || got.Download.URL() != "https://fill-data.papermc.io/"+tt.want+".jar" {
+				t.Errorf("Resolve = %+v from %s, %v; want %s build %s", got, got.Download.URL(), err, tt.wantChannel, tt.want)
+			}
+		})
 	}
 }
 
@@ -364,8 +389,8 @@ func TestResolveForgePrefersRecommended(t *testing.T) {
 	c, s := newTestClient(t)
 	s.set("/forge-files/net/minecraftforge/forge/promotions_slim.json",
 		`{"promos": {"26.3-latest": "66.9.9", "26.3-recommended": "66.1.13"}}`)
-	if p, _, err := c.Resolve(t.Context(), Forge, "26.3"); err != nil || p.Build != "66.1.13" {
-		t.Errorf("Resolve = %+v, %v; want the recommended 66.1.13", p, err)
+	if got, err := c.Resolve(t.Context(), Forge, "26.3"); err != nil || got.Pinned.Build != "66.1.13" || got.Channel != Stable {
+		t.Errorf("Resolve = %+v, %v; want the recommended 66.1.13", got, err)
 	}
 }
 
@@ -376,7 +401,8 @@ func TestResolveOldVanilla(t *testing.T) {
 	s.set("/mojang/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json", `{"downloads": {"server": {
 		"sha1": "d8321edc9470e56b8ad5c67bbd16beba25843336",
 		"url": "https://launcher.mojang.com/v1/objects/d8321edc9470e56b8ad5c67bbd16beba25843336/server.jar"}}}`)
-	_, d, err := c.Resolve(t.Context(), Vanilla, "26.4.1")
+	got, err := c.Resolve(t.Context(), Vanilla, "26.4.1")
+	d := got.Download
 	if want := "https://piston-data.mojang.com/v1/objects/d8321edc9470e56b8ad5c67bbd16beba25843336/server.jar"; err != nil || d.URL() != want {
 		t.Errorf("Resolve = %q, %v; want %s", d.URL(), err, want)
 	}
@@ -521,8 +547,8 @@ func FuzzParsePaperGames(f *testing.F) {
 func FuzzParsePaperBuilds(f *testing.F) {
 	seed(f, "paper-26*.json")
 	f.Fuzz(func(t *testing.T, data []byte) {
-		if b, err := parsePaperBuilds(data); err == nil && b.Channel != "STABLE" {
-			t.Errorf("parsePaperBuilds = %+v, want a stable build or an error", b)
+		if b, err := parsePaperBuilds(data); (err == nil) != (b.id != "" && slices.Contains([]Channel{Stable, Beta, Alpha}, b.channel)) {
+			t.Errorf("parsePaperBuilds = %+v, %v; want a build and its channel, or an error", b, err)
 		}
 	})
 }
@@ -534,9 +560,9 @@ func FuzzParseForge(f *testing.F) {
 		if (len(builds) == 0) != (err != nil) {
 			t.Errorf("parseForge = %v, %v; want builds or an error", builds, err)
 		}
-		for game, build := range builds {
-			if !versionPattern.MatchString(game) || !versionPattern.MatchString(build) {
-				t.Errorf("build %q for %q, want only valid versions", build, game)
+		for game, b := range builds {
+			if !versionPattern.MatchString(game) || !versionPattern.MatchString(b.id) {
+				t.Errorf("build %q for %q, want only valid versions", b.id, game)
 			}
 		}
 	})
@@ -549,9 +575,9 @@ func FuzzParseNeoForge(f *testing.F) {
 		if (len(builds) == 0) != (err != nil) {
 			t.Errorf("parseNeoForge = %v, %v; want builds or an error", builds, err)
 		}
-		for game, build := range builds {
-			if !versionPattern.MatchString(game) || !versionPattern.MatchString(build) {
-				t.Errorf("build %q for %q, want only valid versions", build, game)
+		for game, b := range builds {
+			if !versionPattern.MatchString(game) || !versionPattern.MatchString(b.id) {
+				t.Errorf("build %q for %q, want only valid versions", b.id, game)
 			}
 		}
 	})
@@ -575,7 +601,7 @@ func TestPinnedString(t *testing.T) {
 
 func TestParseForge(t *testing.T) {
 	got, err := parseForge([]byte(`{"promos": {"27.1-latest": "70.0.1", "../x-latest": "1.0", "26.4-latest": "../x", "26.3": "66.0"}}`))
-	if want := map[string]string{"27.1": "70.0.1"}; err != nil || !maps.Equal(got, want) {
+	if want := map[string]build{"27.1": {id: "70.0.1", channel: Unrecommended}}; err != nil || !maps.Equal(got, want) {
 		t.Errorf("parseForge = %v, %v; want %v: nothing that is no version", got, err, want)
 	}
 }
@@ -587,11 +613,11 @@ func TestParseNeoForge(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		give []byte
-		want map[string]string
+		want map[string]build
 	}{
-		{name: "one build", give: metadata("26.4.1.5-beta"), want: map[string]string{"26.4.1": "26.4.1.5-beta"}},
-		{name: "the first of two alike", give: metadata("26.3.0.5", "26.3.0.05"), want: map[string]string{"26.3": "26.3.0.5"}},
-		{name: "not a snapshot's", give: metadata("26.3.0.5", "0.27w01a.1"), want: map[string]string{"26.3": "26.3.0.5"}},
+		{name: "one build", give: metadata("26.4.1.5-beta"), want: map[string]build{"26.4.1": {id: "26.4.1.5-beta", channel: Beta}}},
+		{name: "the first of two alike", give: metadata("26.3.0.5", "26.3.0.05"), want: map[string]build{"26.3": {id: "26.3.0.5", channel: Stable}}},
+		{name: "not a snapshot's", give: metadata("26.3.0.5", "0.27w01a.1"), want: map[string]build{"26.3": {id: "26.3.0.5", channel: Stable}}},
 	} {
 		if got, err := parseNeoForge(tt.give); err != nil || !maps.Equal(got, tt.want) {
 			t.Errorf("%s: parseNeoForge = %v, %v; want %v", tt.name, got, err, tt.want)

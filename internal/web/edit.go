@@ -52,7 +52,7 @@ func (p *pages) editServer(w http.ResponseWriter, r *http.Request) {
 // parseEdit reads the changes in form: each form on the page has only the
 // fields it changes.
 func parseEdit(form url.Values) panel.Edit {
-	var e panel.Edit
+	e := panel.Edit{AcceptUnstable: form.Get(fieldUnstable) == "yes"}
 	if form.Has(fieldName) {
 		e.Name = new(strings.TrimSpace(form.Get(fieldName)))
 	}

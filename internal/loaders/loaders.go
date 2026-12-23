@@ -28,7 +28,7 @@ var (
 	// ErrUnknownLoader is ParseLoader's error.
 	ErrUnknownLoader = errors.New("unknown loader")
 	// ErrNoBuild means a loader has nothing to install for a version.
-	ErrNoBuild = errors.New("the loader has no stable build for that Minecraft version")
+	ErrNoBuild = errors.New("the loader has no build for that Minecraft version")
 )
 
 // All returns every loader, in the order a form shows them.
@@ -48,6 +48,25 @@ type Pinned struct {
 	Loader Loader
 	Game   string
 	Build  string // "" for Vanilla; Fabric's is <loader>+<installer>, Paper's a number
+}
+
+// Channel is how finished a loader says a build is.
+type Channel string
+
+// The channels. The zero value is none of them, so that a build nobody looked
+// at does not pass for a stable one.
+const (
+	Stable        Channel = "stable"
+	Unrecommended Channel = "unrecommended" // Forge's latest, while it recommends none
+	Beta          Channel = "beta"
+	Alpha         Channel = "alpha"
+)
+
+// Resolved is a build that can be installed.
+type Resolved struct {
+	Pinned   Pinned
+	Download nodeapi.Download
+	Channel  Channel
 }
 
 func (p Pinned) String() string {
@@ -85,9 +104,17 @@ type source struct {
 	oldest string // the first Minecraft version it is offered for
 	// games returns the versions it has, or nil for all of Mojang's.
 	games func(ctx context.Context) ([]string, error)
-	// pin returns the build to install for a version the source has, its
-	// URL, and its hash as nodeapi.ParseDownload takes it.
-	pin func(ctx context.Context, game string) (build, url, hash string, err error)
+	// pin returns the build to install for a version the source has: the
+	// latest of the most finished channel it has any in.
+	pin func(ctx context.Context, game string) (build, error)
+}
+
+// build is one build of a loader.
+type build struct {
+	id      string // Pinned.Build
+	channel Channel
+	url     string
+	hash    string // as nodeapi.ParseDownload takes it
 }
 
 func (c *Client) source(l Loader) (source, error) {
@@ -146,36 +173,37 @@ func (c *Client) versions(ctx context.Context, src source) ([]string, error) {
 	return list, nil
 }
 
-// Resolve pins l's build for the Minecraft version game, and returns what to
-// download for it. ErrNoBuild means there is none.
-func (c *Client) Resolve(ctx context.Context, l Loader, game string) (Pinned, nodeapi.Download, error) {
-	p, d, err := c.resolve(ctx, l, game)
+// Resolve pins l's build for the Minecraft version game: the latest of the
+// most finished channel there is one in, which the caller must check.
+// ErrNoBuild means there is none.
+func (c *Client) Resolve(ctx context.Context, l Loader, game string) (Resolved, error) {
+	r, err := c.resolve(ctx, l, game)
 	if err != nil {
-		return Pinned{}, nodeapi.Download{}, fmt.Errorf("%s for Minecraft %q: %w", l, game, err)
+		return Resolved{}, fmt.Errorf("%s for Minecraft %q: %w", l, game, err)
 	}
-	return p, d, nil
+	return r, nil
 }
 
-func (c *Client) resolve(ctx context.Context, l Loader, game string) (Pinned, nodeapi.Download, error) {
+func (c *Client) resolve(ctx context.Context, l Loader, game string) (Resolved, error) {
 	src, err := c.source(l)
 	if err != nil {
-		return Pinned{}, nodeapi.Download{}, err
+		return Resolved{}, err
 	}
 	list, err := c.versions(ctx, src)
 	if err != nil {
-		return Pinned{}, nodeapi.Download{}, err
+		return Resolved{}, err
 	}
 	if !slices.Contains(list, game) {
-		return Pinned{}, nodeapi.Download{}, ErrNoBuild
+		return Resolved{}, ErrNoBuild
 	}
-	build, url, hash, err := src.pin(ctx, game)
+	b, err := src.pin(ctx, game)
 	if err != nil {
-		return Pinned{}, nodeapi.Download{}, err
+		return Resolved{}, err
 	}
-	p := Pinned{Loader: l, Game: game, Build: build}
+	p := Pinned{Loader: l, Game: game, Build: b.id}
 	jar, _ := p.Files()
-	d, err := nodeapi.ParseDownload(url, jar, hash)
-	return p, d, err
+	d, err := nodeapi.ParseDownload(b.url, jar, b.hash)
+	return Resolved{Pinned: p, Download: d, Channel: b.channel}, err
 }
 
 // Newer reports whether to is an upgrade of from: the same loader, for a

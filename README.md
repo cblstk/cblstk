@@ -101,9 +101,13 @@ writes `eula.txt`, which is why the form asks you to accept the
 |---|---|---|
 | Vanilla | 1.2.5 and later | Mojang's server jar |
 | Fabric | what Fabric supports | the latest stable loader (Fabric publishes no hash: HTTPS only) |
-| Paper | what Paper supports | the latest stable build; a version with only alpha or beta builds is refused |
+| Paper | what Paper supports | the latest stable build, else the latest beta, else the latest alpha |
 | Forge | 1.17 and later | the recommended build, else the latest |
 | NeoForge | 1.20.2 and later | the latest build that is not a beta, else the latest |
+
+Some versions have no stable build yet: only betas or alphas on Paper and NeoForge, or none that
+Forge recommends. The form says so as soon as you choose such a version, and asks you to tick a
+box before it creates or upgrades a server with one.
 
 Forge and NeoForge come as an installer. It runs once, on the first start after an install or
 an upgrade, with its output on the console, so that start takes longer.
@@ -126,8 +130,8 @@ The same from the command line, through the running cblstk, as the user it runs 
 | Command | Does |
 |---|---|
 | `server versions -loader L` | list the Minecraft versions a loader has |
-| `server create -name N -loader L -version V -accept-eula [-mem MB] [-port P] [-owner U] [-java PATH] [-java-args ARGS]` | create a server and wait until it is installed |
-| `server edit -id ID [-name N] [-version V] [-mem MB] [-port P] [-java PATH] [-java-args ARGS]` | rename, upgrade or change a server |
+| `server create -name N -loader L -version V -accept-eula [-accept-unstable] [-mem MB] [-port P] [-owner U] [-java PATH] [-java-args ARGS]` | create a server and wait until it is installed |
+| `server edit -id ID [-name N] [-version V [-accept-unstable]] [-mem MB] [-port P] [-java PATH] [-java-args ARGS]` | rename, upgrade or change a server |
 | `server install -id ID` | install its software again |
 | `server delete -id ID -confirm NAME` | delete a server, its world and its backups |
 | `server list` | list servers and their ids |

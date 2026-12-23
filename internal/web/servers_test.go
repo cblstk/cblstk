@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
@@ -48,6 +49,8 @@ type fakePanel struct {
 	createdAnyway bool                 // Create returns a server with its error
 	sourceErr     error                // returned by Versions, Upgrades and Java when set
 	javaErr       error                // returned by Java alone when set
+	channel       loaders.Channel      // what Channel returns; "" for stable
+	channelErr    error                // returned by Channel when set
 
 	edits   []panel.Edit // what Edit was asked for; RetryInstall adds an empty one
 	editErr error        // returned by both when set

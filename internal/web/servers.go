@@ -68,6 +68,7 @@ type Panel interface {
 	CheckUpgrade(ctx context.Context, by panel.Actor, id int64, game string) (panel.UpgradeCheck, error)
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)
+	Channel(ctx context.Context, l loaders.Loader, game string) (loaders.Channel, error)
 }
 
 // pages serves the server list, server pages, state fragments, actions,

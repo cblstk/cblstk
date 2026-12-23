@@ -52,8 +52,8 @@ templ NewServer(page NewServerPage) {
 	}
 }
 
-// Software is the versions of the chosen loader, and the Java the chosen one
-// needs. It replaces itself when another loader or version is chosen.
+// Software is the versions of the chosen loader, the Java the chosen one
+// needs, and a box to tick if it has no stable build. It replaces itself when another loader or version is chosen.
 templ Software(v SoftwareView) {
 	<div id="software" class="fields" data-testid="software">
 		<input type="hidden" name="loader" value={ v.Loader }/>
@@ -68,6 +68,13 @@ templ Software(v SoftwareView) {
 			</label>
 			if v.Java != "" {
 				<p class="hint" data-testid="needs-java">{ v.Java }</p>
+			}
+			if v.Unstable != "" {
+				<p class="warning" role="status" data-testid="unstable">{ v.Unstable }</p>
+				<label class="checkbox">
+					<input type="checkbox" name="unstable" value="yes" required checked?={ v.Accepted }/>
+					Install it all the same
+				</label>
 			}
 		}
 	</div>

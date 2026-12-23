@@ -42,6 +42,8 @@ type SoftwareView struct {
 	URL      string // GET with loader and version: a fresh SoftwareView
 	Versions []Option
 	Java     string // which Java the chosen version needs, if known
+	Unstable string // that the chosen version has no stable build, to be accepted
+	Accepted bool   // it was accepted already
 	Error    string // why there are no versions
 }
 

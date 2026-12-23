@@ -92,17 +92,17 @@ func (c *Client) Java(ctx context.Context, id string) (int, error) {
 	return g.Java.Major, err
 }
 
-func (c *Client) pinVanilla(ctx context.Context, id string) (build, url, hash string, err error) {
+func (c *Client) pinVanilla(ctx context.Context, id string) (build, error) {
 	g, err := c.game(ctx, id)
 	if err != nil {
-		return "", "", "", err
+		return build{}, err
 	}
 	server := g.Downloads.Server
 	if server.URL == "" {
-		return "", "", "", ErrNoBuild
+		return build{}, ErrNoBuild
 	}
 	// Up to 1.8.9 the metadata names the old host. The current one has the
 	// same files under the same paths.
-	url = strings.Replace(server.URL, "https://launcher.mojang.com/", "https://piston-data.mojang.com/", 1)
-	return "", url, "sha1:" + server.SHA1, nil
+	url := strings.Replace(server.URL, "https://launcher.mojang.com/", "https://piston-data.mojang.com/", 1)
+	return build{channel: Stable, url: url, hash: "sha1:" + server.SHA1}, nil
 }

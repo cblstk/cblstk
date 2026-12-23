@@ -15,7 +15,7 @@ var refusals = []struct {
 	err    error
 	detail bool
 }{
-	{err: ErrInvalidServer, detail: true}, {err: ErrEULA}, {err: ErrUserNotFound},
+	{err: ErrInvalidServer, detail: true}, {err: ErrEULA}, {err: ErrUnstable, detail: true}, {err: ErrUserNotFound},
 	{err: ErrNameTaken, detail: true}, {err: ErrPortTaken, detail: true}, {err: ErrDirTaken, detail: true},
 	{err: ErrNotStopped}, {err: ErrNotNewer, detail: true}, {err: ErrOwnJar}, {err: ErrNotConfirmed},
 	{err: ErrSource}, {err: loaders.ErrNoBuild}, {err: loaders.ErrUnknownLoader},

@@ -25,6 +25,7 @@ const (
 	fieldJavaArgs = "java_args"
 	fieldOwner    = "owner"
 	fieldEULA     = "eula"
+	fieldUnstable = "unstable"
 )
 
 // defaultMemMB is the memory the form suggests for a new server.
@@ -88,6 +89,7 @@ func (p *pages) createServer(w http.ResponseWriter, r *http.Request) {
 		JavaPath: strings.TrimSpace(form.Get(fieldJava)), JavaArgs: strings.Fields(form.Get(fieldJavaArgs)),
 		Port: formInt(form, fieldPort), MemLimitMB: formInt(form, fieldMemory),
 		Owner: strings.TrimSpace(form.Get(fieldOwner)), AcceptEULA: form.Get(fieldEULA) == "yes",
+		AcceptUnstable: form.Get(fieldUnstable) == "yes",
 	})
 	if srv.ID != 0 {
 		if err != nil { // its page offers to install it again
@@ -123,7 +125,8 @@ var serverErrors = []struct {
 	message string
 }{
 	{panel.ErrEULA, http.StatusBadRequest, "Accept the Minecraft EULA to create a server."},
-	{loaders.ErrNoBuild, http.StatusBadRequest, "The loader has no stable build for that Minecraft version. Pick another version."},
+	{loaders.ErrNoBuild, http.StatusBadRequest, "The loader has no build for that Minecraft version. Pick another version."},
+	{panel.ErrUnstable, http.StatusBadRequest, "That version has no stable build yet. Tick the box under it to install an unstable one, or pick another version."},
 	{panel.ErrUserNotFound, http.StatusBadRequest, "No user has that name."},
 	{panel.ErrNameTaken, http.StatusConflict, ""},
 	{panel.ErrPortTaken, http.StatusConflict, ""},
@@ -162,6 +165,7 @@ func (p *pages) renderNewServer(w http.ResponseWriter, r *http.Request, status i
 	if !ok {
 		return
 	}
+	software.Accepted = form.Get(fieldUnstable) == "yes"
 	page := templates.NewServerPage{
 		Software: software, Problems: problems,
 		Name: form.Get(fieldName), Owner: form.Get(fieldOwner), EULA: form.Get(fieldEULA) == "yes",
@@ -197,7 +201,7 @@ func (p *pages) versionsView(r *http.Request, loader loaders.Loader, url string,
 		version = list[0]
 	}
 	v.Versions = options(list, version)
-	v.Java = p.needsJava(r, version)
+	v.Java, v.Unstable = p.needsJava(r, version), p.unstable(r, loader, version)
 	return v
 }
 
@@ -231,4 +235,23 @@ func (p *pages) needsJava(r *http.Request, version string) string {
 		return ""
 	}
 	return "Needs Java " + strconv.Itoa(major) + " or newer."
+}
+
+// unstable warns that loader has no stable build for a Minecraft version, ""
+// if it has one. If that is not known it only goes to the log: the panel
+// asks again before it installs anything.
+func (p *pages) unstable(r *http.Request, loader loaders.Loader, version string) string {
+	channel, err := p.panel.Channel(r.Context(), loader, version)
+	if err != nil {
+		p.log.Warn("look up how finished a build is", "loader", loader, "version", version, "err", err)
+		return ""
+	}
+	switch label := loaderLabels[loader]; channel {
+	case loaders.Stable:
+		return ""
+	case loaders.Unrecommended:
+		return label + " recommends no build for " + version + " yet, so this is its latest. It may have more bugs than a recommended one."
+	default:
+		return label + " has only " + string(channel) + " builds for " + version + " so far. They can crash, or damage the world: keep backups."
+	}
 }

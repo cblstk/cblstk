@@ -96,9 +96,9 @@ func start(t *testing.T, p Panel, uidOf func(net.Conn) (int, bool)) (*Client, *b
 func TestCommands(t *testing.T) {
 	create := panel.CreateServer{
 		Name: "smp", Loader: loaders.Forge, Game: "26.3", JavaPath: "java", JavaArgs: []string{"-Dx=a b"},
-		Port: 25570, MemLimitMB: 2048, Owner: "bob", AcceptEULA: true,
+		Port: 25570, MemLimitMB: 2048, Owner: "bob", AcceptEULA: true, AcceptUnstable: true,
 	}
-	edit := panel.Edit{Name: new("x"), Game: new("26.4"), JavaPath: new("j"), JavaArgs: &[]string{}, Port: new(1), MemLimitMB: new(2)}
+	edit := panel.Edit{Name: new("x"), Game: new("26.4"), JavaPath: new("j"), JavaArgs: &[]string{}, Port: new(1), MemLimitMB: new(2), AcceptUnstable: true}
 	f := &fakePanel{server: panel.Server{ID: 3, Dir: "/data/servers/3"}}
 	c, _ := start(t, f, peerUID)
 	ctx := t.Context()

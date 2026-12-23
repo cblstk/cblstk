@@ -20,19 +20,22 @@ const (
 
 // parseForge returns the build of Forge to install for each Minecraft
 // version it has: the recommended one, else the latest.
-func parseForge(data []byte) (map[string]string, error) {
+func parseForge(data []byte) (map[string]build, error) {
 	var promotions struct {
 		Promos map[string]string `json:"promos"` // by <game>-latest and <game>-recommended
 	}
 	if err := json.Unmarshal(data, &promotions); err != nil {
 		return nil, fmt.Errorf("forge's promotions: %w", err)
 	}
-	builds := map[string]string{}
-	for _, kind := range []string{"-latest", "-recommended"} {
-		for name, build := range promotions.Promos {
-			game, ok := strings.CutSuffix(name, kind)
-			if ok && versionPattern.MatchString(game) && versionPattern.MatchString(build) {
-				builds[game] = build
+	builds := map[string]build{}
+	for _, kind := range []struct {
+		suffix  string
+		channel Channel
+	}{{"-latest", Unrecommended}, {"-recommended", Stable}} {
+		for name, id := range promotions.Promos {
+			game, ok := strings.CutSuffix(name, kind.suffix)
+			if ok && versionPattern.MatchString(game) && versionPattern.MatchString(id) {
+				builds[game] = build{id: id, channel: kind.channel}
 			}
 		}
 	}
@@ -66,25 +69,25 @@ func neoForgeGame(build string) (game string, beta, ok bool) {
 
 // parseNeoForge returns the build of NeoForge to install for each Minecraft
 // version it has: the latest that is not a beta, else the latest.
-func parseNeoForge(data []byte) (map[string]string, error) {
+func parseNeoForge(data []byte) (map[string]build, error) {
 	var metadata struct {
 		Versions []string `xml:"versioning>versions>version"`
 	}
 	if err := xml.Unmarshal(data, &metadata); err != nil {
 		return nil, fmt.Errorf("neoforge's versions: %w", err)
 	}
-	stable, betas := map[string]string{}, map[string]string{}
-	for _, build := range metadata.Versions {
-		game, beta, ok := neoForgeGame(build)
+	stable, betas := map[string]build{}, map[string]build{}
+	for _, id := range metadata.Versions {
+		game, beta, ok := neoForgeGame(id)
 		if !ok {
 			continue
 		}
-		latest := stable
+		latest, channel := stable, Stable
 		if beta {
-			latest = betas
+			latest, channel = betas, Beta
 		}
-		if compareBuilds(build, latest[game]) > 0 {
-			latest[game] = build
+		if compareBuilds(id, latest[game].id) > 0 {
+			latest[game] = build{id: id, channel: channel}
 		}
 	}
 	maps.Copy(betas, stable)
@@ -94,11 +97,11 @@ func parseNeoForge(data []byte) (map[string]string, error) {
 	return betas, nil
 }
 
-func (c *Client) forgeBuilds(ctx context.Context) (map[string]string, error) {
+func (c *Client) forgeBuilds(ctx context.Context) (map[string]build, error) {
 	return cached(ctx, c, c.ForgeFiles+"/net/minecraftforge/forge/promotions_slim.json", parseForge)
 }
 
-func (c *Client) neoForgeBuilds(ctx context.Context) (map[string]string, error) {
+func (c *Client) neoForgeBuilds(ctx context.Context) (map[string]build, error) {
 	return cached(ctx, c, c.NeoForgeMaven+"/net/neoforged/neoforge/maven-metadata.xml", parseNeoForge)
 }
 
@@ -112,26 +115,28 @@ func (c *Client) neoForgeGames(ctx context.Context) ([]string, error) {
 	return slices.Collect(maps.Keys(builds)), err
 }
 
-func (c *Client) pinForge(ctx context.Context, game string) (build, url, hash string, err error) {
+func (c *Client) pinForge(ctx context.Context, game string) (build, error) {
 	builds, err := c.forgeBuilds(ctx)
 	if err != nil {
-		return "", "", "", err
+		return build{}, err
 	}
-	build = builds[game]
-	path := forgeDir + game + "-" + build + "/" + forgeInstaller(game, build)
-	hash, err = c.sha1(ctx, c.ForgeMaven+path)
-	return build, forgeMaven + path, hash, err
+	b := builds[game]
+	path := forgeDir + game + "-" + b.id + "/" + forgeInstaller(game, b.id)
+	b.url = forgeMaven + path
+	b.hash, err = c.sha1(ctx, c.ForgeMaven+path)
+	return b, err
 }
 
-func (c *Client) pinNeoForge(ctx context.Context, game string) (build, url, hash string, err error) {
+func (c *Client) pinNeoForge(ctx context.Context, game string) (build, error) {
 	builds, err := c.neoForgeBuilds(ctx)
 	if err != nil {
-		return "", "", "", err
+		return build{}, err
 	}
-	build = builds[game]
-	path := neoForgeDir + build + "/" + neoForgeInstaller(build)
-	hash, err = c.sha1(ctx, c.NeoForgeMaven+path)
-	return build, neoForgeMaven + path, hash, err
+	b := builds[game]
+	path := neoForgeDir + b.id + "/" + neoForgeInstaller(b.id)
+	b.url = neoForgeMaven + path
+	b.hash, err = c.sha1(ctx, c.NeoForgeMaven+path)
+	return b, err
 }
 
 // Where the builds are, both in a maven repository and in the libraries
