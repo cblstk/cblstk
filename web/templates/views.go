@@ -72,6 +72,7 @@ type ServerPage struct {
 	Stats      StatsView
 	ConsoleURL string        // the console WebSocket, relative to the page's origin
 	CanCommand bool          // the user may send console commands: show the input
+	FilesURL   string        // "" unless the user may see the server's files
 	Backups    *BackupsView  // nil unless the user may see the server's backups
 	Edit       *EditView     // nil unless the user may change the server
 	Settings   *SettingsView // nil unless the user may change the server's settings

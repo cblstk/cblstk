@@ -53,6 +53,9 @@ templ Server(page ServerPage) {
 				<dd><code>{ page.Dir }</code></dd>
 			}
 		</dl>
+		if page.FilesURL != "" {
+			<p><a href={ templ.URL(page.FilesURL) } data-testid="files-link">Files</a></p>
+		}
 		@State(page.State)
 		@Stats(page.Stats)
 		@console(page.ConsoleURL, page.CanCommand)

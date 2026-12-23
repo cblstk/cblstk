@@ -54,6 +54,16 @@ type fakePanel struct {
 	deleted   []string // what Delete was asked for, as "<id> <confirm>"
 	deleteErr error    // returned by Delete when set
 
+	// in files_test.go
+	files    nodeapi.FileList // what Files returns
+	filesErr error            // returned by Files when set
+	listed   []string         // the folders Files was asked for
+	fileErr  error            // returned by the other file methods when set
+	failOn   string           // the name Upload refuses
+	content  string           // what Download sends
+	cut      int              // how many bytes Download leaves out
+	text     panel.Text       // what OpenText returns
+
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
 }
