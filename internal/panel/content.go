@@ -1,0 +1,496 @@
+package panel
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+)
+
+var (
+	// ErrModrinth means Modrinth could not be read: it is down, or answers
+	// something else.
+	ErrModrinth = errors.New("can't read Modrinth right now")
+	// ErrInstalled means there is nothing to change: the server has that
+	// version, or the newest.
+	ErrInstalled = errors.New("the server has that version already")
+	// ErrNothingChosen means a change to no file at all.
+	ErrNothingChosen = errors.New("nothing was chosen")
+)
+
+// defaultWorld is the world folder of a server that does not name one.
+const defaultWorld = "world"
+
+// Every method here needs owner or better, as those of files do: a mod is
+// code that runs on the server. Nothing about content is stored. What a
+// server has is what is in its folders, which Modrinth knows by its hashes.
+
+// Item is a file of content that a server has.
+type Item struct {
+	File    string // its name in its folder
+	Size    int64
+	Project modrinth.Project // zero for a file Modrinth does not know
+	Version modrinth.Version // zero for a file Modrinth does not know
+	Fits    bool             // the project has something for the server's Minecraft version
+	Update  modrinth.Version // what is newer, if anything is
+}
+
+// ContentList is a server's content of one kind.
+type ContentList struct {
+	Items   []Item
+	Offline bool // Modrinth can't be read, so the items are only files
+}
+
+// Need is a version that another one needs.
+type Need struct {
+	Project modrinth.Project
+	Version modrinth.Version
+}
+
+// Offer is a project that a server could install, and what that takes.
+type Offer struct {
+	Project   modrinth.Project
+	Versions  []modrinth.Version // to pick from, newest first
+	Version   modrinth.Version   // the one picked; zero if none is, and then so is the rest
+	Installed modrinth.Version   // the one the server has, if any
+	Replaces  string             // its file
+	Needs     []Need             // what is installed along
+	Missing   []modrinth.Project // what it needs that has nothing for this server
+	Conflicts []modrinth.Project // what it does not go with
+}
+
+// shelf is where a server keeps content of one kind, and what is there.
+type shelf struct {
+	srv    Server
+	target modrinth.Target
+	folder nodeapi.FilePath
+	items  []Item
+	sums   []string // of items
+}
+
+// contentTarget is what content of kind k for srv is looked for.
+func contentTarget(srv Server, k modrinth.Kind) (modrinth.Target, error) {
+	if srv.Software.Loader == "" {
+		return modrinth.Target{}, ErrOwnJar
+	}
+	k, err := modrinth.ParseKind(srv.Software.Loader, string(k))
+	return modrinth.Target{Kind: k, Loader: srv.Software.Loader, Game: srv.Software.Game}, err
+}
+
+// contentFolder is where srv keeps files of kind k.
+func (s *Service) contentFolder(ctx context.Context, srv Server, k modrinth.Kind) (nodeapi.FilePath, error) {
+	switch k {
+	case modrinth.Mod:
+		return nodeapi.ParseFilePath("mods")
+	case modrinth.Plugin:
+		return nodeapi.ParseFilePath("plugins")
+	case modrinth.DataPack:
+		f, _, err := s.readProperties(ctx, srv)
+		if err != nil {
+			return nodeapi.FilePath{}, err
+		}
+		world, _ := f.Get("level-name")
+		if world == "" {
+			world = defaultWorld
+		}
+		return nodeapi.ParseFilePath(world + "/datapacks")
+	}
+	return nodeapi.FilePath{}, fmt.Errorf("%w: no folder for a %s", modrinth.ErrUnknownKind, k)
+}
+
+// shelf returns srv's content of kind k, as files.
+func (s *Service) shelf(ctx context.Context, srv Server, k modrinth.Kind) (shelf, error) {
+	target, err := contentTarget(srv, k)
+	if err != nil {
+		return shelf{}, err
+	}
+	sh := shelf{srv: srv, target: target}
+	if sh.folder, err = s.contentFolder(ctx, srv, k); err != nil {
+		return shelf{}, err
+	}
+	files, err := s.node.SumFiles(ctx, srv.spec(), sh.folder)
+	if err != nil && !errors.Is(err, nodeapi.ErrNoFile) {
+		return shelf{}, err
+	}
+	for _, f := range files {
+		if k.IsFile(f.Name) {
+			sh.items = append(sh.items, Item{File: f.Name, Size: f.Size})
+			sh.sums = append(sh.sums, f.SHA512)
+		}
+	}
+	return sh, nil
+}
+
+// identify looks up which versions sh's files are.
+func (s *Service) identify(ctx context.Context, sh *shelf) error {
+	known, err := s.modrinth.Identify(ctx, sh.sums)
+	for i, sum := range sh.sums {
+		sh.items[i].Version = known[sum]
+	}
+	return modrinthError(err)
+}
+
+// updates looks up what is newer than sh's files. A release is followed by
+// releases; a beta by the next release, or until there is one by betas.
+func (s *Service) updates(ctx context.Context, sh *shelf) error {
+	latest, err := s.modrinth.Latest(ctx, sh.target, sh.sums, false)
+	if err != nil {
+		return modrinthError(err)
+	}
+	releases, err := s.modrinth.Latest(ctx, sh.target, sh.sums, true)
+	if err != nil {
+		return modrinthError(err)
+	}
+	for i, sum := range sh.sums {
+		item := &sh.items[i]
+		newest, fits := latest[sum]
+		item.Fits = fits
+		if v := releases[sum]; v.Published.After(item.Version.Published) {
+			item.Update = v
+		} else if item.Version.Channel != modrinth.Release && newest.Published.After(item.Version.Published) {
+			item.Update = newest
+		}
+	}
+	return nil
+}
+
+// versions are the versions Modrinth knows in sh.
+func (sh shelf) versions() []modrinth.Version {
+	var list []modrinth.Version
+	for _, i := range sh.items {
+		if i.Version.ID != "" {
+			list = append(list, i.Version)
+		}
+	}
+	return list
+}
+
+// of returns sh's item of project, if it has one.
+func (sh shelf) of(project modrinth.ID) Item {
+	for _, i := range sh.items {
+		if i.Version.Project == project {
+			return i
+		}
+	}
+	return Item{}
+}
+
+// install is v as a file to install, over the file replaces unless that is
+// "".
+func (sh shelf) install(v modrinth.Version, replaces string) (nodeapi.FileInstall, error) {
+	file, _ := v.File(sh.target.Kind) // the client returns no version without one
+	i := nodeapi.FileInstall{Content: file.Content, Dir: sh.folder}
+	if replaces == "" {
+		return i, nil
+	}
+	var err error
+	i.Replaces, err = sh.folder.Join(replaces)
+	return i, err
+}
+
+// modrinthError is err, from a lookup, as an ErrModrinth unless it is an
+// answer.
+func modrinthError(err error) error {
+	if err == nil || errors.Is(err, modrinth.ErrNotFound) || errors.Is(err, modrinth.ErrTooMuch) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrModrinth, err)
+}
+
+// Content returns server id's content of kind k, which is kept in files.
+// When Modrinth can't be read, the files are there all the same.
+func (s *Service) Content(ctx context.Context, by Actor, id int64, k modrinth.Kind) (ContentList, error) {
+	srv, err := s.allowed(ctx, by, id, RoleOwner)
+	if err != nil {
+		return ContentList{}, err
+	}
+	sh, err := s.shelf(ctx, srv, k)
+	if err != nil {
+		return ContentList{}, err
+	}
+	if err := s.describe(ctx, &sh); err != nil {
+		s.log.Warn("look up a server's content", "server_id", id, "kind", k, "err", err)
+		return ContentList{Items: sh.items, Offline: true}, nil
+	}
+	return ContentList{Items: sh.items}, nil
+}
+
+// describe looks up all there is to know about sh's items.
+func (s *Service) describe(ctx context.Context, sh *shelf) error {
+	if err := s.identify(ctx, sh); err != nil {
+		return err
+	}
+	if err := s.updates(ctx, sh); err != nil {
+		return err
+	}
+	var ids []modrinth.ID
+	for _, v := range sh.versions() {
+		ids = append(ids, v.Project)
+	}
+	projects, err := s.projects(ctx, ids)
+	for i := range sh.items {
+		sh.items[i].Project = projects[sh.items[i].Version.Project]
+	}
+	return err
+}
+
+// projects returns the projects with these IDs. One that Modrinth no longer
+// shows is called by its ID.
+func (s *Service) projects(ctx context.Context, ids []modrinth.ID) (map[modrinth.ID]modrinth.Project, error) {
+	projects, err := s.modrinth.Projects(ctx, ids)
+	if err != nil {
+		return nil, modrinthError(err)
+	}
+	for _, id := range ids {
+		if _, ok := projects[id]; !ok {
+			projects[id] = modrinth.Project{ID: id, Title: string(id)}
+		}
+	}
+	return projects, nil
+}
+
+// FindContent searches Modrinth for content of kind k that fits server id,
+// and returns page page of it, from 1.
+func (s *Service) FindContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, query string, page int) (modrinth.Found, error) {
+	srv, err := s.allowed(ctx, by, id, RoleOwner)
+	if err != nil {
+		return modrinth.Found{}, err
+	}
+	target, err := contentTarget(srv, k)
+	if err != nil {
+		return modrinth.Found{}, err
+	}
+	found, err := s.modrinth.Search(ctx, target, query, (max(page, 1)-1)*modrinth.PageSize)
+	return found, modrinthError(err)
+}
+
+// OfferContent says what installing project on server id takes: version, or
+// the newest release if that is "". Nothing is changed.
+func (s *Service) OfferContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, project, version modrinth.ID) (Offer, error) {
+	srv, err := s.allowed(ctx, by, id, RoleOwner)
+	if err != nil {
+		return Offer{}, err
+	}
+	sh, err := s.shelf(ctx, srv, k)
+	if err != nil {
+		return Offer{}, err
+	}
+	o := Offer{}
+	if o.Versions, err = s.modrinth.Versions(ctx, project, sh.target); err != nil {
+		return Offer{}, modrinthError(err)
+	}
+	if o.Version, err = pick(o.Versions, version); err != nil {
+		return Offer{}, err
+	}
+	if err := s.identify(ctx, &sh); err != nil {
+		return Offer{}, err
+	}
+	have := sh.of(project)
+	o.Installed, o.Replaces = have.Version, have.File
+	var plan modrinth.Plan
+	if o.Version.ID != "" {
+		if plan, err = s.modrinth.Plan(ctx, sh.target, o.Version, sh.versions()); err != nil {
+			return Offer{}, modrinthError(err)
+		}
+	}
+	return o, s.name(ctx, &o, project, plan)
+}
+
+// pick returns the version of list called want, or its newest release if
+// want is "": none if it has none.
+func pick(list []modrinth.Version, want modrinth.ID) (modrinth.Version, error) {
+	if want == "" {
+		v, _ := modrinth.Newest(list)
+		return v, nil
+	}
+	i := slices.IndexFunc(list, func(v modrinth.Version) bool { return v.ID == want })
+	if i < 0 {
+		return modrinth.Version{}, fmt.Errorf("version %s for this server: %w", want, modrinth.ErrNotFound)
+	}
+	return list[i], nil
+}
+
+// name fills in the projects of o, an offer of project that takes plan.
+func (s *Service) name(ctx context.Context, o *Offer, project modrinth.ID, plan modrinth.Plan) error {
+	ids := slices.Concat([]modrinth.ID{project}, plan.Missing, plan.Conflicts)
+	for _, v := range plan.Add {
+		ids = append(ids, v.Project)
+	}
+	projects, err := s.projects(ctx, ids)
+	if err != nil {
+		return err
+	}
+	o.Project = projects[project]
+	for _, v := range plan.Add {
+		if v.Project != project {
+			o.Needs = append(o.Needs, Need{Project: projects[v.Project], Version: v})
+		}
+	}
+	for _, id := range plan.Missing {
+		o.Missing = append(o.Missing, projects[id])
+	}
+	for _, id := range plan.Conflicts {
+		o.Conflicts = append(o.Conflicts, projects[id])
+	}
+	return nil
+}
+
+// InstallContent has the node install version of project on server id, over
+// the version it has, with everything that needs. It is installed once the
+// node's task has ended.
+func (s *Service) InstallContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, project, version modrinth.ID) error {
+	return s.changeContent(ctx, by, id, k, func(sh shelf) ([]nodeapi.FileInstall, error) {
+		if version == "" {
+			return nil, fmt.Errorf("no version: %w", modrinth.ErrNotFound)
+		}
+		if slices.ContainsFunc(sh.items, func(i Item) bool { return i.Version.ID == version }) {
+			return nil, ErrInstalled
+		}
+		list, err := s.modrinth.Versions(ctx, project, sh.target)
+		if err != nil {
+			return nil, modrinthError(err)
+		}
+		v, err := pick(list, version)
+		if err != nil {
+			return nil, err
+		}
+		have := sh.versions()
+		return s.installs(ctx, sh, v, sh.of(project).File, &have)
+	})
+}
+
+// UpdateContent has the node install what is newer than each of files, the
+// names of server id's content of kind k. Those that are the newest already
+// are left as they are.
+func (s *Service) UpdateContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, files []string) error {
+	return s.changeContent(ctx, by, id, k, func(sh shelf) ([]nodeapi.FileInstall, error) {
+		if len(files) == 0 {
+			return nil, ErrNothingChosen
+		}
+		if err := s.updates(ctx, &sh); err != nil {
+			return nil, err
+		}
+		have := sh.versions()
+		var all []nodeapi.FileInstall
+		for _, item := range sh.items {
+			if item.Update.ID == "" || !slices.Contains(files, item.File) {
+				continue
+			}
+			list, err := s.installs(ctx, sh, item.Update, item.File, &have)
+			if err != nil {
+				return nil, err
+			}
+			all = append(all, list...)
+		}
+		return all, nil
+	})
+}
+
+// installs is what installing v over the file replaces takes on a server
+// that has have, to which it adds what it installs.
+func (s *Service) installs(ctx context.Context, sh shelf, v modrinth.Version, replaces string, have *[]modrinth.Version) ([]nodeapi.FileInstall, error) {
+	plan, err := s.modrinth.Plan(ctx, sh.target, v, *have)
+	if err != nil {
+		return nil, modrinthError(err)
+	}
+	*have = append(*have, plan.Add...)
+	var list []nodeapi.FileInstall
+	for _, add := range plan.Add {
+		i, err := sh.install(add, replaces)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, i)
+		replaces = "" // only v replaces something
+	}
+	return list, nil
+}
+
+// changeContent has the node install what choose returns for server id's
+// content of kind k, for by, and audits it.
+func (s *Service) changeContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, choose func(shelf) ([]nodeapi.FileInstall, error)) error {
+	// Alone, so that no upgrade changes the Minecraft version meanwhile.
+	return s.alone(ctx, by, id, RoleOwner, func(srv Server) error {
+		sh, err := s.shelf(ctx, srv, k)
+		if err != nil {
+			return err
+		}
+		if err := s.identify(ctx, &sh); err != nil {
+			return err
+		}
+		list, err := choose(sh)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			return ErrInstalled
+		}
+		what, err := describeInstalls(list)
+		if err != nil {
+			return err
+		}
+		if err := s.node.InstallFiles(ctx, srv.spec(), list); err != nil {
+			return err
+		}
+		s.audit(ctx, by, id, "content_install", what)
+		return nil
+	})
+}
+
+// describeInstalls says, for the audit log, which files list installs.
+func describeInstalls(list []nodeapi.FileInstall) (string, error) {
+	var what []string
+	for _, i := range list {
+		p, err := i.Path()
+		if err != nil {
+			return "", err
+		}
+		line := p.String()
+		if !i.Replaces.IsRoot() {
+			line += " over " + i.Replaces.String()
+		}
+		what = append(what, line)
+	}
+	return strings.Join(what, ", "), nil
+}
+
+// RemoveContent removes files, names of server id's content of kind k. The
+// node refuses while the server runs.
+func (s *Service) RemoveContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, files []string) error {
+	srv, err := s.allowed(ctx, by, id, RoleOwner)
+	if err != nil {
+		return err
+	}
+	if _, err := contentTarget(srv, k); err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return ErrNothingChosen
+	}
+	folder, err := s.contentFolder(ctx, srv, k)
+	if err != nil {
+		return err
+	}
+	paths := make([]nodeapi.FilePath, 0, len(files))
+	for _, name := range files {
+		p, err := folder.Join(name)
+		if err != nil {
+			return err
+		}
+		if !k.IsFile(name) {
+			return fmt.Errorf("%w: %q is no %s", nodeapi.ErrInvalidFilePath, name, k)
+		}
+		paths = append(paths, p)
+	}
+	for _, p := range paths {
+		if err := s.node.RemoveFile(ctx, srv.spec(), p); err != nil {
+			return fmt.Errorf("remove %s: %w", p, err)
+		}
+		s.audit(ctx, by, id, "content_remove", p.String())
+	}
+	return nil
+}
