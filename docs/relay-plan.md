@@ -11,7 +11,7 @@ the name from the first packet and passes the bytes to the owner's cblstk, which
 to it.
 
 - One TLS control connection per server, plus one TLS connection per player, all to port 443
-- Standard library only, if the relay has a key of its own (decision 6)
+- No new dependency: the standard library and what cblstk already uses
 - No IP address is written down anywhere by the relay
 - Our own code, about the size of the sleeper and its tests; mc-router and mineshare are read for
 	ideas, not copied
@@ -111,25 +111,19 @@ no agent record to manage, and revoking a name can't touch another one.
 **5. The relay keeps its state in SQLite.** Alternative: a JSON file. We already ship SQLite, and
 the CLI and the running relay can both use the file safely.
 
-**6. How an agent knows it reached the real relay - still open.** Only agents use TLS here, never
-players or browsers, so a public certificate is not required.
-- **A. The relay's own key, pinned (recommended).** At its first start the relay makes a key. The text
-	the admin hands over holds the token and the key's fingerprint, and the agent accepts that key only
-	- plus: standard library only, nothing to renew, no third party, no public record of the host name,
-		works without waiting for DNS; stricter than a public certificate, which any authority could issue
-	- minus: if the key is lost or stolen, every owner needs a new token text
-	- minus: Go needs `InsecureSkipVerify` with our own check beside it. Reviews will flag it, so tests
-		must prove that a wrong key is refused. A small trial of this passed
-- **B. [autocert](https://pkg.go.dev/golang.org/x/crypto/acme/autocert).** Let's Encrypt certificates
-	from inside the relay, renewed by itself, on port 443 only. In `x/crypto`, which we use already;
-	brings in `golang.org/x/text`. Depends on Let's Encrypt, and the host name becomes public
-- **C. A certificate from outside**, by certbot, lego or acme.sh, given with `-tls-cert` and
-	`-tls-key`. No code for issuing, but one more program to install and renew, and the relay must
-	reload the files. Suits people who have certificates already
-- **D. Our own ACME client** on [x/crypto/acme](https://pkg.go.dev/golang.org/x/crypto/acme). Avoids
-	`x/text`, but it is security code to maintain for no other gain. Not recommended
-
-The rest of this plan holds for any of them.
+**6. The relay has a key of its own, and agents pin it.** Only agents use TLS here, never players or
+browsers, so a public certificate is not required. At its first start the relay makes a key. The text
+the admin hands over for a name holds the token and the key's fingerprint, and the agent accepts that
+key only.
+- Why: standard library only, nothing to renew, no third party, no public record of the host name. It
+	is stricter than a public certificate, which any authority could issue
+- The price: if the key is lost or stolen, every owner needs a new token text
+- Go needs `InsecureSkipVerify` with our own check beside it (`VerifyConnection`). Reviews will flag
+	it, so tests must prove that a wrong key is refused. A small trial of this passed
+- Alternatives: [autocert](https://pkg.go.dev/golang.org/x/crypto/acme/autocert) (brings in
+	`golang.org/x/text`, depends on Let's Encrypt, makes the host name public); a certificate from
+	certbot or the like (one more program to install and renew); our own ACME client (security code to
+	maintain for no gain)
 
 ## 1. Routing
 
@@ -232,8 +226,9 @@ passed on (`CloseWrite`), so a final "disconnected" message still arrives.
 
 ## 3. Identity
 
-- On the relay, the admin runs `cblstk relay name add steve`. It prints the address and a token,
-	once. The admin gives the token to the server's owner, who puts it into the panel
+- On the relay, the admin runs `cblstk relay name add steve`. It prints the address and one
+	text, once: the token and the relay key's fingerprint. The admin gives it to the server's owner, who
+	puts it into the panel
 - The token is `auth.NewToken()`: 32 random bytes. The relay stores only its SHA-256
 	(`auth.HashToken`), like session tokens. cblstk must keep the token itself, in the panel's
 	database, which only the `cblstk` user can read; it is never shown again nor logged
@@ -384,8 +379,8 @@ What needs care:
 	direct ones; the relay's limits per IP come first
 - A bot that sends a real login still wakes a server, as on a direct port. It is less likely here:
 	scanners try addresses, and without the name they reach nothing. Names appear in
-	no public certificate. If it happens anyway, the next step is a
-	limit on wakes per hour, in the sleeper, for direct players too
+	no public certificate. If it happens anyway, the next step is a limit on wakes per hour, in the
+	sleeper, for direct players too
 
 ## 8. Panel
 - A "Relay" card on the server's page, in templ and htmx, refreshed like the stats card
@@ -429,13 +424,13 @@ What needs care:
 - The relay's own name, `relay.play.<domain>`, is covered by the same record
 - An explicit record under `play` overrides the wildcard for that name
 
-### Certificates
-- With option A of decision 6: none to renew. The key is in the data directory and moves with it
-- With option B: one certificate, for `relay.<domain>` only, by the TLS-ALPN-01 challenge on 443
-	([Let's Encrypt](https://letsencrypt.org/docs/challenge-types/)), so no DNS token on the relay.
-	Lifetimes go down to 45 days on 2028-02-16
-	([Let's Encrypt](https://letsencrypt.org/2025/12/02/from-90-to-45)); autocert renews at one third
-	left, which fits their advice. Metrics then show the days left, and the health check fails below 7
+### The relay's key
+- Made at the first start, in the data directory, readable by the `cblstk-relay` user only. It never
+	expires and moves with the directory to a new host
+- The relay never replaces a missing key silently once names exist: it stops with an error, since a new
+	key would lock every agent out
+- After a theft: `cblstk relay key rotate` makes a new key, and each owner gets a new text from
+	`name rotate`. Agents with the old text refuse the relay and say why in the panel
 
 ### Health, metrics, traffic
 - On loopback only: `/healthz`, and `/metrics` in Prometheus' text format, written by hand: agents,
@@ -457,7 +452,7 @@ What needs care:
 
 ### Firewall
 - In: TCP 443 and 25565 from anywhere; SSH from your address only
-- Out: system updates and DNS; 443 to Let's Encrypt with option B only
+- Out: system updates and DNS. The relay itself connects to nothing
 - The owner's machine needs no open port, only outbound 443
 
 ## 10. Azure
@@ -509,7 +504,7 @@ Prices are Linux pay-as-you-go in USD from
 - **Fuzzing** with `go test -fuzz`: the handshake parser, the name clean-up and the message decoder.
 	They must never panic, read past the packet or allocate more than the limit. Seeds go in the repo,
 	so each `make check` runs them; a longer run comes before each release
-- **End to end, in one test process on loopback:** a real relay and agent with a test certificate, a
+- **End to end, in one test process on loopback:** a real relay and agent, a
 	fake client and a fake server. Handshakes sent one byte at a time, ping, login, transfer, unknown
 	name, stopped server, bytes identical both ways, half close, wrong token, revoked token, duplicate
 	agent, relay restart, a wrong relay key, a relay that asks for more than it may, no address in
@@ -552,8 +547,8 @@ Accepted when: a Fabric server with the mod and a Paper server both log the frie
 to sleep. Needs a mod for the Minecraft version in use.
 
 ### R3 - Safe to leave running
-- Bandwidth limit, traffic accounting, monthly caps, `name rotate` and `disable`, health, metrics,
-	`relay status`
+- Bandwidth limit, traffic accounting, monthly caps, `name rotate` and `disable`, `key rotate`,
+	health, metrics, `relay status`
 
 Accepted when: the load test passes on the VM; a cap of 1 GB stops new players at 1 GB and the rest at
 1.1 GB; our count is within 10% of Azure's for one day; a week online without a restart.
@@ -600,8 +595,7 @@ Before R1:
 - A server's owner enables the relay and enters the token; the admin chooses the relay with the flag
 - The relay writes down no IP addresses
 - PROXY protocol comes right after R1, and R1 tests EasyAuth
+- The relay has its own key, pinned by the agents (decision 6)
 
-## Open questions
-1. Which option of decision 6: the relay's own pinned key (recommended), autocert, or a certificate
-	from outside?
-2. For later: which regions does your Azure subscription allow? Only the portal shows it
+## Open question
+- For later: which regions does your Azure subscription allow? Only the portal shows it
