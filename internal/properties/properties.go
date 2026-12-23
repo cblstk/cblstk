@@ -77,13 +77,13 @@ func (f File) index(key string) int {
 }
 
 // endLastLine makes room for a line after the last one, which may have no
-// end, or go on over a line that never comes.
+// end, or go on over lines that hold nothing.
 func (f *File) endLastLine() {
 	if len(f.lines) == 0 {
 		return
 	}
 	last := &f.lines[len(f.lines)-1]
-	if last.property && goesOn(trimEnd(last.raw)) {
+	for last.property && goesOn(trimEnd(last.raw)) {
 		last.raw = strings.TrimSuffix(trimEnd(last.raw), `\`)
 	}
 	if trimEnd(last.raw) == last.raw {
