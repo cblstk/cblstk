@@ -60,6 +60,14 @@ func (f *fakeNode) SumFiles(_ context.Context, s nodeapi.Server, dir nodeapi.Fil
 	return l, nil
 }
 
+// InstallFiles records what it is handed.
+func (f *fakeNode) InstallFiles(_ context.Context, s nodeapi.Server, files []nodeapi.FileInstall) error {
+	f.mu.Lock()
+	f.installs = append(f.installs, files...)
+	f.mu.Unlock()
+	return f.task("content %d %d", s.ID, len(files))
+}
+
 func sum512(content string) string { return fmt.Sprintf("%x", sha512.Sum512([]byte(content))) }
 
 func (f *fakeNode) ReadFile(_ context.Context, s nodeapi.Server, p nodeapi.FilePath, open nodeapi.FileSink) error {

@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/sha1" // Mojang and the mavens publish nothing stronger
 	"crypto/sha256"
+	"crypto/sha512"
 	"errors"
 	"fmt"
 	"hash"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -55,13 +57,12 @@ func (n *Local) install(dir string, d nodeapi.Download) (err error) {
 	defer func() { err = errors.Join(err, removeParts(root), root.Close()) }()
 	ctx, cancel := context.WithTimeout(n.background, n.cfg.installTimeout)
 	defer cancel()
-	body, err := n.fetch(ctx, d)
+	body, err := n.fetch(ctx, d.URL(), nodeapi.Downloadable)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = body.Close() }()
-	jar := &checkedReader{r: body, cut: ctx.Err, left: n.cfg.installMax, want: d.Hash(), sum: newHash(d.Hash())}
-	if err := world.CopyFile(root, d.File(), 0o600, time.Now(), jar); err != nil {
+	if err := world.CopyFile(root, d.File(), 0o600, time.Now(), n.checked(ctx, body, d.Hash())); err != nil {
 		return fmt.Errorf("download %s: %w", d.URL(), err)
 	}
 	return acceptEULA(root)
@@ -98,40 +99,52 @@ func removeParts(root *os.Root) error {
 	return errors.Join(errs...)
 }
 
-// fetch asks for d and returns its body, which can be read until ctx ends.
-func (n *Local) fetch(ctx context.Context, d nodeapi.Download) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.URL(), nil)
+// fetch asks for from and returns its body, which can be read until ctx
+// ends. A redirect goes only where allowed says a download may start.
+func (n *Local) fetch(ctx context.Context, from string, allowed func(*url.URL) bool) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", version.UserAgent)
-	client := &http.Client{Transport: n.cfg.transport, CheckRedirect: checkRedirect}
+	client := &http.Client{Transport: n.cfg.transport, CheckRedirect: checkRedirect(allowed)}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("download %s: %s", d.URL(), resp.Status)
+		return nil, fmt.Errorf("get %s: %s", from, resp.Status)
 	}
 	return resp.Body, nil
 }
 
-// checkRedirect lets a download go only where one may start.
-func checkRedirect(req *http.Request, via []*http.Request) error {
-	switch {
-	case len(via) > maxRedirects:
-		return fmt.Errorf("more than %d redirects", maxRedirects)
-	case !nodeapi.Downloadable(req.URL):
-		return fmt.Errorf("%w: a redirect to %s", nodeapi.ErrInvalidDownload, req.URL)
+// checkRedirect lets a download go only where allowed says one may start.
+func checkRedirect(allowed func(*url.URL) bool) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		switch {
+		case len(via) > maxRedirects:
+			return fmt.Errorf("more than %d redirects", maxRedirects)
+		case !allowed(req.URL):
+			return fmt.Errorf("%w: a redirect to %s", nodeapi.ErrInvalidDownload, req.URL)
+		}
+		return nil
 	}
-	return nil
 }
 
-// newHash is the hash want is of: SHA-1, or else SHA-256.
+// checked is body, a download until ctx ends, as long as it is within the
+// cap and hashes to want.
+func (n *Local) checked(ctx context.Context, body io.Reader, want string) io.Reader {
+	return &checkedReader{r: body, cut: ctx.Err, left: n.cfg.installMax, want: want, sum: newHash(want)}
+}
+
+// newHash is the hash want is of: SHA-1, SHA-512, or else SHA-256.
 func newHash(want string) hash.Hash {
-	if strings.HasPrefix(want, "sha1:") {
+	switch algorithm, _, _ := strings.Cut(want, ":"); algorithm {
+	case "sha1":
 		return sha1.New()
+	case "sha512":
+		return sha512.New()
 	}
 	return sha256.New()
 }
@@ -145,7 +158,7 @@ type checkedReader struct {
 	// it sees the node hang up, and half a file would pass for a whole one.
 	cut  func() error
 	left int64
-	want string // as nodeapi.Download.Hash; "" for anything
+	want string // an algorithm, a colon and the hash in hex; "" for anything
 	sum  hash.Hash
 }
 

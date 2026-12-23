@@ -119,6 +119,10 @@ func TestBackupsView(t *testing.T) {
 	if v = backupsView(owner, stopped, busy, nil, backupNote{}); v.Task != "Installing..." || v.CanBackUp {
 		t.Errorf("while an install runs: %+v", v)
 	}
+	busy.Task = nodeapi.TaskContent
+	if v = backupsView(owner, stopped, busy, nil, backupNote{}); v.Task != "Downloading from Modrinth..." || v.CanBackUp {
+		t.Errorf("while content is added: %+v", v)
+	}
 	busy.Task = nodeapi.TaskDelete
 	if v = backupsView(owner, stopped, busy, nil, backupNote{}); v.Task != "Deleting the server..." || v.CanBackUp {
 		t.Errorf("while a delete runs: %+v", v)
@@ -161,6 +165,8 @@ func TestLastLine(t *testing.T) {
 		{name: "backup failed", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, Backup: manualName, At: at, Failed: true}, want: "The last backup failed, at 2026-12-15 11:02 UTC."},
 		{name: "restore failed", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: at, Failed: true}, want: "The last restore failed, at 2026-12-15 11:02 UTC."},
 		{name: "installed", last: nodeapi.LastTask{Task: nodeapi.TaskInstall, At: at}, want: "Installed at 2026-12-15 11:02 UTC."},
+		{name: "content", last: nodeapi.LastTask{Task: nodeapi.TaskContent, At: at}, want: "Added from Modrinth at 2026-12-15 11:02 UTC."},
+		{name: "content failed", last: nodeapi.LastTask{Task: nodeapi.TaskContent, At: at, Failed: true}, want: "The last download from Modrinth failed, at 2026-12-15 11:02 UTC."},
 		{name: "in another zone", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, At: at.In(time.FixedZone("CET", 3600))}, want: "Backed up at 2026-12-15 11:02 UTC."},
 	}
 	for _, tt := range tests {

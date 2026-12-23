@@ -120,6 +120,7 @@ type fakeRunner struct {
 	// in files_test.go
 	requests []world.Request // what File was asked for
 	written  string          // what File wrote last
+	real     runner.Files    // does what File is asked, when set
 }
 
 func (r *fakeRunner) Start(_ context.Context, s runner.Spec) (runner.Instance, error) {

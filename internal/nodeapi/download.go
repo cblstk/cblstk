@@ -81,6 +81,20 @@ type Content struct {
 	sha512 string
 }
 
+// FileInstall is a Content to put in the folder Dir of a server, which is
+// made if it is missing.
+type FileInstall struct {
+	Content Content
+	Dir     FilePath
+	// Replaces is the file that goes once the new one is there, such as an
+	// older version. The zero value means there is none: a file of the new
+	// one's name is then never written over.
+	Replaces FilePath
+}
+
+// Path is where the file goes.
+func (f FileInstall) Path() (FilePath, error) { return f.Dir.Join(f.Content.File()) }
+
 // contentHost is where Modrinth keeps its files.
 const contentHost = "cdn.modrinth.com"
 

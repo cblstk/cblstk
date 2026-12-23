@@ -44,6 +44,12 @@ type API interface {
 	// installed. Backups says how it went.
 	InstallServer(ctx context.Context, s Server, d Download) error
 
+	// InstallFiles starts downloading files into s's folders, and returns.
+	// Nothing in s changes until every download is whole and has its hash.
+	// A running server gets new files, but none is replaced: ErrRunning.
+	// Backups says how it went.
+	InstallFiles(ctx context.Context, s Server, files []FileInstall) error
+
 	// DeleteServer removes s's world, directory and backups for good, and
 	// forgets s. It returns once they are gone. Only a server without a
 	// process or a task is deleted. After an error it can be called again,

@@ -17,13 +17,16 @@ import (
 
 // File keeps what it was asked and the content it got, and answers a list
 // or a read with r.world. It waits for r.hold, as Pack does.
-func (r *fakeRunner) File(ctx context.Context, _ runner.Spec, req world.Request, content io.Reader, open nodeapi.FileSink) error {
+func (r *fakeRunner) File(ctx context.Context, s runner.Spec, req world.Request, content io.Reader, open nodeapi.FileSink) error {
 	r.mu.Lock()
 	r.requests = append(r.requests, req)
 	answer, hold, err := r.world, r.hold, r.packErr
 	r.mu.Unlock()
 	if err := errors.Join(waitHold(ctx, hold), err); err != nil {
 		return err
+	}
+	if r.real != nil {
+		return r.real.File(ctx, s, req, content, open)
 	}
 	if req.Reads() {
 		w, err := open(int64(len(answer)))
@@ -42,6 +45,8 @@ func (r *fakeRunner) File(ctx context.Context, _ runner.Spec, req world.Request,
 	}
 	return nil
 }
+
+type worldRequest = world.Request
 
 func (r *fakeRunner) requestCount() int {
 	r.mu.Lock()

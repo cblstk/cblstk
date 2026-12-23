@@ -47,6 +47,7 @@ type fakeNode struct {
 	updateErr error                     // returned by UpdateServer when set
 	updates   []nodeapi.Server          // what UpdateServer was handed
 	files     map[string]string         // in files_test.go
+	installs  []nodeapi.FileInstall     // what InstallFiles was handed
 	removeErr error                     // returned by RemoveFile for a jar when set
 }
 

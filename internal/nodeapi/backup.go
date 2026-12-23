@@ -18,6 +18,7 @@ const (
 	TaskRestore Task = "restore"
 	TaskInstall Task = "install"
 	TaskDelete  Task = "delete"
+	TaskContent Task = "content" // mods, plugins or data packs
 )
 
 // BackupKind says who asked for a backup: someone, by hand, or the
@@ -105,7 +106,7 @@ type Backups struct {
 // node logs why a task failed.
 type LastTask struct {
 	Task   Task       // TaskNone until a task has ended
-	Backup BackupName // the backup it made, or restored the world from; none for an install
+	Backup BackupName // the backup it made, or restored the world from; none for an install or content
 	At     time.Time  // when it ended
 	Failed bool
 }
