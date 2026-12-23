@@ -137,6 +137,19 @@ func (p *pages) upgrade(w http.ResponseWriter, r *http.Request, srv panel.Server
 	}, true
 }
 
+// openUpgrade is upgrade with the check of the chosen version in it, for a
+// page without JavaScript to ask for that.
+func (p *pages) openUpgrade(w http.ResponseWriter, r *http.Request, srv panel.Server) (v templates.UpgradeView, ok bool) {
+	if v, ok = p.upgrade(w, r, srv); !ok {
+		return v, false
+	}
+	if game := chosen(v.Software.Versions); game != "" {
+		c, err := p.panel.CheckUpgrade(r.Context(), actor(r), srv.ID, game)
+		v.Check = p.upgradeCheck(srv, game, c, err)
+	}
+	return v, true
+}
+
 // serverInstall writes the install block of the server in the path.
 func (p *pages) serverInstall(w http.ResponseWriter, r *http.Request) {
 	srv, ok := p.server(w, r)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
@@ -30,13 +31,12 @@ func (n *Local) startContent(s nodeapi.Server, files []nodeapi.FileInstall) erro
 	if !ok {
 		return fmt.Errorf("this runner has no files: %w", errors.ErrUnsupported)
 	}
-	replaces := false
 	for _, f := range files {
 		if _, err := f.Path(); err != nil {
 			return err
 		}
-		replaces = replaces || !f.Replaces.IsRoot()
 	}
+	replaces := slices.ContainsFunc(files, func(f nodeapi.FileInstall) bool { return !f.Replaces.IsRoot() })
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	srv, err := n.taskServer(s.ID)

@@ -175,36 +175,38 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 		backups := p.backups(r, srv, notes.backups)
 		page.Backups = &backups
 	}
-	access := notes.access
-	if panel.Can(by, srv.Role, panel.RoleOwner) {
-		page.FilesURL, page.PropsURL = serverURL(srv.ID)+"/files", propertiesURL(srv.ID)
-		if first := firstKind(srv.Software.Loader); first != "" {
-			page.Content = templates.Link{Label: kindLabels[first], URL: contentURL(srv.ID, "", first, nil)}
-		}
-		edit := p.editView(r, srv, notes.edit)
-		if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {
-			upgrade, ok := p.upgrade(w, r, srv)
-			if !ok {
-				return
-			}
-			if game := chosen(upgrade.Software.Versions); game != "" {
-				c, err := p.panel.CheckUpgrade(r.Context(), by, srv.ID, game)
-				upgrade.Check = p.upgradeCheck(srv, game, c, err)
-			}
-			edit.Upgrade = &upgrade
-		}
-		page.Edit = &edit
-		settings := settingsView(srv, notes.settings)
-		page.Settings = &settings
-		grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
-		if err != nil {
-			fail(w, r, p.log, err)
-			return
-		}
-		access = accessView(by, srv.ID, grants, access)
-		page.Access = &access
+	if panel.Can(by, srv.Role, panel.RoleOwner) && !p.ownerSections(w, r, srv, notes, &page) {
+		return
 	}
 	render(w, r, p.log, status, templates.Server(page))
+}
+
+// ownerSections adds to page what only srv's owners and admins see, each
+// section with its notes. It answers a failure itself, with ok false.
+func (p *pages) ownerSections(w http.ResponseWriter, r *http.Request, srv panel.Server, notes pageNotes, page *templates.ServerPage) (ok bool) {
+	by := actor(r)
+	page.FilesURL, page.PropsURL = serverURL(srv.ID)+"/files", propertiesURL(srv.ID)
+	if first := firstKind(srv.Software.Loader); first != "" {
+		page.Content = templates.Link{Label: kindLabels[first], URL: contentURL(srv.ID, "", first, nil)}
+	}
+	edit := p.editView(r, srv, notes.edit)
+	if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {
+		upgrade, ok := p.openUpgrade(w, r, srv)
+		if !ok {
+			return false
+		}
+		edit.Upgrade = &upgrade
+	}
+	settings := settingsView(srv, notes.settings)
+	page.Edit, page.Settings = &edit, &settings
+	grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
+	if err != nil {
+		fail(w, r, p.log, err)
+		return false
+	}
+	access := accessView(by, srv.ID, grants, notes.access)
+	page.Access = &access
+	return true
 }
 
 // stateEvent is the htmx event that tells a server page its server's state

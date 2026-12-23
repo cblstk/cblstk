@@ -275,29 +275,35 @@ func (s *Service) OfferContent(ctx context.Context, by Actor, id int64, k modrin
 	if err != nil {
 		return Offer{}, err
 	}
-	sh := shelf{srv: srv}
-	if k == modrinth.ResourcePack { // it is a setting, not a file
-		sh.target, err = contentTarget(srv, k)
-	} else {
-		sh, err = s.shelf(ctx, srv, k)
-	}
+	target, err := contentTarget(srv, k)
 	if err != nil {
 		return Offer{}, err
 	}
-	o := Offer{}
+	if k == modrinth.ResourcePack { // it is a setting: no file, and it needs nothing
+		return s.offer(ctx, shelf{srv: srv, target: target}, project, version)
+	}
+	sh, err := s.shelf(ctx, srv, k)
+	if err != nil {
+		return Offer{}, err
+	}
+	if err := s.identify(ctx, &sh); err != nil {
+		return Offer{}, err
+	}
+	return s.offer(ctx, sh, project, version)
+}
+
+// offer is OfferContent for a server that has sh.
+func (s *Service) offer(ctx context.Context, sh shelf, project, version modrinth.ID) (o Offer, err error) {
 	if o.Versions, err = s.modrinth.Versions(ctx, project, sh.target); err != nil {
 		return Offer{}, modrinthError(err)
 	}
 	if o.Version, err = pick(o.Versions, version); err != nil {
 		return Offer{}, err
 	}
-	if err := s.identify(ctx, &sh); err != nil {
-		return Offer{}, err
-	}
 	have := sh.of(project)
 	o.Installed, o.Replaces = have.Version, have.File
 	var plan modrinth.Plan
-	if o.Version.ID != "" && k != modrinth.ResourcePack {
+	if o.Version.ID != "" && sh.target.Kind != modrinth.ResourcePack {
 		if plan, err = s.modrinth.Plan(ctx, sh.target, o.Version, sh.versions()); err != nil {
 			return Offer{}, modrinthError(err)
 		}
@@ -480,16 +486,9 @@ func (s *Service) RemoveContent(ctx context.Context, by Actor, id int64, k modri
 	if err != nil {
 		return err
 	}
-	paths := make([]nodeapi.FilePath, 0, len(files))
-	for _, name := range files {
-		p, err := folder.Join(name)
-		if err != nil {
-			return err
-		}
-		if !k.IsFile(name) {
-			return fmt.Errorf("%w: %q is no %s", nodeapi.ErrInvalidFilePath, name, k)
-		}
-		paths = append(paths, p)
+	paths, err := contentPaths(folder, k, files)
+	if err != nil {
+		return err
 	}
 	for _, p := range paths {
 		if err := s.node.RemoveFile(ctx, srv.spec(), p); err != nil {
@@ -498,4 +497,20 @@ func (s *Service) RemoveContent(ctx context.Context, by Actor, id int64, k modri
 		s.audit(ctx, by, id, "content_remove", p.String())
 	}
 	return nil
+}
+
+// contentPaths are files, names of content of kind k, in folder.
+func contentPaths(folder nodeapi.FilePath, k modrinth.Kind, files []string) ([]nodeapi.FilePath, error) {
+	paths := make([]nodeapi.FilePath, 0, len(files))
+	for _, name := range files {
+		p, err := folder.Join(name)
+		if err != nil {
+			return nil, err
+		}
+		if !k.IsFile(name) {
+			return nil, fmt.Errorf("%w: %q is no %s", nodeapi.ErrInvalidFilePath, name, k)
+		}
+		paths = append(paths, p)
+	}
+	return paths, nil
 }

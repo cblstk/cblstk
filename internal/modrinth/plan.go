@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // maxLookups is how often one plan asks Modrinth, and so the most versions
@@ -64,36 +65,40 @@ func (p *planner) add(ctx context.Context, need Dependency) error {
 	if need.Conflict {
 		return nil
 	}
-	if need.Project == "" {
-		if err := p.lookUp(); err != nil {
-			return err
-		}
-		project, err := p.client.projectOf(ctx, need.Version)
-		if errors.Is(err, ErrNotFound) {
-			return nil // it names nothing that is still there
-		}
-		if err != nil {
-			return err
-		}
-		need.Project = project
+	project, err := p.projectOf(ctx, need)
+	if err != nil || project == "" || p.seen[project] {
+		return err
 	}
-	if p.seen[need.Project] {
-		return nil
-	}
-	p.seen[need.Project] = true
+	p.seen[project] = true
 	if err := p.lookUp(); err != nil {
 		return err
 	}
-	list, err := p.client.Versions(ctx, need.Project, p.target)
+	list, err := p.client.Versions(ctx, project, p.target)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
 	if len(list) == 0 {
-		p.plan.Missing = append(p.plan.Missing, need.Project)
+		p.plan.Missing = append(p.plan.Missing, project)
 		return nil
 	}
 	p.plan.Add = append(p.plan.Add, choose(list, need.Version))
 	return nil
+}
+
+// projectOf returns the project need is about: "" if it names nothing that
+// is still there.
+func (p *planner) projectOf(ctx context.Context, need Dependency) (ID, error) {
+	if need.Project != "" {
+		return need.Project, nil
+	}
+	if err := p.lookUp(); err != nil {
+		return "", err
+	}
+	project, err := p.client.projectOf(ctx, need.Version)
+	if errors.Is(err, ErrNotFound) {
+		return "", nil
+	}
+	return project, err
 }
 
 // choose returns the version of list called want, or the newest release, or
@@ -125,25 +130,29 @@ func (c *Client) projectOf(ctx context.Context, version ID) (ID, error) {
 func conflicts(add, have []Version) []ID {
 	added, all := projectsOf(add), projectsOf(append(add[:len(add):len(add)], have...))
 	var list []ID
-	seen := map[ID]bool{}
-	note := func(id ID) {
-		if !seen[id] {
-			seen[id] = true
-			list = append(list, id)
-		}
-	}
 	for _, v := range add {
-		for _, d := range v.Needs {
-			if d.Conflict && all[d.Project] {
-				note(d.Project)
-			}
-		}
+		list = append(list, v.clashes(all)...)
 	}
 	for _, v := range have {
-		for _, d := range v.Needs {
-			if d.Conflict && added[d.Project] && !added[v.Project] {
-				note(v.Project)
-			}
+		if !added[v.Project] && len(v.clashes(added)) > 0 {
+			list = append(list, v.Project)
+		}
+	}
+	var once []ID
+	for _, id := range list {
+		if !slices.Contains(once, id) {
+			once = append(once, id)
+		}
+	}
+	return once
+}
+
+// clashes returns which of projects v says it doesn't go with.
+func (v Version) clashes(projects map[ID]bool) []ID {
+	var list []ID
+	for _, d := range v.Needs {
+		if d.Conflict && projects[d.Project] {
+			list = append(list, d.Project)
 		}
 	}
 	return list
