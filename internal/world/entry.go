@@ -90,19 +90,24 @@ func Mkdir(world *os.Root, name string, perm fs.FileMode) error {
 
 // CopyFile writes content into the file name in world with exactly perm and
 // mtime. It writes a part file first and renames it over name, which
-// replaces whatever name was, a symlink included, without following it.
+// replaces whatever name was, a symlink included, without following it. A
+// copy that fails leaves name as it was, and no part file.
 func CopyFile(world *os.Root, name string, perm fs.FileMode, mtime time.Time, content io.Reader) error {
 	part := name + PartSuffix
 	if err := world.Remove(part); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := writePart(world, part, perm, content); err != nil {
-		return err
+	err := writePart(world, part, perm, content)
+	if err == nil {
+		err = world.Chtimes(part, mtime, mtime)
 	}
-	if err := world.Chtimes(part, mtime, mtime); err != nil {
-		return err
+	if err == nil {
+		err = world.Rename(part, name)
 	}
-	return world.Rename(part, name)
+	if err != nil {
+		_ = world.Remove(part) // half a file is of no use, and may be large
+	}
+	return err
 }
 
 // writePart writes content into the new file part, with exactly perm.
