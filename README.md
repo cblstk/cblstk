@@ -17,6 +17,8 @@ What works today:
 	panel or from the command line; start and stop them, with a live console and stats in the browser
 - **Files:** browse, edit, upload and download a server's files, and set `server.properties` in
 	a form
+- **Mods and packs:** find, install, update and remove mods, plugins and data packs from
+	[Modrinth](https://modrinth.com), and choose a resource pack
 - **Users:** local accounts, two-factor login and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
@@ -24,7 +26,7 @@ What works today:
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
 	on loopback or on a Unix socket, behind a TLS reverse proxy
 
-Not there yet: installing mods and plugins from Modrinth, OIDC login and a Docker image.
+Not there yet: Modrinth modpacks, OIDC login and a Docker image.
 
 ## Targets
 
@@ -218,6 +220,35 @@ are in the audit log, by path.
 
 **After an upgrade** the old jar stays, and so does what the old version unpacked. Files then
 offers to delete them. The next start unpacks or downloads again what it needs, so it takes longer.
+
+## Mods, plugins and packs
+
+The server page of a server that cblstk installed links to its mods (Fabric, Forge, NeoForge),
+plugins (Paper), data packs and resource pack, for its owners and for admins. Everything comes
+from [Modrinth](https://modrinth.com).
+
+- **Search** shows only what has a version for the server's software and Minecraft version, and
+	says whether players need a mod too. Mods that do nothing on a server are left out, and so are
+	those whose authors marked them so by mistake: upload such a jar in the file manager
+- **Install** offers the newest release; a beta only if you pick it. The page before it lists
+	what the mod needs, which is installed along, and what it does not work with. It works while
+	the server runs, and counts from the next start
+- **Update and remove** need the server stopped. Nothing is updated on its own
+- **Upgrading Minecraft:** the upgrade form lists what has nothing for the version you choose.
+	It warns; it does not stop you, and it does not update the mods: do that after the upgrade
+- **The resource pack** is a setting in `server.properties`. Players download it from Modrinth
+	when they join, and you choose whether they may refuse it
+
+Two things to know:
+
+- **Modrinth sees your files' hashes.** cblstk keeps no list of what it installed: it asks
+	Modrinth which project each file is, by its SHA-512. So it recognises what you uploaded
+	yourself, and Modrinth is sent the hashes of the private ones too, though never the files. It
+	asks when the page or the upgrade form is opened, or content is installed or updated
+- **A mod is code.** Under systemd it stays in the server's sandbox; with the process runner
+	it runs as the user cblstk runs as. Install only what you trust
+
+If a download fails, nothing in the server has changed; `journalctl -u cblstk` says why.
 
 ## Stats, backups and sleep
 
