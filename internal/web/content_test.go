@@ -316,7 +316,7 @@ func TestOfferPage(t *testing.T) {
 	}{
 		{name: "a release"},
 		{name: "a beta that was picked", spoil: func(o *panel.Offer) { o.Version = beta }, want: []string{"Its author calls this version a beta", ">Replace 1.0 with 3.0 (beta)<"}},
-		{name: "only betas", spoil: func(o *panel.Offer) { o.Version, o.Versions = beta, []modrinth.Version{beta} }, want: []string{"It has no finished release for Fabric 26.3", "a beta"}},
+		{name: "only betas", spoil: func(o *panel.Offer) { o.Version, o.Versions = beta, []modrinth.Version{beta} }, want: []string{"It has no finished release for Fabric 26.3 yet: its author calls this version a beta."}},
 		{name: "a beta brought along", spoil: func(o *panel.Offer) { o.Needs[0].Version = alpha }, want: []string{"It brings along what is not finished: Lib B 0.9 (alpha)."}},
 	} {
 		p.offer = offer

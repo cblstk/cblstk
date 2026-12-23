@@ -341,7 +341,7 @@ templ installOffer(page OfferPage, v InstallOffer) {
 		</div>
 	}
 	if v.Unfinished != "" {
-		<p class="warning" role="status" data-testid="offer-unfinished">{ v.Unfinished }</p>
+		<p class="notice" role="status" data-testid="offer-unfinished">{ v.Unfinished }</p>
 	}
 	<form id="offer-install" method="post" action={ templ.URL(v.URL) } data-testid="offer-install">
 		<input type="hidden" name="kind" value={ page.Kind }/>

@@ -469,7 +469,7 @@ func (p *pages) offerContent(w http.ResponseWriter, r *http.Request) {
 }
 
 func offerPage(a contentAsk, o panel.Offer) templates.OfferPage {
-	software := softwareLabel(a.srv.Software)
+	software := loaderLabels[a.srv.Software.Loader] + " " + a.srv.Software.Game
 	page := templates.OfferPage{
 		Server: templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, Back: templates.Link{Label: kindLabels[a.kind], URL: contentURL(a.srv.ID, "", a.kind, nil)},
 		Project: projectLink(o.Project), Description: o.Project.Description, Side: sideLabels[o.Project.Side],
