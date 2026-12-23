@@ -1,6 +1,7 @@
 package loaders
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,16 +61,13 @@ func parsePaperBuilds(data []byte) (build, error) {
 		return build{}, fmt.Errorf("paper's builds: %w", err)
 	}
 	for _, channel := range paperChannels {
-		var latest paperBuild
-		for _, b := range list {
-			if slices.Contains(channel.names, b.Channel) && b.ID > latest.ID {
-				latest = b
-			}
+		in := slices.DeleteFunc(slices.Clone(list), func(b paperBuild) bool { return !slices.Contains(channel.names, b.Channel) })
+		if len(in) == 0 {
+			continue
 		}
-		if latest.ID > 0 {
-			server := latest.Downloads.Server
-			return build{id: strconv.Itoa(latest.ID), channel: channel.is, url: server.URL, hash: "sha256:" + server.Checksums.SHA256}, nil
-		}
+		latest := slices.MaxFunc(in, func(a, b paperBuild) int { return cmp.Compare(a.ID, b.ID) })
+		server := latest.Downloads.Server
+		return build{id: strconv.Itoa(latest.ID), channel: channel.is, url: server.URL, hash: "sha256:" + server.Checksums.SHA256}, nil
 	}
 	return build{}, ErrNoBuild
 }

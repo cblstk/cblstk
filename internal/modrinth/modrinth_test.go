@@ -198,6 +198,8 @@ func TestParseCategory(t *testing.T) {
 
 func TestCategories(t *testing.T) {
 	c, s := newTestClient(t, map[string]string{"/tag/category": testdata(t, "categories.json")})
+	now := time.Now()
+	c.now = func() time.Time { return now }
 	mods := "categories: adventure cursed decoration economy equipment food game-mechanics library magic management minigame mobs optimization social storage technology transportation utility worldgen"
 	packs := "categories: combat cursed decoration modded realistic simplistic themed tweaks utility vanilla-like\n" +
 		"features: audio blocks core-shaders entities environment equipment fonts gui items locale models\n" +
@@ -220,8 +222,11 @@ func TestCategories(t *testing.T) {
 	if len(s.queries) != 1 {
 		t.Errorf("Modrinth was asked %d times, want once for a day", len(s.queries))
 	}
-	now := time.Now()
-	c.now = func() time.Time { return now.Add(25 * time.Hour) }
+	now = now.Add(categoriesFor - 1)
+	if _, err := c.Categories(t.Context(), Mod); err != nil || len(s.queries) != 1 {
+		t.Errorf("within the day: %v, asked %d times; want no more", err, len(s.queries))
+	}
+	now = now.Add(1)
 	if _, err := c.Categories(t.Context(), Mod); err != nil || len(s.queries) != 2 {
 		t.Errorf("a day later: %v, asked %d times; want again", err, len(s.queries))
 	}

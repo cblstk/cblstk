@@ -91,7 +91,7 @@ func (c *Client) allCategories(ctx context.Context) ([]rawCategory, error) {
 	c.mu.Lock()
 	list, at := c.categories, c.categoriesAt
 	c.mu.Unlock()
-	if len(list) > 0 && c.now().Sub(at) < categoriesFor {
+	if c.now().Sub(at) < categoriesFor {
 		return list, nil
 	}
 	var fresh []rawCategory

@@ -222,6 +222,10 @@ func TestContentResults(t *testing.T) {
 		`href="/servers/1/content?category=worldgen&amp;category=16x&amp;kind=mod&amp;page=3&amp;q=ore"`,
 		`hx-get="/servers/1/content/results?category=worldgen&amp;category=16x&amp;kind=mod&amp;page=1&amp;q=ore"`)
 
+	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/results?"+strings.Repeat("category=a&", maxCategories), true); rec.Code != http.StatusOK {
+		t.Errorf("%d categories: status %d, want 200", maxCategories, rec.Code)
+	}
+
 	p.findErr = fmt.Errorf("%w: status 502", panel.ErrModrinth)
 	rec, logs := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/results?kind=mod", true)
 	wantBody(t, rec.Body.String(), `id="content-results"`, `data-testid="results-error"`)
@@ -315,9 +319,9 @@ func TestOfferPage(t *testing.T) {
 		want  []string // none for no warning
 	}{
 		{name: "a release"},
-		{name: "a beta that was picked", spoil: func(o *panel.Offer) { o.Version = beta }, want: []string{"Its author calls this version a beta", ">Replace 1.0 with 3.0 (beta)<"}},
+		{name: "a beta that was picked", spoil: func(o *panel.Offer) { o.Version = beta }, want: []string{"Its author calls this version a beta. It may have serious bugs: back the server up first.", ">Replace 1.0 with 3.0 (beta)<"}},
 		{name: "only betas", spoil: func(o *panel.Offer) { o.Version, o.Versions = beta, []modrinth.Version{beta} }, want: []string{"It has no finished release for Fabric 26.3 yet: its author calls this version a beta."}},
-		{name: "a beta brought along", spoil: func(o *panel.Offer) { o.Needs[0].Version = alpha }, want: []string{"It brings along what is not finished: Lib B 0.9 (alpha)."}},
+		{name: "a beta brought along", spoil: func(o *panel.Offer) { o.Needs[0].Version = alpha }, want: []string{"back the server up first", "It brings along what is not finished: Lib B 0.9 (alpha)."}},
 	} {
 		p.offer = offer
 		p.offer.Needs = slices.Clone(offer.Needs)
