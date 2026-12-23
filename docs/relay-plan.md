@@ -572,8 +572,8 @@ to a second machine needs only the copy and the DNS change.
 
 ## Prerequisites
 Before R1:
-- M5 to M9 done. The relay itself needs only M5's remaining Pi checks (a server known to run on real
-	Java) and the sleeper, there since M4; the rest is the order you chose
+- M5 to M9 done. The relay itself needs only servers that run on real Java, checked on the Pi in
+	M5, and the sleeper, there since M4; the rest is the order you chose
 - By hand: the VM, the DNS record, an online-mode and an offline-mode test server with a whitelist, one
 	friend
 - This plan's facts checked again, above all the PROXY protocol mods and Azure's offer
