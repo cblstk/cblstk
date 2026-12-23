@@ -115,6 +115,14 @@ func TestServerAccess(t *testing.T) {
 		{name: "MakeDir", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.MakeDir(ctx, by, 1, file) }},
 		{name: "MoveFile", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.MoveFile(ctx, by, 1, file, file) }},
 		{name: "RemoveFile", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.RemoveFile(ctx, by, 1, file) }},
+		{name: "Properties", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			_, err := s.Properties(ctx, by, 1)
+			return err
+		}},
+		{name: "SetProperties", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.SetProperties(ctx, by, 1, "", map[string]string{"motd": "x"})
+		}},
+		{name: "CleanUp", want: own, do: func(ctx context.Context, s *Service, by Actor) error { return s.CleanUp(ctx, by, 1) }},
 		{name: "Upgrades", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
 			_, err := s.Upgrades(ctx, by, 1)
 			return err

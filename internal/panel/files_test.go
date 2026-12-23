@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -87,7 +88,7 @@ func (f *fakeNode) MoveFile(_ context.Context, s nodeapi.Server, from, to nodeap
 }
 
 func (f *fakeNode) RemoveFile(_ context.Context, s nodeapi.Server, p nodeapi.FilePath) error {
-	return f.task("remove %d %s", s.ID, p)
+	return cmp.Or(f.task("remove %d %s", s.ID, p), f.removeErr)
 }
 
 func sumOf(content string) string {

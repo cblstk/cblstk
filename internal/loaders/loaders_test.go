@@ -669,3 +669,17 @@ func TestMetadataSizeLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestIsJar(t *testing.T) {
+	builds := map[Loader]string{Vanilla: "", Fabric: "0.20.1+2.0.1", Paper: "71", Forge: "61.0.3", NeoForge: "26.4.1-beta"}
+	for _, l := range All() {
+		if jar, _ := (Pinned{Loader: l, Game: "26.4.1", Build: builds[l]}).Files(); !IsJar(jar) {
+			t.Errorf("IsJar(%q) = false for what cblstk installs", jar)
+		}
+	}
+	for _, name := range []string{"server.jar", "paper.jar", "paper-plugin.jar", "fabric-api-0.100.0+1.21.jar", "forge-1.21.jar", "minecraft-server-26.4.jar.bak", "my-paper-26.4-71.jar", ""} {
+		if IsJar(name) {
+			t.Errorf("IsJar(%q) = true for a file of the owner's", name)
+		}
+	}
+}
