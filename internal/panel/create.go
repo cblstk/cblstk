@@ -40,10 +40,16 @@ type Loaders interface {
 // sourceError is err, from a lookup, as an ErrSource unless the answer was
 // that there is no such loader or build.
 func sourceError(err error) error {
-	if err == nil || errors.Is(err, loaders.ErrNoBuild) || errors.Is(err, loaders.ErrUnknownLoader) {
+	return lookupError(err, ErrSource, loaders.ErrNoBuild, loaders.ErrUnknownLoader)
+}
+
+// lookupError is err, from a lookup elsewhere, as an unreadable unless it is
+// one of answers.
+func lookupError(err, unreadable error, answers ...error) error {
+	if err == nil || slices.ContainsFunc(answers, func(answer error) bool { return errors.Is(err, answer) }) {
 		return err
 	}
-	return fmt.Errorf("%w: %w", ErrSource, err)
+	return fmt.Errorf("%w: %w", unreadable, err)
 }
 
 // acceptable refuses a build that is not stable unless that was accepted.

@@ -209,10 +209,7 @@ func (sh shelf) install(v modrinth.Version, replaces string) (nodeapi.FileInstal
 // modrinthError is err, from a lookup, as an ErrModrinth unless it is an
 // answer.
 func modrinthError(err error) error {
-	if err == nil || errors.Is(err, modrinth.ErrNotFound) || errors.Is(err, modrinth.ErrTooMuch) {
-		return err
-	}
-	return fmt.Errorf("%w: %w", ErrModrinth, err)
+	return lookupError(err, ErrModrinth, modrinth.ErrNotFound, modrinth.ErrTooMuch)
 }
 
 // Content returns server id's content of kind k, which is kept in files.
