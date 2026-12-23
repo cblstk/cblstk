@@ -7,9 +7,9 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> **Status:** early development, before 1.0. Milestones M0 to M5 are done, M5 checked on a
+> **Status:** early development, before 1.0. Milestones M0 to M6 are done, M6 checked on a
 > Raspberry Pi 5; the latest release is v0.5.3, a [security fix](#updating). M6, server files, is
-> written but not released yet. See the [roadmap](#roadmap).
+> not in a release yet. Next is M7, Modrinth. See the [roadmap](#roadmap).
 
 What works today:
 
@@ -460,8 +460,8 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M3](docs/plans/M3.md) | The systemd runner (memory limit and a dedicated user per server), servers that outlive cblstk, the panel on a Unix socket, install.sh and update.sh | done, released as v0.3.0; v0.3.1 fixes what the first install on a Pi found |
 | [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | done, released as v0.4.0; v0.4.1 and v0.4.2 fix live backups and the backup buttons |
 | [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | done, released as v0.5.0; v0.5.2 fixes deleting servers on a system install; v0.5.3 is a security fix |
-| [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | in progress |
-| M7 | Modrinth: mods, plugins, data packs, resource packs and modpacks | later |
+| [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | done, checked on a Raspberry Pi 5, not released yet |
+| M7 | Modrinth: mods, plugins, data packs, resource packs and modpacks | next, no plan yet |
 | M8 | OIDC login (Forgejo) | later |
 | M9 | A Docker image | later |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |
