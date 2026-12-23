@@ -57,7 +57,7 @@ type Panel interface {
 	Properties(ctx context.Context, by panel.Actor, id int64) (panel.Properties, error)
 	SetProperties(ctx context.Context, by panel.Actor, id int64, sum string, values map[string]string) error
 	Content(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind) (panel.ContentList, error)
-	FindContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, query string, page int) (modrinth.Found, error)
+	FindContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, s panel.ContentSearch) (panel.ContentFound, error)
 	OfferContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) (panel.Offer, error)
 	InstallContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) error
 	UpdateContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error
@@ -120,6 +120,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/properties", p.setProperties)
 	mux.HandleFunc("GET /servers/{id}/content", p.serverContent)
 	mux.HandleFunc("GET /servers/{id}/content/task", p.contentStatus)
+	mux.HandleFunc("GET /servers/{id}/content/results", p.contentResults)
 	mux.HandleFunc("GET /servers/{id}/content/offer", p.offerContent)
 	mux.HandleFunc("POST /servers/{id}/content/install", p.installContent)
 	mux.HandleFunc("POST /servers/{id}/content/update", p.updateContent)

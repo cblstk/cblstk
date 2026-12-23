@@ -45,6 +45,20 @@ type ContentList struct {
 	Offline bool // Modrinth can't be read, so the items are only files
 }
 
+// ContentSearch is what to look for on Modrinth.
+type ContentSearch struct {
+	Words      string // "" for everything, the most popular first
+	Categories []modrinth.Category
+	Page       int // from 1
+}
+
+// ContentFound is a page of what a search found, and the categories that
+// there are to search in: none if they can't be read.
+type ContentFound struct {
+	modrinth.Found
+	Groups []modrinth.CategoryGroup
+}
+
 // Need is a version that another one needs.
 type Need struct {
 	Project modrinth.Project
@@ -253,19 +267,27 @@ func (s *Service) projects(ctx context.Context, ids []modrinth.ID) (map[modrinth
 	return projects, nil
 }
 
-// FindContent searches Modrinth for content of kind k that fits server id,
-// and returns page page of it, from 1.
-func (s *Service) FindContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, query string, page int) (modrinth.Found, error) {
+// FindContent searches Modrinth for content of kind k that fits server id.
+func (s *Service) FindContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, search ContentSearch) (ContentFound, error) {
 	srv, err := s.allowed(ctx, by, id, RoleOwner)
 	if err != nil {
-		return modrinth.Found{}, err
+		return ContentFound{}, err
 	}
 	target, err := contentTarget(srv, k)
 	if err != nil {
-		return modrinth.Found{}, err
+		return ContentFound{}, err
 	}
-	found, err := s.modrinth.Search(ctx, target, query, (max(page, 1)-1)*modrinth.PageSize)
-	return found, modrinthError(err)
+	found, err := s.modrinth.Search(ctx, target, modrinth.Search{
+		Words: search.Words, Categories: search.Categories, Offset: (max(search.Page, 1) - 1) * modrinth.PageSize,
+	})
+	if err != nil {
+		return ContentFound{}, modrinthError(err)
+	}
+	groups, err := s.modrinth.Categories(ctx, k)
+	if err != nil { // what was found is worth showing without them
+		s.log.Warn("list the categories of content", "kind", k, "err", err)
+	}
+	return ContentFound{Found: found, Groups: groups}, nil
 }
 
 // OfferContent says what installing project on server id takes: version, or

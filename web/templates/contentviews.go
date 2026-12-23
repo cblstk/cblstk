@@ -14,7 +14,9 @@ type ContentPage struct {
 	Task    ContentTaskView
 	List    ContentListView
 	Query   string
-	Results *ResultsView // nil unless something was searched for
+	Results *ResultsView
+	// ResultsURL answers GET kind, q and category with a fresh ResultsView.
+	ResultsURL string
 }
 
 // Tab is a link to one of several pages, one of which is shown.
@@ -64,12 +66,31 @@ type PackView struct {
 	Require string // whether players may refuse it
 }
 
-// ResultsView is a page of what a search found.
+// ResultsView is a page of what a search found, and the choice of categories
+// to search in.
 type ResultsView struct {
-	Rows  []ResultRow
-	Page  string // which page this is, if there are more
-	Older string // GET: the page before, "" for none
-	Newer string // GET: the page after, "" for none
+	Pending string // GET: the ResultsView to show, not looked up yet; then the rest is empty
+	Error   string // why there is nothing; then the rest is empty
+	Title   string
+	URL     string // GET kind, q and category: a fresh ResultsView
+	Filters []Filter
+	Rows    []ResultRow
+	Page    string // which page this is, if there are more
+	Older   PageLink
+	Newer   PageLink
+}
+
+// PageLink leads to another page of results; it is empty if there is none.
+type PageLink struct {
+	URL  string // the whole page
+	Part string // GET: only its ResultsView
+}
+
+// Filter is a choice of one category of a kind of them, or any.
+type Filter struct {
+	ID      string
+	Label   string
+	Options []Option
 }
 
 // ResultRow is a project a search found.

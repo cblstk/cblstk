@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/metadata"
@@ -28,14 +29,26 @@ const (
 // ErrNotFound means Modrinth has no such project or version.
 var ErrNotFound = errors.New("not on Modrinth")
 
-// Client reads Modrinth's API.
+// Client reads Modrinth's API. It keeps the list of categories for a day.
 type Client struct {
 	API  string // its base URL, which tests replace
 	site metadata.Client
+	now  func() time.Time
+
+	mu           sync.Mutex
+	categories   []rawCategory
+	categoriesAt time.Time // when they were read
 }
 
 // NewClient returns a client of the real Modrinth.
-func NewClient() *Client { return &Client{API: "https://api.modrinth.com/v2"} }
+func NewClient() *Client { return &Client{API: "https://api.modrinth.com/v2", now: time.Now} }
+
+// Search is what to look for.
+type Search struct {
+	Words      string     // "" for everything, the most popular first
+	Categories []Category // a project must be in all of them
+	Offset     int        // how many projects to skip
+}
 
 // Found is one page of a search.
 type Found struct {
@@ -43,15 +56,16 @@ type Found struct {
 	Total    int // in all pages
 }
 
-// Search returns the projects that match query and have something for t,
-// best match first, from the offset'th. Projects that do nothing on a
+// Search returns the projects that match s and have something for t, best
+// match first. Projects that do nothing on a
 // server are left out, so a page can hold fewer than PageSize.
-func (c *Client) Search(ctx context.Context, t Target, query string, offset int) (Found, error) {
+func (c *Client) Search(ctx context.Context, t Target, s Search) (Found, error) {
 	q := url.Values{
-		"facets": {facets(t)}, "limit": {strconv.Itoa(PageSize)}, "offset": {strconv.Itoa(offset)},
+		"facets": {facets(t, s.Categories)}, "limit": {strconv.Itoa(PageSize)}, "offset": {strconv.Itoa(s.Offset)}, "index": {"downloads"},
 	}
-	if query = strings.ToValidUTF8(query[:min(len(query), maxQuery)], ""); query != "" {
-		q.Set("query", query)
+	if words := strings.ToValidUTF8(s.Words[:min(len(s.Words), maxQuery)], ""); words != "" {
+		q.Set("query", words)
+		q.Set("index", "relevance")
 	}
 	var page struct {
 		Hits  []rawProject `json:"hits"`
@@ -69,9 +83,9 @@ func (c *Client) Search(ctx context.Context, t Target, query string, offset int)
 	return f, nil
 }
 
-// facets is t as a search filter: every group must match, by any of its
-// members.
-func facets(t Target) string {
+// facets is t and categories as a search filter: every group must match, by
+// any of its members.
+func facets(t Target, categories []Category) string {
 	groups := [][]string{{"versions:" + t.Game}}
 	switch t.Kind {
 	case DataPack: // most are listed as mods too
@@ -79,11 +93,14 @@ func facets(t Target) string {
 	case ResourcePack:
 		groups = append(groups, []string{"project_type:resourcepack"})
 	default:
-		var categories []string
+		var of []string // Modrinth has loaders among the categories
 		for _, l := range t.loaders() {
-			categories = append(categories, "categories:"+l)
+			of = append(of, "categories:"+l)
 		}
-		groups = append(groups, []string{"project_type:" + string(t.Kind)}, categories, []string{"server_side!=unsupported"})
+		groups = append(groups, []string{"project_type:" + string(t.Kind)}, of, []string{"server_side!=unsupported"})
+	}
+	for _, c := range categories {
+		groups = append(groups, []string{"categories:" + string(c)})
 	}
 	return asJSON(groups)
 }

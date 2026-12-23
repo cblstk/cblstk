@@ -7,11 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/metadata"
@@ -131,7 +133,7 @@ func TestParseKind(t *testing.T) {
 
 func TestSearch(t *testing.T) {
 	c, s := newTestClient(t, map[string]string{"/search": testdata(t, "search.json")})
-	got, err := c.Search(t.Context(), fabric, "lithium", 40)
+	got, err := c.Search(t.Context(), fabric, Search{Words: "lithium", Offset: 40})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +148,7 @@ func TestSearch(t *testing.T) {
 	if got.Projects[1].Side != SideServer {
 		t.Errorf("the second project's side = %v, want the server's", got.Projects[1].Side)
 	}
-	for _, part := range []string{"query=lithium", "offset=40", "limit=20"} {
+	for _, part := range []string{"query=lithium", "offset=40", "limit=20", "index=relevance"} {
 		if !strings.Contains(s.queries[0], part) {
 			t.Errorf("Modrinth was asked %q, want %q in it", s.queries[0], part)
 		}
@@ -158,15 +160,81 @@ func TestSearchLeavesOutWhatIsNoUse(t *testing.T) {
 		{"project_id": "aaaaaaaa", "title": "For clients", "environment": ["client_only"]},
 		{"project_id": "../../..", "title": "No ID", "environment": ["server_only"]},
 		{"project_id": "bbbbbbbb", "title": "Does not say", "environment": []}]}`})
-	got, err := c.Search(t.Context(), fabric, strings.Repeat("é", 80), 0)
+	got, err := c.Search(t.Context(), fabric, Search{Words: strings.Repeat("é", 80)})
 	if err != nil || len(got.Projects) != 1 || got.Projects[0].Title != "Does not say" {
 		t.Errorf("Search = %+v, %v; want only the last project", got, err)
 	}
 	if n := strings.Count(s.queries[0], "%C3%A9"); n != 50 {
 		t.Errorf("%d letters of the query were sent, want the 50 in its first 100 bytes", n)
 	}
-	if _, err := c.Search(t.Context(), fabric, "", 0); err != nil || strings.Contains(s.queries[1], "query=") {
-		t.Errorf("without words Modrinth was asked %q, %v", s.queries[1], err)
+	if _, err := c.Search(t.Context(), fabric, Search{}); err != nil || strings.Contains(s.queries[1], "query=") || !strings.Contains(s.queries[1], "index=downloads") {
+		t.Errorf("without words Modrinth was asked %q, %v; want the most popular", s.queries[1], err)
+	}
+}
+
+func TestSearchCategories(t *testing.T) {
+	c, s := newTestClient(t, map[string]string{"/search": `{}`})
+	if _, err := c.Search(t.Context(), fabric, Search{Categories: []Category{"worldgen", "512x+"}}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := url.ParseQuery(s.queries[0])
+	if got := q.Get("facets"); err != nil || !strings.HasSuffix(got, `,["categories:worldgen"],["categories:512x+"]]`) || !strings.HasPrefix(got, `[["versions:`) {
+		t.Errorf("facets = %s, %v; want both categories besides the rest", got, err)
+	}
+}
+
+func TestParseCategory(t *testing.T) {
+	for _, give := range []string{"worldgen", "game-mechanics", "8x-", "512x+"} {
+		if got, err := ParseCategory(give); err != nil || string(got) != give {
+			t.Errorf("ParseCategory(%q) = %q, %v", give, got, err)
+		}
+	}
+	for _, bad := range []string{"", "Worldgen", "a b", `a"]`, "a:b", "a!=b", strings.Repeat("a", 33)} {
+		if got, err := ParseCategory(bad); !errors.Is(err, ErrInvalidCategory) || got != "" {
+			t.Errorf("ParseCategory(%q) = %q, %v; want ErrInvalidCategory", bad, got, err)
+		}
+	}
+}
+
+func TestCategories(t *testing.T) {
+	c, s := newTestClient(t, map[string]string{"/tag/category": testdata(t, "categories.json")})
+	mods := "categories: adventure cursed decoration economy equipment food game-mechanics library magic management minigame mobs optimization social storage technology transportation utility worldgen"
+	packs := "categories: combat cursed decoration modded realistic simplistic themed tweaks utility vanilla-like\n" +
+		"features: audio blocks core-shaders entities environment equipment fonts gui items locale models\n" +
+		"resolutions: 8x- 16x 32x 48x 64x 128x 256x 512x+"
+	// Plugins and data packs are sorted into the categories of mods.
+	for kind, want := range map[Kind]string{Mod: mods, Plugin: mods, DataPack: mods, ResourcePack: packs} {
+		groups, err := c.Categories(t.Context(), kind)
+		var lines []string
+		for _, g := range groups {
+			line := g.Name + ":"
+			for _, category := range g.Categories {
+				line += " " + string(category)
+			}
+			lines = append(lines, line)
+		}
+		if got := strings.Join(lines, "\n"); err != nil || got != want {
+			t.Errorf("Categories(%s) =\n%s\n%v; want\n%s", kind, got, err, want)
+		}
+	}
+	if len(s.queries) != 1 {
+		t.Errorf("Modrinth was asked %d times, want once for a day", len(s.queries))
+	}
+	now := time.Now()
+	c.now = func() time.Time { return now.Add(25 * time.Hour) }
+	if _, err := c.Categories(t.Context(), Mod); err != nil || len(s.queries) != 2 {
+		t.Errorf("a day later: %v, asked %d times; want again", err, len(s.queries))
+	}
+}
+
+func TestCategoriesOfABrokenAnswer(t *testing.T) {
+	c, _ := newTestClient(t, map[string]string{"/tag/category": `[{"name": "a\"]", "project_type": "mod", "header": "categories"}, {"name": "ok", "project_type": "mod", "header": "categories"}]`})
+	if got, err := c.Categories(t.Context(), Mod); err != nil || len(got) != 1 || !slices.Equal(got[0].Categories, []Category{"ok"}) {
+		t.Errorf("Categories = %v, %v; want only the one that is a name", got, err)
+	}
+	c, _ = newTestClient(t, map[string]string{"/tag/category": `<html>`})
+	if got, err := c.Categories(t.Context(), Mod); err == nil || got != nil {
+		t.Errorf("Categories = %v, %v; want an error", got, err)
 	}
 }
 
@@ -182,7 +250,7 @@ func TestSearchFilters(t *testing.T) {
 		{ResourcePack, loaders.Fabric, `[["versions:26.4.1"],["project_type:resourcepack"]]`},
 	}
 	for _, tt := range tests {
-		if got := facets(Target{Kind: tt.kind, Loader: tt.loader, Game: "26.4.1"}); got != tt.want {
+		if got := facets(Target{Kind: tt.kind, Loader: tt.loader, Game: "26.4.1"}, nil); got != tt.want {
 			t.Errorf("a search for a %s on %s filters by %s, want %s", tt.kind, tt.loader, got, tt.want)
 		}
 	}
@@ -341,7 +409,7 @@ func TestLatest(t *testing.T) {
 // lookup, and says it when Modrinth wants fewer requests.
 func TestFailures(t *testing.T) {
 	calls := map[string]func(*Client) error{
-		"search":   func(c *Client) error { _, err := c.Search(t.Context(), fabric, "", 0); return err },
+		"search":   func(c *Client) error { _, err := c.Search(t.Context(), fabric, Search{}); return err },
 		"versions": func(c *Client) error { _, err := c.Versions(t.Context(), lithium, fabric); return err },
 		"projects": func(c *Client) error { _, err := c.Projects(t.Context(), []ID{lithium}); return err },
 		"identify": func(c *Client) error { _, err := c.Identify(t.Context(), []string{"aa"}); return err },

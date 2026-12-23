@@ -17,7 +17,6 @@ import (
 	"testing"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
-	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
@@ -74,7 +73,7 @@ type fakePanel struct {
 
 	// in content_test.go
 	contents  panel.ContentList  // what Content returns
-	found     modrinth.Found     // what FindContent returns
+	found     panel.ContentFound // what FindContent returns
 	findErr   error              // returned by FindContent when set
 	offer     panel.Offer        // what OfferContent returns
 	pack      panel.ResourcePack // what ResourcePack returns

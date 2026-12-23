@@ -30,18 +30,26 @@ templ Content(page ContentPage) {
 		@contentList(page.List)
 		<section class="settings">
 			<h2>Add from Modrinth</h2>
-			<form method="get" action={ templ.URL(page.URL) } role="search" data-testid="content-search">
+			<form
+				id="content-search"
+				method="get"
+				action={ templ.URL(page.URL) }
+				role="search"
+				data-testid="content-search"
+				hx-get={ templ.URL(page.ResultsURL) }
+				hx-target="#content-results"
+				hx-swap="outerHTML"
+				hx-sync="this:replace"
+			>
 				<input type="hidden" name="kind" value={ page.Kind }/>
 				<label>
-					Search <span class="hint">(leave it empty for the most popular)</span>
+					Search
 					<input type="search" name="q" value={ page.Query } maxlength="100" autocomplete="off"/>
 				</label>
 				<button type="submit">Search</button>
 			</form>
 		</section>
-		if page.Results != nil {
-			@results(*page.Results)
-		}
+		@Results(*page.Results)
 	}
 }
 
@@ -162,36 +170,90 @@ templ pack(p PackView, v ContentListView) {
 	</form>
 }
 
-templ results(v ResultsView) {
-	<section data-testid="content-results">
-		if len(v.Rows) == 0 {
-			<p data-testid="no-results">Nothing here for this server.</p>
-		}
-		<ul class="results">
-			for _, r := range v.Rows {
-				<li data-testid="content-result">
-					<a href={ templ.URL(r.Offer.URL) }>{ r.Offer.Label }</a>
-					<span class="hint">{ r.Downloads }</span>
-					if r.Side != "" {
-						<span class="hint">{ "- " + r.Side }</span>
-					}
-					<br/>
-					{ r.Description }
-				</li>
+// Results is what a search found, below the categories to search in. Those
+// belong to the search form above, and look again when one is chosen.
+templ Results(v ResultsView) {
+	if v.Pending != "" {
+		<section id="content-results" hx-get={ templ.URL(v.Pending) } hx-trigger="load" hx-swap="outerHTML" hx-sync="#content-search:drop">
+			<p class="hint" role="status" data-testid="results-pending">Looking up the most popular...</p>
+			<noscript><p>Press Search for the most popular.</p></noscript>
+		</section>
+	} else {
+		<section id="content-results" data-testid="content-results">
+			if v.Error != "" {
+				<p class="error" role="alert" data-testid="results-error">{ v.Error }</p>
+			} else {
+				@filterChoices(v)
+				@resultRows(v)
 			}
-		</ul>
-		if v.Page != "" {
-			<nav class="trail" aria-label="Pages of results">
-				if v.Older != "" {
-					<a href={ templ.URL(v.Older) } rel="prev">Previous</a>
+		</section>
+	}
+}
+
+templ filterChoices(v ResultsView) {
+	if len(v.Filters) > 0 {
+		<div class="settings filters" data-testid="content-filters">
+			for _, f := range v.Filters {
+				<label>
+					{ f.Label }
+					<select
+						id={ f.ID }
+						name="category"
+						form="content-search"
+						hx-get={ templ.URL(v.URL) }
+						hx-include="#content-search"
+						hx-target="#content-results"
+						hx-swap="outerHTML"
+						hx-sync="#content-search:replace"
+					>
+						@selectOptions(f.Options)
+					</select>
+				</label>
+			}
+		</div>
+	}
+}
+
+templ resultRows(v ResultsView) {
+	<h3 data-testid="results-title">{ v.Title }</h3>
+	if len(v.Rows) == 0 {
+		<p data-testid="no-results">Nothing here for this server.</p>
+	}
+	<ul class="results">
+		for _, r := range v.Rows {
+			<li data-testid="content-result">
+				<a href={ templ.URL(r.Offer.URL) }>{ r.Offer.Label }</a>
+				<span class="hint">{ r.Downloads }</span>
+				if r.Side != "" {
+					<span class="hint">{ "- " + r.Side }</span>
 				}
-				<span>{ v.Page }</span>
-				if v.Newer != "" {
-					<a href={ templ.URL(v.Newer) } rel="next">Next</a>
-				}
-			</nav>
+				<br/>
+				{ r.Description }
+			</li>
 		}
-	</section>
+	</ul>
+	if v.Page != "" {
+		<nav class="trail" aria-label="Pages of results">
+			if v.Older.URL != "" {
+				@pageLink(v.Older, "prev", "Previous")
+			}
+			<span>{ v.Page }</span>
+			if v.Newer.URL != "" {
+				@pageLink(v.Newer, "next", "Next")
+			}
+		</nav>
+	}
+}
+
+templ pageLink(l PageLink, rel, label string) {
+	<a
+		href={ templ.URL(l.URL) }
+		rel={ rel }
+		hx-get={ templ.URL(l.Part) }
+		hx-target="#content-results"
+		hx-swap="outerHTML show:#content-results:top"
+		hx-sync="#content-search:replace"
+	>{ label }</a>
 }
 
 // Offer is a project to install: which version, and what comes with it.

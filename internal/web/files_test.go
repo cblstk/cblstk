@@ -225,6 +225,7 @@ var fileRoutes = []struct {
 	{method: http.MethodGet, path: "/servers/1/content"},
 	{method: http.MethodGet, path: "/servers/1/content?kind=resourcepack"},
 	{method: http.MethodGet, path: "/servers/1/content?q=a"},
+	{method: http.MethodGet, path: "/servers/1/content/results"},
 	{method: http.MethodGet, path: "/servers/1/content/offer?kind=mod&project=aaaaaaaa"},
 	{method: http.MethodPost, path: "/servers/1/content/install", form: url.Values{"kind": {"mod"}, "project": {"aaaaaaaa"}, "version": {"aversio1"}}},
 	{method: http.MethodPost, path: "/servers/1/content/install", form: url.Values{"kind": {"resourcepack"}, "project": {"aaaaaaaa"}, "version": {"aversio1"}}},

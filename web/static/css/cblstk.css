@@ -494,6 +494,14 @@ table.users .nowrap {
 	margin-bottom: 1rem;
 }
 
+.settings.filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem;
+	max-width: 48rem;
+	margin-top: 1rem;
+}
+
 .results {
 	max-width: 48rem;
 	padding: 0;

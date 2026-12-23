@@ -231,8 +231,8 @@ The server page of a server that cblstk installed links to its mods (Fabric, For
 plugins (Paper), data packs and resource pack, for its owners and for admins. Everything comes
 from [Modrinth](https://modrinth.com).
 
-- **Search** shows only what has a version for the server's software and Minecraft version, and
-	says whether players need a mod too. Mods that do nothing on a server are left out, and so are
+- **Search** starts with the most popular, and can be narrowed to Modrinth's own categories. It
+	shows only what has a version for the server's software and Minecraft version, and says whether players need a mod too. Mods that do nothing on a server are left out, and so are
 	those whose authors marked them so by mistake: upload such a jar in the file manager
 - **Install** offers the newest release; a beta only if you pick it. The page before it lists
 	what the mod needs, which is installed along, and what it does not work with. It works while

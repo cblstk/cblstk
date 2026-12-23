@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,8 @@ const (
 	fieldPage    = "page"
 	fieldProject = "project"
 	fieldRequire = "require"
+	// fieldCategory is a category to search in; each kind of them has one.
+	fieldCategory = "category"
 )
 
 const (
@@ -30,6 +33,8 @@ const (
 	maxContentForm = 256 << 10
 	// maxResultPage is the last page of a search: nobody reads that far.
 	maxResultPage = 500
+	// maxCategories is more than there are kinds of categories.
+	maxCategories = 8
 	// maxGame is longer than any Minecraft version.
 	maxGame = 64
 	// contentEvent is the htmx event that tells a content page that a task
@@ -143,18 +148,84 @@ func (p *pages) serverContent(w http.ResponseWriter, r *http.Request) {
 	page := templates.ContentPage{}
 	if a.form.Has(fieldQuery) {
 		page.Query = a.form.Get(fieldQuery)
-		found, err := p.panel.FindContent(r.Context(), actor(r), a.srv.ID, a.kind, page.Query, resultPage(a.form))
-		if refused(w, r, err) {
+		if page.Results, ok = p.search(w, r, a); !ok {
 			return
-		}
-		if err != nil {
-			_, page.Error = p.contentError(a.srv, "search", err)
-		} else {
-			page.Results = resultsView(a, found)
 		}
 	}
 	p.renderContent(w, r, http.StatusOK, a, page)
 }
+
+// contentResults writes what a search found: the most popular if there are
+// no words in it. The page asks for that once it is shown, and again for
+// every search made in it, whose address it then gets.
+func (p *pages) contentResults(w http.ResponseWriter, r *http.Request) {
+	a, ok := p.askContent(w, r)
+	if !ok {
+		return
+	}
+	v, ok := p.search(w, r, a)
+	if !ok {
+		return
+	}
+	if a.form.Has(fieldQuery) {
+		w.Header().Set("HX-Replace-Url", searchURL(a, "", resultPage(a.form)))
+	}
+	p.render(w, r, templates.Results(*v))
+}
+
+// search looks for what a's form asks for. It answers itself, with ok false,
+// whoever may not ask, and a category that can't be one. When Modrinth can't
+// be read, the view says so.
+func (p *pages) search(w http.ResponseWriter, r *http.Request, a contentAsk) (v *templates.ResultsView, ok bool) {
+	categories, err := parseCategories(a.form[fieldCategory])
+	if err != nil {
+		http.NotFound(w, r)
+		return nil, false
+	}
+	found, err := p.panel.FindContent(r.Context(), actor(r), a.srv.ID, a.kind, panel.ContentSearch{
+		Words: a.form.Get(fieldQuery), Categories: categories, Page: resultPage(a.form),
+	})
+	if refused(w, r, err) {
+		return nil, false
+	}
+	if err != nil {
+		v = &templates.ResultsView{}
+		_, v.Error = p.contentError(a.srv, "search", err)
+		return v, true
+	}
+	return resultsView(a, found), true
+}
+
+// parseCategories reads the categories chosen in a form; "" is no choice.
+func parseCategories(names []string) ([]modrinth.Category, error) {
+	var list []modrinth.Category
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		c, err := modrinth.ParseCategory(name)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, c)
+	}
+	if len(list) > maxCategories {
+		return nil, fmt.Errorf("%w: %d at once", modrinth.ErrInvalidCategory, len(list))
+	}
+	return list, nil
+}
+
+// searchURL is the address of page n of a's search: of the whole page, or
+// with "/results" for sub of what it found alone.
+func searchURL(a contentAsk, sub string, n int) string {
+	return contentURL(a.srv.ID, sub, a.kind, url.Values{
+		fieldQuery: {a.form.Get(fieldQuery)}, fieldPage: {strconv.Itoa(n)},
+		fieldCategory: slices.DeleteFunc(slices.Clone(a.form[fieldCategory]), func(s string) bool { return s == "" }),
+	})
+}
+
+// resultsURL is where a page about server id's content gets results from.
+func resultsURL(id int64) string { return serverURL(id) + "/content/results" }
 
 // resultPage is the page of results that form asks for, from 1.
 func resultPage(form url.Values) int {
@@ -165,8 +236,11 @@ func resultPage(form url.Values) int {
 	return min(max(n, 1), maxResultPage)
 }
 
-func resultsView(a contentAsk, found modrinth.Found) *templates.ResultsView {
-	v := &templates.ResultsView{}
+func resultsView(a contentAsk, found panel.ContentFound) *templates.ResultsView {
+	v := &templates.ResultsView{Title: "Most popular", URL: resultsURL(a.srv.ID), Filters: filters(found.Groups, a.form[fieldCategory])}
+	if a.form.Get(fieldQuery) != "" {
+		v.Title = "Results"
+	}
 	for _, project := range found.Projects {
 		v.Rows = append(v.Rows, templates.ResultRow{
 			Offer:       templates.Link{Label: project.Title, URL: contentURL(a.srv.ID, "/offer", a.kind, url.Values{fieldProject: {string(project.ID)}})},
@@ -175,8 +249,8 @@ func resultsView(a contentAsk, found modrinth.Found) *templates.ResultsView {
 	}
 	page := resultPage(a.form)
 	last := min((found.Total+modrinth.PageSize-1)/modrinth.PageSize, maxResultPage)
-	link := func(n int) string {
-		return contentURL(a.srv.ID, "", a.kind, url.Values{fieldQuery: {a.form.Get(fieldQuery)}, fieldPage: {strconv.Itoa(n)}})
+	link := func(n int) templates.PageLink {
+		return templates.PageLink{URL: searchURL(a, "", n), Part: searchURL(a, "/results", n)}
 	}
 	if last > 1 {
 		v.Page = fmt.Sprintf("Page %d of %d", page, last)
@@ -188,6 +262,50 @@ func resultsView(a contentAsk, found modrinth.Found) *templates.ResultsView {
 		v.Newer = link(page + 1)
 	}
 	return v
+}
+
+// filters are the choices of a category in each of groups, those in chosen
+// chosen.
+func filters(groups []modrinth.CategoryGroup, chosen []string) []templates.Filter {
+	var list []templates.Filter
+	for _, g := range groups {
+		f := templates.Filter{ID: "filter-" + g.Name, Label: groupLabel(g.Name), Options: []templates.Option{{Label: "Any"}}}
+		for _, c := range g.Categories {
+			f.Options = append(f.Options, templates.Option{
+				Value: string(c), Label: categoryLabel(c), Selected: slices.Contains(chosen, string(c)),
+			})
+		}
+		list = append(list, f)
+	}
+	return list
+}
+
+// groupLabel is Modrinth's name for a kind of categories, for one of them.
+func groupLabel(name string) string {
+	if name == "categories" {
+		return "Category"
+	}
+	return capitalized(strings.TrimSuffix(name, "s"))
+}
+
+// categoryLabels are the categories whose names don't say it as Modrinth's
+// own pages do.
+var categoryLabels = map[modrinth.Category]string{
+	"worldgen": "World generation", "gui": "GUI", "8x-": "8x or lower", "512x+": "512x or higher",
+}
+
+func categoryLabel(c modrinth.Category) string {
+	if label, ok := categoryLabels[c]; ok {
+		return label
+	}
+	return capitalized(strings.ReplaceAll(string(c), "-", " "))
+}
+
+func capitalized(s string) string {
+	if s == "" {
+		return ""
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // count is n, rounded so that it is read at a glance.
@@ -206,7 +324,10 @@ func count(n int) string {
 func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int, a contentAsk, page templates.ContentPage) {
 	page.Server = templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}
 	page.Title, page.Kind, page.URL = kindLabels[a.kind], string(a.kind), serverURL(a.srv.ID)+"/content"
-	page.Running = a.srv.State.Active()
+	page.Running, page.ResultsURL = a.srv.State.Active(), resultsURL(a.srv.ID)
+	if page.Results == nil { // Modrinth can take a while: the page asks for them
+		page.Results = &templates.ResultsView{Pending: contentURL(a.srv.ID, "/results", a.kind, nil)}
+	}
 	for _, k := range modrinth.Kinds(a.srv.Software.Loader) {
 		page.Kinds = append(page.Kinds, templates.Tab{Link: templates.Link{Label: kindLabels[k], URL: contentURL(a.srv.ID, "", k, nil)}, Current: k == a.kind})
 	}

@@ -17,6 +17,7 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
 // The fake panel's content: each call is recorded in f.tasks, reads too,
@@ -26,9 +27,9 @@ func (f *fakePanel) Content(ctx context.Context, by panel.Actor, id int64, k mod
 	return f.contents, f.fileTask(ctx, by, id, "content %s", k)
 }
 
-func (f *fakePanel) FindContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, query string, page int) (modrinth.Found, error) {
-	if err := f.fileTask(ctx, by, id, "find %s %q %d", k, query, page); err != nil {
-		return modrinth.Found{}, err
+func (f *fakePanel) FindContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, s panel.ContentSearch) (panel.ContentFound, error) {
+	if err := f.fileTask(ctx, by, id, "find %s %q %v %d", k, s.Words, s.Categories, s.Page); err != nil {
+		return panel.ContentFound{}, err
 	}
 	return f.found, f.findErr
 }
@@ -94,8 +95,9 @@ func TestContentPage(t *testing.T) {
 	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK || !slices.Equal(p.tasks, []string{"content mod"}) {
-		t.Fatalf("status %d, asked %q; want the mods and no search", rec.Code, p.tasks)
+		t.Fatalf("status %d, asked %q; want the mods without waiting for a search", rec.Code, p.tasks)
 	}
+	wantBody(t, body, `hx-get="/servers/1/content/results?kind=mod" hx-trigger="load"`)
 	wantBody(t, body,
 		"Mod &lt;A&gt;", `href="https://modrinth.com/project/aaaaaaaa"`, "2.0 KiB", "players need it too", "server only", "7 (beta)",
 		`name="file" value="a&amp;b.jar"`, `name="kind" value="mod"`, `href="/servers/1/content?kind=datapack"`, `href="/servers/1/content?kind=resourcepack"`,
@@ -154,12 +156,12 @@ func TestContentKinds(t *testing.T) {
 
 func TestSearchContent(t *testing.T) {
 	p := contentPanel()
-	p.found = modrinth.Found{Total: 45, Projects: []modrinth.Project{
+	p.found.Found = modrinth.Found{Total: 45, Projects: []modrinth.Project{
 		{ID: "dddddddd", Title: "<D>", Description: "does & makes", Side: modrinth.SideAny, Downloads: 1234567},
 		{ID: "eeeeeeee", Title: "E", Side: modrinth.SidePlayers, Downloads: 12},
 	}}
 	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod&q=a+%22b%22&page=2", false)
-	if !slices.Contains(p.tasks, `find mod "a \"b\"" 2`) {
+	if !slices.Contains(p.tasks, `find mod "a \"b\"" [] 2`) {
 		t.Errorf("asked %q", p.tasks)
 	}
 	wantBody(t, rec.Body.String(),
@@ -172,20 +174,59 @@ func TestSearchContent(t *testing.T) {
 	for page, want := range map[string]string{"": "1", "x": "1", "-3": "1", "0": "1", "99999999999999999999": "1", "500": "500", "501": "500"} {
 		p := contentPanel()
 		serveAs(bobToken, p, http.MethodGet, "/servers/1/content?q=&page="+page, false)
-		if !slices.Contains(p.tasks, `find mod "" `+want) {
+		if !slices.Contains(p.tasks, `find mod "" [] `+want) {
 			t.Errorf("page %q: asked %q, want page %s", page, p.tasks, want)
 		}
 	}
 
-	p.found = modrinth.Found{}
+	p.found = panel.ContentFound{}
 	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?q=x", false)
 	wantBody(t, rec.Body.String(), `data-testid="no-results"`)
 
 	p.findErr = fmt.Errorf("%w: status 502", panel.ErrModrinth)
 	rec, logs := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?q=x", false)
-	wantBody(t, rec.Body.String(), "Could not search: can&#39;t read Modrinth right now.", `data-testid="content-item"`)
+	wantBody(t, rec.Body.String(), "Could not search: can&#39;t read Modrinth right now.", `data-testid="results-error"`, `data-testid="content-item"`)
 	if strings.Contains(rec.Body.String(), "502") || !strings.Contains(logs, "502") {
 		t.Errorf("the cause belongs in the log only: %s", logs)
+	}
+}
+
+// The page looks up the most popular itself, and what is searched for in it,
+// and then has the address of that search.
+func TestContentResults(t *testing.T) {
+	p := contentPanel()
+	p.found.Groups = []modrinth.CategoryGroup{
+		{Name: "categories", Categories: []modrinth.Category{"game-mechanics", "worldgen"}}, {Name: "resolutions", Categories: []modrinth.Category{"8x-", "16x"}},
+	}
+	p.found.Projects = []modrinth.Project{{ID: "dddddddd", Title: "D"}}
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/results?kind=mod", true)
+	body := rec.Body.String()
+	if !slices.Equal(p.tasks, []string{`find mod "" [] 1`}) || rec.Header().Get("HX-Replace-Url") != "" || strings.Contains(body, "<title>") {
+		t.Errorf("asked %q, headers %v; want the first page of everything, as a part of a page: %s", p.tasks, rec.Header(), body)
+	}
+	wantBody(t, body, "Most popular", ">D</a>", "Category", "Resolution", `>Any</option>`, `<option value="game-mechanics">Game mechanics</option>`,
+		`<option value="worldgen">World generation</option>`, `<option value="8x-">8x or lower</option>`, `<option value="16x">16x</option>`)
+	if strings.Contains(body, " selected") {
+		t.Errorf("a category is chosen: %s", body)
+	}
+
+	p.tasks, p.found.Total = nil, 45
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content/results?kind=mod&q=ore&category=worldgen&category=&category=16x&page=2", true)
+	if !slices.Equal(p.tasks, []string{`find mod "ore" [worldgen 16x] 2`}) {
+		t.Errorf("asked %q", p.tasks)
+	}
+	if got, want := rec.Header().Get("HX-Replace-Url"), "/servers/1/content?category=worldgen&category=16x&kind=mod&page=2&q=ore"; got != want {
+		t.Errorf("the page's address becomes %q, want %q", got, want)
+	}
+	wantBody(t, rec.Body.String(), "Results", `<option value="worldgen" selected>`, `<option value="16x" selected>`,
+		`href="/servers/1/content?category=worldgen&amp;category=16x&amp;kind=mod&amp;page=3&amp;q=ore"`,
+		`hx-get="/servers/1/content/results?category=worldgen&amp;category=16x&amp;kind=mod&amp;page=1&amp;q=ore"`)
+
+	p.findErr = fmt.Errorf("%w: status 502", panel.ErrModrinth)
+	rec, logs := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/results?kind=mod", true)
+	wantBody(t, rec.Body.String(), `id="content-results"`, `data-testid="results-error"`)
+	if rec.Code != http.StatusOK || !strings.Contains(logs, "502") {
+		t.Errorf("Modrinth down: status %d, logs %q; want 200, or htmx would drop it", rec.Code, logs)
 	}
 }
 
@@ -203,13 +244,13 @@ func TestResultPages(t *testing.T) {
 	}
 	for _, tt := range tests {
 		a := contentAsk{srv: panel.Server{ID: 1}, kind: modrinth.Mod, form: url.Values{"q": {"a"}, "page": {strconv.Itoa(tt.page)}}}
-		link := func(page string) string {
+		link := func(page string) templates.PageLink {
 			if page == "" {
-				return ""
+				return templates.PageLink{}
 			}
-			return "/servers/1/content?kind=mod&page=" + page + "&q=a"
+			return templates.PageLink{URL: "/servers/1/content?kind=mod&page=" + page + "&q=a", Part: "/servers/1/content/results?kind=mod&page=" + page + "&q=a"}
 		}
-		got := resultsView(a, modrinth.Found{Total: tt.total})
+		got := resultsView(a, panel.ContentFound{Found: modrinth.Found{Total: tt.total}})
 		if got.Page != tt.label || got.Older != link(tt.older) || got.Newer != link(tt.newer) {
 			t.Errorf("page %d of %d results = %+v, want %+v", tt.page, tt.total, got, tt)
 		}
@@ -369,6 +410,8 @@ func TestContentTask(t *testing.T) {
 func TestContentRefusesBadInput(t *testing.T) {
 	for _, target := range []string{
 		"/servers/1/content?kind=plugin", "/servers/1/content/task?kind=x", "/servers/1/content/offer?kind=mod",
+		"/servers/1/content/results?kind=plugin", "/servers/1/content/results?category=a%22%5D", "/servers/1/content?q=&category=A",
+		"/servers/1/content/results?category=a" + strings.Repeat("&category=b", maxCategories),
 		"/servers/1/content/offer?kind=mod&project=../x", "/servers/1/content/offer?kind=mod&project=aaaaaaaa&version=a%2Fb",
 	} {
 		p := fabricPanel(panel.RoleOwner)

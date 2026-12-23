@@ -82,6 +82,7 @@ type site struct {
 	releases []release
 	down     bool
 	searched []string // the queries of searches
+	untagged bool     // the categories can't be read
 }
 
 func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +109,12 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/search":
 		s.searched = append(s.searched, r.URL.Query().Encode())
 		answer = map[string]any{"total_hits": 41, "hits": []any{project("aaaaaaaa")}}
+	case path == "/tag/category":
+		if s.untagged {
+			http.Error(w, "no tags", http.StatusInternalServerError)
+			return
+		}
+		answer = []any{map[string]any{"name": "worldgen", "project_type": "mod", "header": "categories"}}
 	case path == "/projects":
 		var found []any
 		for _, id := range list("ids") {
@@ -266,19 +273,31 @@ func TestContentFolders(t *testing.T) {
 
 func TestFindContent(t *testing.T) {
 	f, s := withContent(t, nil)
-	got, err := f.svc.FindContent(t.Context(), accessActors["owner"], 1, modrinth.Mod, "sodium", 3)
+	got, err := f.svc.FindContent(t.Context(), accessActors["owner"], 1, modrinth.Mod, ContentSearch{Words: "sodium", Categories: []modrinth.Category{"worldgen"}, Page: 3})
 	if err != nil || got.Total != 41 || len(got.Projects) != 1 || got.Projects[0].ID != projA {
 		t.Errorf("FindContent = %+v, %v", got, err)
 	}
 	if len(s.searched) != 1 || !strings.Contains(s.searched[0], "offset=40") || !strings.Contains(s.searched[0], "versions%3A26.3") {
 		t.Errorf("Modrinth was asked %q, want page 3 for 26.3", s.searched)
 	}
-	if _, err := f.svc.FindContent(t.Context(), CLI, 1, modrinth.Mod, "", 0); err != nil || !strings.Contains(s.searched[1], "offset=0") {
+	if !strings.Contains(s.searched[0], "categories%3Aworldgen") || len(got.Groups) != 1 || !slices.Equal(got.Groups[0].Categories, []modrinth.Category{"worldgen"}) {
+		t.Errorf("Modrinth was asked %q, and the categories are %v; want worldgen in both", s.searched, got.Groups)
+	}
+	if _, err := f.svc.FindContent(t.Context(), CLI, 1, modrinth.Mod, ContentSearch{}); err != nil || !strings.Contains(s.searched[1], "offset=0") {
 		t.Errorf("page 0: %v, asked %q; want the first", err, s.searched)
 	}
 	s.down = true
-	if _, err := f.svc.FindContent(t.Context(), CLI, 1, modrinth.Mod, "", 1); !errors.Is(err, ErrModrinth) {
+	if _, err := f.svc.FindContent(t.Context(), CLI, 1, modrinth.Mod, ContentSearch{Page: 1}); !errors.Is(err, ErrModrinth) {
 		t.Errorf("with Modrinth down: %v, want ErrModrinth", err)
+	}
+}
+
+func TestFindContentWithoutCategories(t *testing.T) {
+	f, s := withContent(t, nil)
+	s.untagged = true
+	got, err := f.svc.FindContent(t.Context(), CLI, 1, modrinth.Mod, ContentSearch{})
+	if err != nil || len(got.Projects) != 1 || len(got.Groups) != 0 || !strings.Contains(f.logs.String(), "500") {
+		t.Errorf("FindContent = %+v, %v, logs %s; want what was found, and why there are no categories in the log", got, err, f.logs)
 	}
 }
 
@@ -461,7 +480,7 @@ func TestContentIsForOwners(t *testing.T) {
 	calls := map[string]func(Actor, int64) error{
 		"Content": func(by Actor, id int64) error { _, err := f.svc.Content(ctx, by, id, modrinth.Mod); return err },
 		"FindContent": func(by Actor, id int64) error {
-			_, err := f.svc.FindContent(ctx, by, id, modrinth.Mod, "", 1)
+			_, err := f.svc.FindContent(ctx, by, id, modrinth.Mod, ContentSearch{})
 			return err
 		},
 		"OfferContent": func(by Actor, id int64) error {
