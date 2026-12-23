@@ -83,6 +83,7 @@ func TestSet(t *testing.T) {
 		{name: "the last characters of ASCII", give: "", key: "a", value: "}~\x7f", want: "a=}~\\u007f\n"},
 		{name: "in no file", give: "", key: "motd", value: "hi", want: "motd=hi\n"},
 		{name: "a wrapped one", give: "a=1,\\\n 2\nb=3\n", key: "a", value: "4", want: "a=4\nb=3\n"},
+		{name: "one that starts on an empty line", give: "\\\na=1\nb=2\n", key: "a", value: "3", want: "a=3\nb=2\n"},
 		{name: "one that is there twice", give: "a=1\na=2\n", key: "a", value: "3", want: "a=1\na=3\n"},
 		{name: "the same value", give: "a : 1\n", key: "a", value: "1", want: "a : 1\n"},
 		{name: "what needs escapes", give: "", key: "k 1", value: " §a\\n\n#=:\t😀", want: "k\\ 1=\\ \\u00a7a\\\\n\\n#=:\\t\\ud83d\\ude00\n"},

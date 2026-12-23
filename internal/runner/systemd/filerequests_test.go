@@ -1,11 +1,14 @@
 package systemd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
+	"net/http/httputil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -221,6 +224,80 @@ func TestFilesHelperChecksTheRequestItself(t *testing.T) {
 		if err := r.wait(t); err == nil {
 			t.Errorf("Run: no error for %.40q", line)
 		}
+	}
+}
+
+// serve has serveFile do req in a folder with a.txt, "hello", in it.
+func serve(t *testing.T, w io.Writer, req world.Request, content string) (dir string, err error) {
+	t.Helper()
+	dir = t.TempDir()
+	writeFiles(t, dir, map[string]string{"a.txt": "hello"})
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	line, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, serveFile(w, bufio.NewReader(strings.NewReader(content)), string(line), root)
+}
+
+// TestWhatTheHelperSends is every byte of it: one answer for each thing it
+// is asked, and one before an upload may come.
+func TestWhatTheHelperSends(t *testing.T) {
+	tests := []struct {
+		name    string
+		req     world.Request
+		content string
+		want    string
+	}{
+		{name: "a read", req: world.Request{Op: world.OpRead, Path: filePath(t, "a.txt")}, want: "ok 5\nhello"},
+		{name: "a folder", req: world.Request{Op: world.OpMakeDir, Path: filePath(t, "b")}, want: "ok 0\n"},
+		{name: "a write", req: world.Request{Op: world.OpWrite, Path: filePath(t, "b")}, content: "2\r\nhi\r\n0\r\n", want: "ok 0\nok 0\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			if _, err := serve(t, &out, tt.req, tt.content); err != nil {
+				t.Fatalf("serveFile: %v", err)
+			}
+			if out.String() != tt.want {
+				t.Errorf("sent %q, want %q", out.String(), tt.want)
+			}
+		})
+	}
+}
+
+// TestNothingIsWrittenForANodeThatIsGone: the answer that asks for the
+// content can't be sent.
+func TestNothingIsWrittenForANodeThatIsGone(t *testing.T) {
+	req := world.Request{Op: world.OpWrite, Path: filePath(t, "a.txt"), Rule: nodeapi.WriteRule{Replace: true}}
+	node, helper := net.Pipe()
+	_ = node.Close()
+	dir, err := serve(t, helper, req, "2\r\nhi\r\n0\r\n")
+	if !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("serveFile: %v, want io.ErrClosedPipe", err)
+	}
+	wantTree(t, dir, map[string]string{"a.txt": "hello"})
+}
+
+// TestAnUploadRefusedHalfway is a disk that fills up while it is written.
+func TestAnUploadRefusedHalfway(t *testing.T) {
+	node, helper := net.Pipe()
+	defer func() { _ = node.Close() }()
+	go func() {
+		defer func() { _ = helper.Close() }()
+		_, _ = io.Copy(io.Discard, httputil.NewChunkedReader(helper))
+		line, _ := answerLine(0, nodeapi.ErrNoSpace)
+		_, _ = io.WriteString(helper, line)
+	}()
+
+	refusal, err := sendFile(node, bufio.NewReader(node), strings.NewReader("content"))
+
+	if !errors.Is(refusal, nodeapi.ErrNoSpace) || err != nil {
+		t.Errorf("sendFile = %v, %v; want ErrNoSpace, and no failure of the unit", refusal, err)
 	}
 }
 
