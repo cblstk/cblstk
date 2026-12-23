@@ -64,6 +64,10 @@ type fakePanel struct {
 	cut      int              // how many bytes Download leaves out
 	text     panel.Text       // what OpenText returns
 
+	// in properties_test.go
+	properties panel.Properties // what Properties returns
+	setErr     error            // returned by SetProperties when set
+
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
 }

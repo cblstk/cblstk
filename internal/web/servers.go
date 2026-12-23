@@ -53,6 +53,8 @@ type Panel interface {
 	MoveFile(ctx context.Context, by panel.Actor, id int64, from, to nodeapi.FilePath) error
 	RemoveFile(ctx context.Context, by panel.Actor, id int64, p nodeapi.FilePath) error
 	CleanUp(ctx context.Context, by panel.Actor, id int64) error
+	Properties(ctx context.Context, by panel.Actor, id int64) (panel.Properties, error)
+	SetProperties(ctx context.Context, by panel.Actor, id int64, sum string, values map[string]string) error
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)
 }
@@ -101,6 +103,8 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/files/move", p.moveFile)
 	mux.HandleFunc("POST /servers/{id}/files/remove", p.removeFile)
 	mux.HandleFunc("POST /servers/{id}/files/cleanup", p.cleanUpFiles)
+	mux.HandleFunc("GET /servers/{id}/properties", p.serverProperties)
+	mux.HandleFunc("POST /servers/{id}/properties", p.setProperties)
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +159,7 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	}
 	access := notes.access
 	if panel.Can(by, srv.Role, panel.RoleOwner) {
-		page.FilesURL = serverURL(srv.ID) + "/files"
+		page.FilesURL, page.PropsURL = serverURL(srv.ID)+"/files", propertiesURL(srv.ID)
 		edit := p.editView(r, srv, notes.edit)
 		if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {
 			upgrade, ok := p.upgrade(w, r, srv)

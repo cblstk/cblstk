@@ -188,6 +188,8 @@ var fileRoutes = []struct {
 	{method: http.MethodPost, path: "/servers/1/files/move", form: url.Values{"path": {"a"}, "to": {"b"}}},
 	{method: http.MethodPost, path: "/servers/1/files/remove", form: url.Values{"path": {"a"}}},
 	{method: http.MethodPost, path: "/servers/1/files/cleanup", form: url.Values{}},
+	{method: http.MethodGet, path: "/servers/1/properties"},
+	{method: http.MethodPost, path: "/servers/1/properties", form: url.Values{}},
 }
 
 func TestFileRoutes_ByRole(t *testing.T) {
@@ -224,7 +226,7 @@ func TestFileRoutes_ByRole(t *testing.T) {
 func TestFileRoutesRefuseABadPath(t *testing.T) {
 	bad := url.Values{"path": {"../x"}}
 	for _, tt := range fileRoutes {
-		if strings.HasSuffix(tt.path, "cleanup") {
+		if strings.HasSuffix(tt.path, "cleanup") || strings.HasSuffix(tt.path, "properties") {
 			continue // takes no path
 		}
 		target, form := tt.path, tt.form

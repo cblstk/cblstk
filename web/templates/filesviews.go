@@ -62,3 +62,28 @@ type FileItemPage struct {
 	MoveURL   string // POST path and to
 	RemoveURL string // POST path
 }
+
+// PropertiesPage is the form for a server's server.properties.
+type PropertiesPage struct {
+	Server   Link
+	URL      string // POST sum and the fields
+	TextURL  string // the file in the editor, "" when there is none yet
+	AgainURL string // GET: the settings as they are now, when they have changed
+	Sum      string
+	Fields   []PropertyField
+	New      bool // the server has not written its file yet
+	Running  bool // the server has a process: say what that means
+	Notice   string
+	Problems []string // why the last change was refused
+}
+
+// PropertyField is one setting. It is a list with Options, a number with
+// Min and Max, and text without either.
+type PropertyField struct {
+	Name     string // the form's field
+	Label    string
+	Key      string // its name in server.properties
+	Value    string
+	Options  []Option
+	Min, Max string
+}

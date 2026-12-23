@@ -54,7 +54,9 @@ templ Server(page ServerPage) {
 			}
 		</dl>
 		if page.FilesURL != "" {
-			<p><a href={ templ.URL(page.FilesURL) } data-testid="files-link">Files</a></p>
+			<p>
+				<a href={ templ.URL(page.PropsURL) } data-testid="properties-link">Properties</a> - <a href={ templ.URL(page.FilesURL) } data-testid="files-link">Files</a>
+			</p>
 		}
 		@State(page.State)
 		@Stats(page.Stats)
