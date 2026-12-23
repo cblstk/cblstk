@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/metadata"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
@@ -146,7 +147,7 @@ func TestVersionsNeverEmpty(t *testing.T) {
 		{name: "not JSON", body: "<html>down for maintenance</html>"},
 		{name: "no versions", body: `{"versions": []}`},
 		{name: "only snapshots", body: `{"versions": [{"id": "27w01a", "type": "snapshot"}]}`},
-		{name: "too big", body: `{"versions": []}` + strings.Repeat(" ", maxMetadata)},
+		{name: "too big", body: `{"versions": []}` + strings.Repeat(" ", metadata.MaxBytes)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -572,48 +573,6 @@ func TestPinnedString(t *testing.T) {
 	}
 }
 
-// TestMetadataStaysOnHTTPS checks that no redirect leads a source's metadata,
-// with the hashes in it, onto plain http.
-func TestMetadataStaysOnHTTPS(t *testing.T) {
-	manifest, err := os.ReadFile("testdata/mojang-manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	serve := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(manifest) })
-	plain, secure := httptest.NewServer(serve), httptest.NewTLSServer(serve)
-	defer plain.Close()
-	defer secure.Close()
-	for _, tt := range []struct {
-		name, to string
-		wantErr  bool
-	}{
-		{name: "to https", to: secure.URL},
-		{name: "to http", to: plain.URL, wantErr: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			source := httptest.NewTLSServer(http.RedirectHandler(tt.to, http.StatusFound))
-			defer source.Close()
-			c := NewClient()
-			c.Mojang, c.http.Transport = source.URL, source.Client().Transport // it trusts every httptest server
-			if _, err := c.Versions(t.Context(), Vanilla); (err != nil) != tt.wantErr {
-				t.Errorf("Versions = %v, want an error: %v", err, tt.wantErr)
-			}
-		})
-	}
-}
-
-func TestMetadataRedirectsEnd(t *testing.T) {
-	via := func(n int) []*http.Request {
-		return slices.Repeat([]*http.Request{httptest.NewRequest(http.MethodGet, "https://a.example/", nil)}, n)
-	}
-	if err := checkRedirect(via(1)[0], via(maxRedirects)); err != nil {
-		t.Errorf("redirect %d = %v, want it followed", maxRedirects, err)
-	}
-	if err := checkRedirect(via(1)[0], via(maxRedirects+1)); err == nil {
-		t.Errorf("redirect %d is followed, want an error", maxRedirects+1)
-	}
-}
-
 func TestParseForge(t *testing.T) {
 	got, err := parseForge([]byte(`{"promos": {"27.1-latest": "70.0.1", "../x-latest": "1.0", "26.4-latest": "../x", "26.3": "66.0"}}`))
 	if want := map[string]string{"27.1": "70.0.1"}; err != nil || !maps.Equal(got, want) {
@@ -650,23 +609,6 @@ func TestParseOne(t *testing.T) {
 	}
 	if got, err := parsePaperGames([]byte(`{"versions": {"27": ["27.1"]}}`)); err != nil || len(got) != 1 {
 		t.Errorf("parsePaperGames = %v, %v; want one version", got, err)
-	}
-}
-
-func TestMetadataSizeLimit(t *testing.T) {
-	const list = `{"versions": [{"id": "27.1", "type": "release"}]}`
-	for name, tt := range map[string]struct {
-		size    int
-		wantErr bool
-	}{
-		"as big as allowed": {size: maxMetadata},
-		"a byte more":       {size: maxMetadata + 1, wantErr: true},
-	} {
-		c, s := newTestClient(t)
-		s.set(manifestPath, list+strings.Repeat(" ", tt.size-len(list)))
-		if _, err := c.releases(t.Context()); (err != nil) != tt.wantErr {
-			t.Errorf("%s: %v, want an error: %v", name, err, tt.wantErr)
-		}
 	}
 }
 

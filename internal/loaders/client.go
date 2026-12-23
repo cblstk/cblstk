@@ -2,22 +2,14 @@ package loaders
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
 	"regexp"
 	"sync"
 	"time"
 
-	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/metadata"
 )
 
-const (
-	maxMetadata  = 16 << 20 // bytes of one response
-	fetchTimeout = 20 * time.Second
-	cacheFor     = time.Hour
-)
+const cacheFor = time.Hour
 
 // versionPattern is what a version or a build looks like. Both end up in
 // URLs and file names, so nothing else gets past a parser.
@@ -33,7 +25,7 @@ type Client struct {
 	ForgeMaven    string
 	NeoForgeMaven string
 
-	http *http.Client
+	site metadata.Client
 	now  func() time.Time
 
 	mu    sync.Mutex
@@ -55,25 +47,9 @@ func NewClient() *Client {
 		ForgeFiles:    "https://files.minecraftforge.net",
 		ForgeMaven:    forgeMaven,
 		NeoForgeMaven: neoForgeMaven,
-		http:          &http.Client{Timeout: fetchTimeout, CheckRedirect: checkRedirect},
 		now:           time.Now,
 		cache:         map[string]page{},
 	}
-}
-
-// maxRedirects is how many redirects one request follows.
-const maxRedirects = 5
-
-// checkRedirect keeps a request that started on https there: the metadata
-// says which hash a download must have.
-func checkRedirect(req *http.Request, via []*http.Request) error {
-	switch {
-	case len(via) > maxRedirects:
-		return fmt.Errorf("more than %d redirects", maxRedirects)
-	case via[0].URL.Scheme == "https" && req.URL.Scheme != "https":
-		return fmt.Errorf("a redirect from https to %s", req.URL)
-	}
-	return nil
 }
 
 // cached parses url's body, from the last hour if it was read then. Only a
@@ -86,7 +62,7 @@ func cached[T any](ctx context.Context, c *Client, url string, parse func([]byte
 		return parse(hit.body)
 	}
 	var none T
-	body, err := c.fetch(ctx, url)
+	body, err := c.site.Get(ctx, url)
 	if err != nil {
 		return none, err
 	}
@@ -98,29 +74,4 @@ func cached[T any](ctx context.Context, c *Client, url string, parse func([]byte
 	defer c.mu.Unlock()
 	c.cache[url] = page{body: body, at: c.now()}
 	return v, nil
-}
-
-// fetch reads url now.
-func (c *Client) fetch(ctx context.Context, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", version.UserAgent)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("get %s: %s", url, resp.Status)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMetadata+1))
-	if err != nil {
-		return nil, fmt.Errorf("get %s: %w", url, err)
-	}
-	if len(body) > maxMetadata {
-		return nil, fmt.Errorf("get %s: %w", url, errors.New("the response is too big"))
-	}
-	return body, nil
 }

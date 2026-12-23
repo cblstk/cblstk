@@ -150,7 +150,7 @@ func neoForgeInstaller(build string) string { return "neoforge-" + build + "-ins
 // sha1 returns the hash a maven repository publishes next to a file, as
 // nodeapi.ParseDownload takes it.
 func (c *Client) sha1(ctx context.Context, url string) (string, error) {
-	data, err := c.fetch(ctx, url+".sha1")
+	data, err := c.site.Get(ctx, url+".sha1")
 	if err != nil {
 		return "", err
 	}

@@ -35,7 +35,7 @@ func (c *Client) fabricGames(ctx context.Context) ([]string, error) {
 // latestFabric returns the latest stable version of what: loader or
 // installer.
 func (c *Client) latestFabric(ctx context.Context, what string) (string, error) {
-	data, err := c.fetch(ctx, c.Fabric+"/v2/versions/"+what)
+	data, err := c.site.Get(ctx, c.Fabric+"/v2/versions/"+what)
 	if err != nil {
 		return "", err
 	}

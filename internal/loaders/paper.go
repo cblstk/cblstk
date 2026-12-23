@@ -61,7 +61,7 @@ func (c *Client) paperGames(ctx context.Context) ([]string, error) {
 }
 
 func (c *Client) pinPaper(ctx context.Context, game string) (build, url, hash string, err error) {
-	data, err := c.fetch(ctx, c.Paper+"/v3/projects/paper/versions/"+game+"/builds")
+	data, err := c.site.Get(ctx, c.Paper+"/v3/projects/paper/versions/"+game+"/builds")
 	if err != nil {
 		return "", "", "", err
 	}
