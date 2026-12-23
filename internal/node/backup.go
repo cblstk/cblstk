@@ -155,13 +155,13 @@ func (n *Local) worlds() (runner.Worlds, error) {
 }
 
 // taskServer returns server id for a new task, unless the node is closed
-// or the server has a task already. n.mu must be held.
+// or the server has a task or a file request already. n.mu must be held.
 func (n *Local) taskServer(id int64) (*server, error) {
 	if n.closed {
 		return nil, ErrClosed
 	}
 	srv := n.server(id)
-	if srv.task != nodeapi.TaskNone {
+	if srv.task != nodeapi.TaskNone || n.files[id] != nil {
 		return nil, nodeapi.ErrBusy
 	}
 	n.servers[id] = srv

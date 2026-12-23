@@ -46,6 +46,7 @@ type fakeNode struct {
 	sleepErr  error                     // returned by SleepServer when set
 	updateErr error                     // returned by UpdateServer when set
 	updates   []nodeapi.Server          // what UpdateServer was handed
+	files     map[string]string         // in files_test.go
 }
 
 func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {

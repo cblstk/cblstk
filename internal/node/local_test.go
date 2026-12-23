@@ -13,6 +13,7 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/mcproto"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/runner"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
 )
 
 const doneLine = `[00:00:01] [Server thread/INFO]: Done (1.0s)! For help, type "help"` + "\n"
@@ -115,6 +116,10 @@ type fakeRunner struct {
 	restores []runner.Spec // what Restore was asked for
 	restored string        // what Restore read last
 	removes  []runner.Spec // what Remove was asked for
+
+	// in files_test.go
+	requests []world.Request // what File was asked for
+	written  string          // what File wrote last
 }
 
 func (r *fakeRunner) Start(_ context.Context, s runner.Spec) (runner.Instance, error) {
