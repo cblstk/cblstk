@@ -80,6 +80,11 @@ type Picture struct {
 	close func() error
 }
 
+// NewPicture is a picture of size bytes in body, which close ends.
+func NewPicture(kind string, size int64, body io.Reader, close func() error) Picture {
+	return Picture{Type: kind, Size: size, Reader: body, close: close}
+}
+
 // Close ends the reading, and makes room for another image.
 func (p Picture) Close() error { return p.close() }
 
@@ -122,5 +127,5 @@ func (c *Client) open(ctx context.Context, i Image) (Picture, error) {
 		_ = file.Close()
 		return Picture{}, fmt.Errorf("%w: %s is %s", ErrNoImage, i.path, kind)
 	}
-	return Picture{Type: kind, Size: size, Reader: body, close: file.Close}, nil
+	return NewPicture(kind, size, body, file.Close), nil
 }
