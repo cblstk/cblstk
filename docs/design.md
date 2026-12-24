@@ -230,7 +230,8 @@
 	or `delete`
 - M6: ListFiles, ReadFile, WriteFile, MakeDir, MoveFile and RemoveFile, each with a parsed
 	`FilePath`
-- M7: SumFiles and InstallFiles; a task can be `content`. Then InstallServer with a modpack
+- M7: SumFiles and InstallFiles; a task can be `content`. Then InstallPack: InstallServer with a
+	modpack, whose files come before the jar
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
