@@ -8,9 +8,9 @@
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
 > **Status:** early development, before 1.0. Milestones M0 to M6 are done, M6 checked on a
-> Raspberry Pi 5; the latest release is v0.6.0. Update if yours is older than v0.5.3, a
-> [security fix](#updating). The first part of M7, mods and packs from Modrinth, is written and
-> checked on the Pi, and comes with v0.7.0; modpacks are next. See the [roadmap](#roadmap).
+> Raspberry Pi 5; the latest release is v0.7.0, with the first part of M7: mods and packs from
+> Modrinth. Update if yours is older than v0.5.3, a [security fix](#updating). Next are fuller
+> pages about each project, then modpacks. See the [roadmap](#roadmap).
 
 What works today:
 
@@ -378,8 +378,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless   # or the version your servers need
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.6.0/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.6.0/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.0/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.0/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -447,7 +447,7 @@ why one failed.
 ### Updating
 
 ```sh
-sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.6.0
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.7.0
 ```
 
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
@@ -498,7 +498,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | done, released as v0.4.0; v0.4.1 and v0.4.2 fix live backups and the backup buttons |
 | [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | done, released as v0.5.0; v0.5.2 fixes deleting servers on a system install; v0.5.3 is a security fix |
 | [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | done, released as v0.6.0 |
-| [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then modpacks (v0.7.1) | in progress: the v0.7.0 part is done and checked on the Pi |
+| [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then fuller project pages (v0.7.1) and modpacks (v0.7.2) | in progress: the first part is released as v0.7.0 |
 | M8 | OIDC login (Forgejo) | later |
 | M9 | A Docker image | later |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |
