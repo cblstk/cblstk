@@ -253,11 +253,18 @@ func (p *pages) contentImage(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, modrinth.ErrNotFound), errors.Is(err, modrinth.ErrNoImage):
 		http.NotFound(w, r)
 		return
+	case err != nil && r.Context().Err() != nil: // whoever asked has left the page
+		return
 	case err != nil:
 		status, message := p.contentError(a.srv, "fetch an image", err)
 		http.Error(w, message, status)
 		return
 	}
+	p.passOn(w, r, a.srv, i, image)
+}
+
+// passOn answers with image, which is i, and closes it.
+func (p *pages) passOn(w http.ResponseWriter, r *http.Request, srv panel.Server, i modrinth.Image, image modrinth.Picture) {
 	defer func() { _ = image.Close() }()
 	h := w.Header()
 	h.Set("Content-Type", image.Type)
@@ -269,6 +276,6 @@ func (p *pages) contentImage(w http.ResponseWriter, r *http.Request) {
 	_ = slow.SetWriteDeadline(time.Now().Add(imageTime)) // the tests' writer has none
 	defer func() { _ = slow.SetWriteDeadline(time.Time{}) }()
 	if _, err := io.Copy(w, image); err != nil && r.Context().Err() == nil {
-		p.log.Warn("pass on an image", "server_id", a.srv.ID, "image", i.Path(), "err", err)
+		p.log.Warn("pass on an image", "server_id", srv.ID, "image", i.Path(), "err", err)
 	}
 }

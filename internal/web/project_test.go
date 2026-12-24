@@ -1,9 +1,12 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -259,5 +262,39 @@ func TestContentImage(t *testing.T) {
 	}
 	if rec, _ := serve(p, http.MethodGet, target, false); rec.Code == http.StatusForbidden {
 		t.Error("the admin may not see an image")
+	}
+}
+
+// leavingPanel's user leaves the page while it reads an image.
+type leavingPanel struct {
+	*fakePanel
+	leave context.CancelFunc
+}
+
+func (p leavingPanel) ContentImage(ctx context.Context, by panel.Actor, id int64, i modrinth.Image) (modrinth.Picture, error) {
+	p.leave()
+	return p.fakePanel.ContentImage(ctx, by, id, i)
+}
+
+// Whoever leaves a page while its images load is no failure of Modrinth's.
+func TestLeavingAPageLogsNothing(t *testing.T) {
+	cut := modrinth.NewPicture("image/gif", 6, iotest.ErrReader(context.Canceled), func() error { return nil })
+	for name, p := range map[string]*fakePanel{
+		"before the image came": {imageErr: fmt.Errorf("%w: %w", panel.ErrModrinth, context.Canceled)},
+		"while it came":         {image: cut},
+	} {
+		all := projectPanel(t)
+		all.image, all.imageErr = p.image, p.imageErr
+		ctx, leave := context.WithCancel(t.Context())
+		defer leave()
+		var logs strings.Builder
+		h := NewHandler(Site{Port: "8080"}, leavingPanel{fakePanel: all, leave: leave}, &fakeAccounts{}, slog.New(slog.NewTextHandler(&logs, nil)))
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/servers/1/content/image?path=/data/a.gif", nil)
+		req.Host = "localhost:8080"
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: bobToken})
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if len(all.tasks) != 1 || logs.String() != "" {
+			t.Errorf("%s: asked %q, logs %q; want one image and nothing", name, all.tasks, logs.String())
+		}
 	}
 }
