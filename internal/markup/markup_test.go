@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -65,6 +66,15 @@ func TestParse(t *testing.T) {
 		{"a spoiler", "<details><summary>more</summary>\n\n**one**\n\n</details>", "details(summary(more)|p(b(one)))"},
 		{"centred", `<center>one</center><p align="center">two</p><h2 align="center">three</h2><div style="text-align: center">four</div>`,
 			"center(one)|center(p(two))|center(h4(three))|div(four)"},
+		{"ends that are left out", "<ul><li>one<li>two</ul><table><tr><th>a<td>b<tr><td>c</table><p>three<p>four", "ul(li(one)|li(two))|table(tr(th(a)|td(b))|tr(td(c)))|p(three)|p(four)"},
+		{"lists in lists", "<ul><li>one<ul><li>two</ul><li>three</ul>", "ul(li(one|ul(li(two)))|li(three))"},
+		{"table parts without ends", "<table><thead><tr><th>a<tbody><tr><td>b</table>c", "table(thead(tr(th(a)))|tbody(tr(td(b))))|c"},
+		{"a table in a cell", "<table><tr><td><table><tr><td>a</table>b<td>c</table>", "table(tr(td(table(tr(td(a)))|b)|td(c)))"},
+		{"a block ends a paragraph", "<p>one<div>two</div>", "p(one)|div(two)"},
+		{"but not the one around its table", "<div><p>a<b><table><tr><td><p>b</b>c</p></td></tr></table>", "div(p(a|b())|table(tr(td(p(b|c)))))"},
+		{"ends that cross", "<div><b>one <i>two</b> three</i></div>", "div(b(one |i(two))| three)"},
+		{"ends of nothing", "<div>one</b></p></li>two</div>", "div(one|two)"},
+		{"a cell keeps what is around it open", "<table><tr><td>a</div></table></table>b", "table(tr(td(a)))|b"},
 		{"what is no element is left out", "<font color=red>one</font> <minecraft>two</minecraft>", "p(one| |two)"},
 
 		{"a link", "[one](https://a.example/b?c=d#e)", "p(a[https://a.example/b?c=d#e](one))"},
@@ -117,7 +127,7 @@ var hostile = []string{
 // harmless reports what in nodes is not, if anything. A Node has no place
 // for most of it, so what is left are the addresses.
 func harmless(nodes []Node, depth int) error {
-	if depth > maxDepth {
+	if depth > 2*maxDepth+1 { // what is centred counts twice, and a link to a video has a label
 		return errors.New("too deep")
 	}
 	for _, n := range nodes {
@@ -153,7 +163,8 @@ func TestParseHostileText(t *testing.T) {
 			t.Errorf("Parse(%q) has %v", give, err)
 		}
 	}
-	for _, hidden := range []string{"<script>one</script>", "<style>one</style>", "<svg><text>one</text></svg>", "<textarea>one</textarea>", "<title>one</title>"} {
+	for _, hidden := range []string{"<script>one</script>", "<style>one</style>", "<svg><text>one</text></svg>", "<textarea>one</textarea>", "<title>one</title>",
+		"<svg><svg>one</svg>one</svg>", "<svg/>", "<select><option>one</select>"} {
 		if got, err := testSite.Parse(hidden + "\n\ntwo"); err != nil || strings.TrimPrefix(outline(got), "p()|") != "p(two)" {
 			t.Errorf("Parse(%q) = %s, %v; want only two", hidden, outline(got), err)
 		}
@@ -168,10 +179,10 @@ func TestParseLimits(t *testing.T) {
 		t.Errorf("one byte more: %v, want ErrTooBig", err)
 	}
 	nested := func(n int) string { return strings.Repeat("<div>", n) + "x" }
-	if _, err := testSite.Parse(nested(maxDepth - 1)); err != nil {
+	if _, err := testSite.Parse(nested(maxDepth)); err != nil {
 		t.Errorf("nested as deep as it may be: %v", err)
 	}
-	for _, give := range []string{nested(maxDepth), nested(5000), strings.Repeat("<b>", 5000), strings.Repeat("> ", 5000) + "x"} {
+	for _, give := range []string{nested(maxDepth + 1), nested(5000), strings.Repeat("<b>", 5000), strings.Repeat("> ", 5000) + "x"} {
 		if _, err := testSite.Parse(give); !errors.Is(err, ErrTooDeep) {
 			t.Errorf("Parse(%.12q...): %v, want ErrTooDeep", give, err)
 		}
@@ -197,6 +208,36 @@ func TestParseTakesNoTime(t *testing.T) {
 				t.Errorf("%q has %v", unit, err)
 			}
 		})
+	}
+}
+
+// TestParseTakesNoSpace: a small text can't become a big tree. HTML has
+// formatting that was never closed opened again in every paragraph, and in
+// Markdown one long address serves any number of links.
+func TestParseTakesNoSpace(t *testing.T) {
+	var unclosed strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&unclosed, "<b a%d>", i)
+	}
+	for name, give := range map[string]string{
+		"formatting": "<div>" + unclosed.String() + "</div>" + strings.Repeat("<p>x", 6000),
+		"addresses":  "[a]: http://a.example/" + strings.Repeat("a", 8000) + "\n\n" + strings.Repeat("[a]", 6000),
+		"nodes":      strings.Repeat("<br>", 16000),
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := testSite.Parse(give)
+		runtime.ReadMemStats(&after)
+		if took := (after.TotalAlloc - before.TotalAlloc) >> 20; took > 48 { // the race detector takes some too
+			t.Errorf("%s: %d bytes take %d MiB (%v)", name, len(give), took, err)
+		}
+	}
+	const around = 2 // the paragraph they are in, and the line break after it
+	if _, err := testSite.Parse(strings.Repeat("<br>", maxNodes-around)); err != nil {
+		t.Errorf("as many nodes as there may be: %v", err)
+	}
+	if _, err := testSite.Parse(strings.Repeat("<br>", maxNodes-around+1)); !errors.Is(err, ErrTooBig) {
+		t.Errorf("one more: %v, want ErrTooBig", err)
 	}
 }
 
