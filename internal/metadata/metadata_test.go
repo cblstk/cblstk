@@ -138,6 +138,7 @@ func TestOpen(t *testing.T) {
 		}
 		_, _ = w.Write([]byte("0123456789"))
 	})
+	mux.HandleFunc("/one", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("0")) })
 	mux.HandleFunc("/eleven", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("0123456789a")) })
 	mux.HandleFunc("/unknown", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("0"))
@@ -158,9 +159,16 @@ func TestOpen(t *testing.T) {
 	if err := body.Close(); err != nil {
 		t.Error(err)
 	}
-	for _, path := range []string{"/eleven", "/unknown", "/empty", "/moved"} {
-		if _, _, err := (Client{}).Open(t.Context(), source.URL+path, limit); err == nil {
-			t.Errorf("Open of %s worked", path)
+	if body, size, err := (Client{}).Open(t.Context(), source.URL+"/one", limit); err != nil || size != 1 {
+		t.Errorf("Open of one byte = %d bytes, %v", size, err)
+	} else {
+		_ = body.Close()
+	}
+	gone := httptest.NewServer(mux)
+	gone.Close()
+	for _, url := range []string{source.URL + "/eleven", source.URL + "/unknown", source.URL + "/empty", source.URL + "/moved", gone.URL + "/ten", "https://a b/"} {
+		if body, size, err := (Client{}).Open(t.Context(), url, limit); err == nil || body != nil || size != 0 {
+			t.Errorf("Open of %s = %v, %d bytes, %v; want only an error", url, body, size, err)
 		}
 	}
 	if _, _, err := (Client{}).Open(t.Context(), source.URL+"/none", limit); !errors.Is(err, ErrNotFound) {

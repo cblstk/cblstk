@@ -78,6 +78,7 @@ func TestParse(t *testing.T) {
 		{"what is no element is left out", "<font color=red>one</font> <minecraft>two</minecraft>", "p(one| |two)"},
 
 		{"a link", "[one](https://a.example/b?c=d#e)", "p(a[https://a.example/b?c=d#e](one))"},
+		{"a link without encryption", "[one](http://a.example/)", "p(a[http://a.example/](one))"},
 		{"a bare link", "https://a.example/b", "p(a[https://a.example/b](https://a.example/b))"},
 		{"a link on the site", "[one](/mod/two)", "p(a[https://site.example/mod/two](one))"},
 		{"a link with no scheme", "[one](//a.example/two)", "p(a[https://a.example/two](one))"},
@@ -88,6 +89,7 @@ func TestParse(t *testing.T) {
 		{"an image with a width", `<img src="https://images.example/a.png" width="300">`, `img[/image?path=/a.png "" 300]`},
 		{"widths that are none", `<img src="https://images.example/a.png" width="50%"><img src="https://images.example/a.png" width="-3"><img src="https://images.example/a.png" width="4097">`,
 			`p(img[/image?path=/a.png "" 0]|img[/image?path=/a.png "" 0]|img[/image?path=/a.png "" 0])`},
+		{"the narrowest image", `<img src="https://images.example/a.png" width="1">`, `img[/image?path=/a.png "" 1]`},
 		{"the widest image", `<img src="https://images.example/a.png" width="4096px">`, `img[/image?path=/a.png "" 4096]`},
 		{"an image that is a link", "[![one](https://images.example/a.png)](https://a.example/)", `p(a[https://a.example/](img[/image?path=/a.png "one" 0]))`},
 		{"an image from elsewhere", "![one](https://b.example/a.png)", "p(a[https://b.example/a.png](one))"},
@@ -95,6 +97,10 @@ func TestParse(t *testing.T) {
 		{"one from elsewhere that is a link", "[![one](https://b.example/a.png)](https://a.example/)", "p(a[https://a.example/](one))"},
 		{"one that says nothing in a link", "[![](https://b.example/a.png)](https://a.example/)", "p(a[https://a.example/](Image on b.example))"},
 		{"an image from nowhere", `<img alt="one">`, "one"},
+		{"what is hidden", "<div>one<svg>two<svg>three</svg>four</svg>five<!-- six -->seven</div>", "div(one|five|seven)"},
+		{"what is hidden and has other ends in it", "<div>one<svg>two</b><b>three<svg/>four</svg>five</div>", "div(one|five)"},
+		{"drawings that end themselves", "<div>one<svg/>two<math/>three</div>", "div(one|two|three)"},
+		{"what can't end itself", "<div>one<button/>two</button>three</div>", "div(one|three)"},
 		{"a video", `<iframe src="https://video.example/embed/1" onload="alert(1)">no</iframe>`, "a[https://video.example/embed/1](Embedded from video.example)"},
 		{"a video from nowhere", `<iframe srcdoc="<script>alert(1)</script>"></iframe>`, ""},
 	}
@@ -192,6 +198,18 @@ func TestParseLimits(t *testing.T) {
 // TestParseTakesNoTime reads what is the hardest to read. The time may grow
 // with the square of the length, which MaxBytes bounds, but no faster: then
 // even these short texts would take forever.
+func TestPageHasALimit(t *testing.T) {
+	var p page
+	for _, size := range []int{maxPage - 1, 1} {
+		if n, err := p.Write(make([]byte, size)); err != nil || n != size {
+			t.Fatalf("Write of %d bytes = %d, %v", size, n, err)
+		}
+	}
+	if n, err := p.Write([]byte("a")); !errors.Is(err, ErrTooBig) || n != 0 || p.Len() != maxPage {
+		t.Errorf("Write to a full page = %d, %v; want 0 and ErrTooBig", n, err)
+	}
+}
+
 func TestParseTakesNoTime(t *testing.T) {
 	for _, unit := range []string{"[", "*a ", "**a", "`", "<", "<a ", "[a](", "![", "> ", "- ", "|", "_a_", "\\", "&", "<b>", "<table>", "~~a", "\n#", "<p>", "<!--", "[a]: b\n", "a@b.c "} {
 		t.Run(unit, func(t *testing.T) {

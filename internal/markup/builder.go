@@ -87,27 +87,42 @@ func (b *builder) build(t *html.Tokenizer) ([]Node, error) {
 }
 
 func (b *builder) read(t html.Token) {
-	starts := t.Type == html.StartTagToken || t.Type == html.SelfClosingTagToken
 	switch {
 	case b.skipped > 0:
-		if t.DataAtom == b.skip && t.Type == html.StartTagToken {
-			b.skipped++
-		} else if t.DataAtom == b.skip && t.Type == html.EndTagToken {
-			b.skipped--
-		}
+		b.skipOn(t)
 	case t.Type == html.TextToken:
 		b.text(t.Data)
 	case t.Type == html.EndTagToken:
 		b.endTag(t.DataAtom)
-	case starts && slices.Contains(hidden, t.DataAtom):
-		if t.DataAtom == atom.Iframe {
-			b.outside(attribute(t, "src"), "", "Embedded from ")
-		}
-		if t.Type == html.StartTagToken || t.DataAtom != atom.Svg && t.DataAtom != atom.Math { // only those two can end themselves
-			b.skip, b.skipped = t.DataAtom, 1
-		}
-	case starts:
+	case t.Type != html.StartTagToken && t.Type != html.SelfClosingTagToken: // a comment or a doctype
+	case slices.Contains(hidden, t.DataAtom):
+		b.hide(t)
+	default:
 		b.startTag(t)
+	}
+}
+
+// hide begins to leave out the hidden element t.
+func (b *builder) hide(t html.Token) {
+	if t.DataAtom == atom.Iframe {
+		b.outside(attribute(t, "src"), "", "Embedded from ")
+	}
+	if t.Type == html.SelfClosingTagToken && (t.DataAtom == atom.Svg || t.DataAtom == atom.Math) { // only those two can end themselves
+		return
+	}
+	b.skip, b.skipped = t.DataAtom, 1
+}
+
+// skipOn leaves out t, and counts how many hidden elements are open.
+func (b *builder) skipOn(t html.Token) {
+	if t.DataAtom != b.skip {
+		return
+	}
+	switch t.Type {
+	case html.StartTagToken:
+		b.skipped++
+	case html.EndTagToken:
+		b.skipped--
 	}
 }
 
@@ -120,9 +135,7 @@ func (b *builder) startTag(t html.Token) {
 	}
 	switch t.DataAtom {
 	case atom.A:
-		if u, ok := b.address(attribute(t, "href")); ok && !b.inLink() {
-			b.begin(element{name: atom.A, node: Node{Kind: Link, URL: u.String()}})
-		}
+		b.link(t)
 	case atom.Img:
 		b.image(t)
 	case atom.Input:
@@ -132,9 +145,22 @@ func (b *builder) startTag(t html.Token) {
 	case atom.Hr:
 		b.add(Node{Kind: Rule})
 	default:
-		if kind, ok := kinds[t.DataAtom]; ok { // of any other, only the content counts
-			b.begin(element{name: t.DataAtom, node: Node{Kind: kind, Level: levels[t.DataAtom]}, centered: attribute(t, "align") == "center"})
-		}
+		b.element(t)
+	}
+}
+
+// element begins the node that t becomes. Of an element that has none, only
+// the content counts.
+func (b *builder) element(t html.Token) {
+	if kind, ok := kinds[t.DataAtom]; ok {
+		b.begin(element{name: t.DataAtom, node: Node{Kind: kind, Level: levels[t.DataAtom]}, centered: attribute(t, "align") == "center"})
+	}
+}
+
+// link begins a link, unless t leads nowhere or is in another.
+func (b *builder) link(t html.Token) {
+	if u, ok := b.address(attribute(t, "href")); ok && !b.inLink() {
+		b.begin(element{name: atom.A, node: Node{Kind: Link, URL: u.String()}})
 	}
 }
 
@@ -259,10 +285,10 @@ func (b *builder) checkbox(t html.Token) {
 // width is how wide t's author wants it, 0 if that is no number of pixels.
 func width(t html.Token) int {
 	w, err := strconv.Atoi(strings.TrimSuffix(attribute(t, "width"), "px"))
-	if err != nil || w < 1 || w > maxWidth {
+	if err != nil || w > maxWidth {
 		return 0
 	}
-	return w
+	return max(w, 0)
 }
 
 // attribute is t's attribute called name, "" if it has none.

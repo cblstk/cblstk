@@ -505,9 +505,16 @@ func TestAboutContent(t *testing.T) {
 	if err != nil || got.Title != "AAAAAAAA" || !slices.Equal(got.Authors, []string{"ann"}) {
 		t.Errorf("AboutContent = %+v, %v", got, err)
 	}
+	const logged = "look up a project's authors"
+	if strings.Contains(f.logs.String(), logged) {
+		t.Errorf("logs = %q, want nothing about the authors", f.logs)
+	}
 	s.unsigned = true
 	if got, err := f.svc.AboutContent(t.Context(), CLI, 1, modrinth.Mod, projA); err != nil || got.Title != "AAAAAAAA" || got.Authors != nil {
 		t.Errorf("without its authors: %+v, %v; want the rest", got, err)
+	}
+	if !strings.Contains(f.logs.String(), logged) {
+		t.Errorf("logs = %q, want why there are no authors", f.logs)
 	}
 	if _, err := f.svc.AboutContent(t.Context(), CLI, 1, modrinth.Mod, projB); !errors.Is(err, modrinth.ErrNotFound) || errors.Is(err, ErrModrinth) {
 		t.Errorf("a project that is gone: %v, want ErrNotFound", err)
