@@ -52,16 +52,7 @@ func (c Client) PostJSON(ctx context.Context, url string, query any) ([]byte, er
 // It is not kept in memory, and is only what is at url: a redirect is an
 // error, and so is a file that doesn't say how big it is.
 func (c Client) Open(ctx context.Context, url string, limit int64) (body io.ReadCloser, size int64, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set("User-Agent", version.UserAgent)
-	req.Header.Set("Accept-Encoding", "identity") // compressed, it has another size
-	client := &http.Client{Transport: c.Transport, Timeout: openTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	resp, err := client.Do(req)
+	resp, err := c.file(ctx, url, "")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -74,6 +65,24 @@ func (c Client) Open(ctx context.Context, url string, limit int64) (body io.Read
 		return nil, 0, fmt.Errorf("open %s: %w", url, err)
 	}
 	return resp.Body, size, nil
+}
+
+// file asks for the file at url, or for the part of it that ranges says, and
+// follows no redirect.
+func (c Client) file(ctx context.Context, url, ranges string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", version.UserAgent)
+	req.Header.Set("Accept-Encoding", "identity") // compressed, it has another size
+	if ranges != "" {
+		req.Header.Set("Range", ranges)
+	}
+	client := &http.Client{Transport: c.Transport, Timeout: openTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	return client.Do(req)
 }
 
 func (c Client) do(ctx context.Context, method, url string, body []byte) ([]byte, error) {
