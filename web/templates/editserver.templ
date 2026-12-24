@@ -96,6 +96,9 @@ templ Install(v InstallView) {
 templ Upgrade(v UpgradeView) {
 	<form id="server-upgrade" method="post" action={ templ.URL(v.URL) } data-testid="upgrade">
 		@Software(v.Software)
+		if len(v.Software.Versions) > 0 {
+			@UpgradeCheck(v.Check)
+		}
 		<p class="hint">
 			The server must be stopped. Back it up first: an upgraded world can't go back to an older version. Its own version gets the newest build.
 		</p>

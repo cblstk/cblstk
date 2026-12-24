@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"reflect"
@@ -14,10 +15,11 @@ import (
 
 // fakeLoaders is a source with one build of each loader for each of games.
 type fakeLoaders struct {
-	games []string // newest first
-	build string
-	err   error // returned by every lookup when set
-	asked int   // how many lookups there were
+	games   []string // newest first
+	build   string
+	channel loaders.Channel // "" for stable
+	err     error           // returned by every lookup when set
+	asked   int             // how many lookups there were
 
 	newerErr error // returned by Newer when set
 
@@ -29,21 +31,21 @@ func (f *fakeLoaders) Versions(context.Context, loaders.Loader) ([]string, error
 	return f.games, f.err
 }
 
-func (f *fakeLoaders) Resolve(_ context.Context, l loaders.Loader, game string) (loaders.Pinned, nodeapi.Download, error) {
+func (f *fakeLoaders) Resolve(_ context.Context, l loaders.Loader, game string) (loaders.Resolved, error) {
 	f.asked++
 	if f.onResolve != nil {
 		f.onResolve()
 	}
 	if f.err != nil {
-		return loaders.Pinned{}, nodeapi.Download{}, f.err
+		return loaders.Resolved{}, f.err
 	}
 	if !slices.Contains(f.games, game) {
-		return loaders.Pinned{}, nodeapi.Download{}, loaders.ErrNoBuild
+		return loaders.Resolved{}, loaders.ErrNoBuild
 	}
 	p := loaders.Pinned{Loader: l, Game: game, Build: f.build}
 	jar, _ := p.Files()
 	d, err := nodeapi.ParseDownload("https://maven.neoforged.net/"+jar, jar, "")
-	return p, d, err
+	return loaders.Resolved{Pinned: p, Download: d, Channel: cmp.Or(f.channel, loaders.Stable)}, err
 }
 
 // Newer goes by the order of games, then by the build.
@@ -234,6 +236,57 @@ func TestJava(t *testing.T) {
 	}
 }
 
+// TestUnstableBuilds: a build that is not stable is installed once whoever
+// asks for it accepts that, and only then. Installing again asks nothing.
+func TestUnstableBuilds(t *testing.T) {
+	cs := validCreate()
+	accepted := cs
+	accepted.AcceptUnstable = true
+	tests := []struct {
+		name    string
+		do      func(context.Context, *Service) error
+		refused bool
+	}{
+		{name: "create", refused: true, do: func(ctx context.Context, s *Service) error { _, err := s.Create(ctx, CLI, cs); return err }},
+		{name: "create, accepted", do: func(ctx context.Context, s *Service) error { _, err := s.Create(ctx, CLI, accepted); return err }},
+		{name: "upgrade", refused: true, do: func(ctx context.Context, s *Service) error { return s.Edit(ctx, CLI, 1, Edit{Game: new("26.4")}) }},
+		{name: "upgrade, accepted", do: func(ctx context.Context, s *Service) error {
+			return s.Edit(ctx, CLI, 1, Edit{Game: new("26.4"), AcceptUnstable: true})
+		}},
+		{name: "install again", do: func(ctx context.Context, s *Service) error { return s.RetryInstall(ctx, CLI, 1) }},
+	}
+	for _, tt := range tests {
+		for _, channel := range []loaders.Channel{loaders.Unrecommended, loaders.Beta, loaders.Alpha} {
+			t.Run(tt.name+"/"+string(channel), func(t *testing.T) {
+				f := newEditFixture(t)
+				f.source.channel = channel
+				err := tt.do(t.Context(), f.svc)
+				if !tt.refused {
+					if err != nil || len(f.node.tasks) != 1 {
+						t.Errorf("%v, node asked %q; want one install", err, f.node.tasks)
+					}
+					return
+				}
+				message, _ := Refusal(err)
+				if !errors.Is(err, ErrUnstable) || !strings.Contains(message, "fabric 26.4 7 is "+string(channel)) {
+					t.Errorf("%v, told as %q; want ErrUnstable, and which build is %s", err, message, channel)
+				}
+				if n := f.query(t, `SELECT (SELECT count(*) FROM servers) || '|' || (SELECT count(*) FROM audit_log)`); n != "2|0" || len(f.node.tasks) != 0 {
+					t.Errorf("servers|audit rows = %s, node asked %q; want 2|0 and nothing", n, f.node.tasks)
+				}
+			})
+		}
+	}
+	f := newEditFixture(t)
+	f.source.channel = loaders.Alpha
+	if err := f.svc.Edit(t.Context(), CLI, 1, Edit{Game: new("26.3")}); !errors.Is(err, ErrNotNewer) {
+		t.Errorf("the build it has: %v, want ErrNotNewer before anything to accept", err)
+	}
+	if got, err := f.svc.Channel(t.Context(), loaders.Paper, "26.4"); err != nil || got != loaders.Alpha {
+		t.Errorf("Channel = %q, %v; want alpha", got, err)
+	}
+}
+
 // TestSourceErrors checks that every lookup tells a source that is down from
 // one that answers no.
 func TestSourceErrors(t *testing.T) {
@@ -245,6 +298,7 @@ func TestSourceErrors(t *testing.T) {
 		"Versions":     func(s *Service) error { _, err := s.Versions(t.Context(), CLI, loaders.Paper); return err },
 		"Upgrades":     func(s *Service) error { _, err := s.Upgrades(t.Context(), CLI, 1); return err },
 		"Java":         func(s *Service) error { _, err := s.Java(t.Context(), "26.4"); return err },
+		"Channel":      func(s *Service) error { _, err := s.Channel(t.Context(), loaders.Paper, "26.4"); return err },
 	}
 	for name, do := range lookups {
 		t.Run(name, func(t *testing.T) {

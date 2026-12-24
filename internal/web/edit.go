@@ -52,7 +52,7 @@ func (p *pages) editServer(w http.ResponseWriter, r *http.Request) {
 // parseEdit reads the changes in form: each form on the page has only the
 // fields it changes.
 func parseEdit(form url.Values) panel.Edit {
-	var e panel.Edit
+	e := panel.Edit{AcceptUnstable: form.Get(fieldUnstable) == "yes"}
 	if form.Has(fieldName) {
 		e.Name = new(strings.TrimSpace(form.Get(fieldName)))
 	}
@@ -132,8 +132,22 @@ func (p *pages) upgrade(w http.ResponseWriter, r *http.Request, srv panel.Server
 	base := serverURL(srv.ID)
 	return templates.UpgradeView{
 		URL:      base + "/edit",
+		Check:    pendingCheck(srv.ID),
 		Software: p.versionsView(r, srv.Software.Loader, base+"/upgrades", list, err, r.URL.Query().Get(fieldVersion)),
 	}, true
+}
+
+// openUpgrade is upgrade with the check of the chosen version in it, for a
+// page without JavaScript to ask for that.
+func (p *pages) openUpgrade(w http.ResponseWriter, r *http.Request, srv panel.Server) (v templates.UpgradeView, ok bool) {
+	if v, ok = p.upgrade(w, r, srv); !ok {
+		return v, false
+	}
+	if game := chosen(v.Software.Versions); game != "" {
+		c, err := p.panel.CheckUpgrade(r.Context(), actor(r), srv.ID, game)
+		v.Check = p.upgradeCheck(srv, game, c, err)
+	}
+	return v, true
 }
 
 // serverInstall writes the install block of the server in the path.

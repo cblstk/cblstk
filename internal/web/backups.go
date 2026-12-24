@@ -95,12 +95,16 @@ func lastLine(l nodeapi.LastTask) string {
 	switch {
 	case l.Task == nodeapi.TaskNone:
 		return ""
+	case l.Failed && l.Task == nodeapi.TaskContent:
+		return "The last download from Modrinth failed, at " + at + "."
 	case l.Failed:
 		return "The last " + string(l.Task) + " failed, at " + at + "."
 	case l.Task == nodeapi.TaskRestore:
 		return "Restored the backup of " + l.Backup.At().Format(backupLabel) + ", at " + at + "."
 	case l.Task == nodeapi.TaskInstall:
 		return "Installed at " + at + "."
+	case l.Task == nodeapi.TaskContent:
+		return "Added from Modrinth at " + at + "."
 	}
 	return "Backed up at " + at + "."
 }
@@ -114,6 +118,8 @@ func taskLine(t nodeapi.Task) string {
 		return "Restoring a backup..."
 	case nodeapi.TaskInstall:
 		return "Installing..."
+	case nodeapi.TaskContent:
+		return "Downloading from Modrinth..."
 	case nodeapi.TaskDelete:
 		return "Deleting the server..."
 	}

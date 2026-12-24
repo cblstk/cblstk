@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,6 +35,10 @@ func (f *fakePanel) Versions(_ context.Context, by panel.Actor, l loaders.Loader
 
 func (f *fakePanel) Java(_ context.Context, game string) (int, error) {
 	return map[string]int{"26.4": 25, "26.3": 25, "1.21": 21}[game], errors.Join(f.sourceErr, f.javaErr)
+}
+
+func (f *fakePanel) Channel(context.Context, loaders.Loader, string) (loaders.Channel, error) {
+	return cmp.Or(f.channel, loaders.Stable), f.channelErr
 }
 
 func (f *fakePanel) FreePort(_ context.Context, by panel.Actor) (int, error) {
@@ -118,6 +123,38 @@ func TestNewServerVersions(t *testing.T) {
 	}
 }
 
+// TestUnstableWarning checks that a version without a stable build says so as
+// soon as it is chosen, for a new server and for an upgrade, and that only
+// then there is something to accept.
+func TestUnstableWarning(t *testing.T) {
+	const accept = `<input type="checkbox" name="unstable" value="yes" required>`
+	pages := map[string]string{
+		"/servers/new?loader=forge": "26.3", "/servers/new/versions?loader=forge&version=1.21": "1.21",
+		"/servers/1/upgrades?version=26.3": "26.3", "/servers/1?upgrade=show": "26.4",
+	}
+	for path, game := range pages {
+		for channel, want := range map[loaders.Channel]string{
+			loaders.Stable: "", loaders.Alpha: "only alpha builds for " + game, loaders.Beta: "only beta builds for " + game,
+			loaders.Unrecommended: "recommends no build for " + game,
+		} {
+			p := fabricPanel("")
+			p.channel = channel
+			rec, _ := serve(p, http.MethodGet, path, false)
+			body := rec.Body.String()
+			if got := strings.Contains(body, `data-testid="unstable"`); got != (want != "") || got != strings.Contains(body, accept) || !strings.Contains(body, want) {
+				t.Errorf("%s, %s: a warning: %v, want %q and a box to tick: %s", path, channel, got, want, body)
+			}
+		}
+	}
+
+	p := demoPanel()
+	p.channel, p.channelErr = "", errors.New("dial tcp")
+	rec, logs := serve(p, http.MethodGet, "/servers/new?loader=forge", false)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `data-testid="unstable"`) || !strings.Contains(logs, "dial tcp") {
+		t.Errorf("not known: status %d, logs %q; want the form without a warning, and why", rec.Code, logs)
+	}
+}
+
 // TestTheJavaHint checks that the hint is left out when it is not known, and
 // that only a failure to look it up is logged.
 func TestTheJavaHint(t *testing.T) {
@@ -169,12 +206,24 @@ func TestCreateServer(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/servers/3" {
 		t.Errorf("status %d to %q, want the new server's page", rec.Code, rec.Header().Get("Location"))
 	}
-	want := "[{Name:smp2 Loader:forge Game:26.3 JavaPath:/opt/java25/bin/java JavaArgs:[-Xss1M -Dx=y] Port:25567 MemLimitMB:4096 Owner:bob AcceptEULA:true}]"
+	want := "[{Name:smp2 Loader:forge Game:26.3 JavaPath:/opt/java25/bin/java JavaArgs:[-Xss1M -Dx=y] Port:25567 MemLimitMB:4096 Owner:bob AcceptEULA:true AcceptUnstable:false}]"
 	if got := fmt.Sprintf("%+v", p.created); got != want {
 		t.Errorf("created %s, want %s", got, want)
 	}
 	if !p.askedBy(panel.Actor{UserID: alice.ID, Admin: true}) {
 		t.Errorf("asked by %v, want alice", p.actors)
+	}
+}
+
+func TestCreateServer_Unstable(t *testing.T) {
+	for give, want := range map[string]bool{"yes": true, "no": false, "": false} {
+		p := demoPanel()
+		if rec, _ := request(panelHandler(p), http.MethodPost, "/servers", goodToken, createForm(url.Values{"unstable": {give}}), nil); rec.Code != http.StatusSeeOther {
+			t.Errorf("status %d", rec.Code)
+		}
+		if len(p.created) != 1 || p.created[0].AcceptUnstable != want {
+			t.Errorf("unstable=%q: created %+v, want it accepted: %v", give, p.created, want)
+		}
 	}
 }
 
@@ -196,7 +245,9 @@ func TestCreateServer_Refused(t *testing.T) {
 			},
 		},
 		{name: "no EULA", give: url.Values{"eula": nil}, err: panel.ErrEULA, wantCode: http.StatusBadRequest, want: []string{"EULA", `name="eula" value="yes" required>`}},
-		{name: "no build", err: loaders.ErrNoBuild, wantCode: http.StatusBadRequest, want: []string{"no stable build"}},
+		{name: "no build", err: loaders.ErrNoBuild, wantCode: http.StatusBadRequest, want: []string{"no build for that Minecraft version"}},
+		{name: "unstable", err: panel.ErrUnstable, wantCode: http.StatusBadRequest, want: []string{"no stable build yet", `name="unstable" value="yes" required>`}},
+		{name: "another problem once unstable is accepted", give: url.Values{"unstable": {"yes"}}, err: panel.ErrNameTaken, wantCode: http.StatusConflict, want: []string{`name="unstable" value="yes" required checked>`}},
 		{name: "unknown owner", give: url.Values{"owner": {"nobody"}}, err: panel.ErrUserNotFound, wantCode: http.StatusBadRequest, want: []string{"No user has that name", `value="nobody"`}},
 		{name: "taken name", err: panel.ErrNameTaken, wantCode: http.StatusConflict, want: []string{"name already taken"}},
 		{name: "taken port", err: fmt.Errorf("create server: %w", fmt.Errorf("%w: server demo has port 25565", panel.ErrPortTaken)), wantCode: http.StatusConflict, want: []string{`problem">server port already taken: server demo has port 25565`}},
@@ -206,7 +257,7 @@ func TestCreateServer_Refused(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := demoPanel()
-			p.createErr = tt.err
+			p.createErr, p.channel = tt.err, loaders.Beta
 			h := func(log *slog.Logger) http.Handler { return NewHandler(Site{Port: "8080"}, p, &fakeAccounts{}, log) }
 			rec, _ := request(h, http.MethodPost, "/servers", goodToken, createForm(tt.give), nil)
 			if rec.Code != tt.wantCode {

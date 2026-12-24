@@ -17,13 +17,16 @@ import (
 
 // File keeps what it was asked and the content it got, and answers a list
 // or a read with r.world. It waits for r.hold, as Pack does.
-func (r *fakeRunner) File(ctx context.Context, _ runner.Spec, req world.Request, content io.Reader, open nodeapi.FileSink) error {
+func (r *fakeRunner) File(ctx context.Context, s runner.Spec, req world.Request, content io.Reader, open nodeapi.FileSink) error {
 	r.mu.Lock()
 	r.requests = append(r.requests, req)
 	answer, hold, err := r.world, r.hold, r.packErr
 	r.mu.Unlock()
 	if err := errors.Join(waitHold(ctx, hold), err); err != nil {
 		return err
+	}
+	if r.real != nil {
+		return r.real.File(ctx, s, req, content, open)
 	}
 	if req.Reads() {
 		w, err := open(int64(len(answer)))
@@ -42,6 +45,8 @@ func (r *fakeRunner) File(ctx context.Context, _ runner.Spec, req world.Request,
 	}
 	return nil
 }
+
+type worldRequest = world.Request
 
 func (r *fakeRunner) requestCount() int {
 	r.mu.Lock()
@@ -82,6 +87,10 @@ func TestFileMethods(t *testing.T) {
 	if err := n.ReadFile(ctx, s, a, func(int64) (io.Writer, error) { return &out, nil }); err != nil || out.String() != "content" {
 		t.Errorf("ReadFile = %q, %v", out.String(), err)
 	}
+	r.setWorld(`[{"Name": "a.jar", "Size": 3, "SHA512": "ab"}]`, nil)
+	if got, err := n.SumFiles(ctx, s, filePath(t, "mods")); err != nil || len(got) != 1 || got[0] != (nodeapi.FileSum{Name: "a.jar", Size: 3, SHA512: "ab"}) {
+		t.Errorf("SumFiles = %+v, %v", got, err)
+	}
 	if err := n.WriteFile(ctx, s, a, rule, strings.NewReader("new")); err != nil || r.written != "new" {
 		t.Errorf("WriteFile wrote %q, %v", r.written, err)
 	}
@@ -97,6 +106,7 @@ func TestFileMethods(t *testing.T) {
 
 	wantRequests := []world.Request{
 		{Op: world.OpList, Path: filePath(t, "mods")}, {Op: world.OpRead, Path: a},
+		{Op: world.OpSums, Path: filePath(t, "mods")},
 		{Op: world.OpWrite, Path: a, Rule: rule}, {Op: world.OpMakeDir, Path: a},
 		{Op: world.OpMove, Path: a, To: b}, {Op: world.OpRemove, Path: b},
 	}

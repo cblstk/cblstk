@@ -234,6 +234,7 @@ func TestEditServer(t *testing.T) {
 	}{
 		{name: "rename", give: url.Values{"name": {" smp "}}, want: panel.Edit{Name: new("smp")}},
 		{name: "upgrade", give: url.Values{"version": {"26.4"}, "loader": {"fabric"}}, want: panel.Edit{Game: new("26.4")}},
+		{name: "unstable upgrade", give: url.Values{"version": {"26.4"}, "unstable": {"yes"}}, want: panel.Edit{Game: new("26.4"), AcceptUnstable: true}},
 		{
 			name: "the machine's values", give: url.Values{"memory": {"4096"}, "port": {"25570"}, "java": {" java "}, "java_args": {"-Xss1M -Dx=y"}},
 			want: panel.Edit{MemLimitMB: new(4096), Port: new(25570), JavaPath: new("java"), JavaArgs: &[]string{"-Xss1M", "-Dx=y"}},
@@ -266,6 +267,7 @@ func describeEdit(e panel.Edit) string {
 	}
 	show("name", e.Name != nil, func() any { return *e.Name })
 	show("game", e.Game != nil, func() any { return *e.Game })
+	show("unstable", e.AcceptUnstable, func() any { return e.AcceptUnstable })
 	show("java", e.JavaPath != nil, func() any { return *e.JavaPath })
 	show("args", e.JavaArgs != nil, func() any { return *e.JavaArgs })
 	show("port", e.Port != nil, func() any { return *e.Port })

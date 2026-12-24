@@ -298,7 +298,7 @@ type capWriter struct {
 
 func (c *capWriter) Write(p []byte) (int, error) {
 	if c.written+int64(len(p)) > c.max {
-		return 0, fmt.Errorf("a backup may take at most %d MB", c.max>>20)
+		return 0, fmt.Errorf("at most %d MB", c.max>>20)
 	}
 	if !c.looked || c.written-c.checked >= freeCheckEvery {
 		if err := c.checkFree(); err != nil {
@@ -317,7 +317,7 @@ func (c *capWriter) checkFree() error {
 	case err != nil:
 		return fmt.Errorf("free space: %w", err)
 	case free < c.minFree:
-		return fmt.Errorf("less than %d MB free for backups", c.minFree>>20)
+		return fmt.Errorf("less than %d MB of disk space free", c.minFree>>20)
 	}
 	return nil
 }

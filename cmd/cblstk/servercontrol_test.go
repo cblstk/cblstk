@@ -106,6 +106,7 @@ func TestServerControlCommands(t *testing.T) {
 			},
 			wantOut: "installed",
 		},
+		{name: "create, unstable", give: append(create, "-accept-unstable"), wantCalls: "create, wait", wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", JavaArgs: []string{}, Port: 25565, MemLimitMB: 4096, AcceptEULA: true, AcceptUnstable: true}, wantOut: "installed"},
 		{name: "create refused", give: create, err: panel.ErrNameTaken, wantCode: exitError, wantCalls: "create",
 			wantCreate: panel.CreateServer{Name: "smp", Loader: loaders.Fabric, Game: "26.4", JavaPath: "java", JavaArgs: []string{}, Port: 25565, MemLimitMB: 4096, AcceptEULA: true},
 			wantErr:    "cblstk server create: server name already taken"},
@@ -117,6 +118,7 @@ func TestServerControlCommands(t *testing.T) {
 			wantOut:    "created server 3", wantErr: "install failed"},
 		{name: "rename", give: []string{"edit", "-id", "3", "-name", "x"}, wantCalls: "edit 3", wantEdit: panel.Edit{Name: new("x")}, wantOut: "changed server 3\n"},
 		{name: "upgrade", give: []string{"edit", "-id", "3", "-version", "26.4"}, wantCalls: "edit 3, wait", wantEdit: panel.Edit{Game: new("26.4")}, wantOut: "changed server 3\ninstalled\n"},
+		{name: "upgrade, unstable", give: []string{"edit", "-id", "3", "-version", "26.4", "-accept-unstable"}, wantCalls: "edit 3, wait", wantEdit: panel.Edit{Game: new("26.4"), AcceptUnstable: true}, wantOut: "installed"},
 		{
 			name:      "edit the machine's values",
 			give:      []string{"edit", "-id", "3", "-mem", "1024", "-port", "1", "-java", "j", "-java-args", ""},
@@ -166,6 +168,7 @@ func TestServerControlErrors(t *testing.T) {
 		{name: "create with an unknown loader", give: []string{"create", "-name", "x", "-loader", "quilt", "-version", "26.4", "-accept-eula"}, wantCode: exitUsage, wantErr: "vanilla, fabric, paper, forge or neoforge"},
 		{name: "versions of an unknown loader", give: []string{"versions", "-loader", "quilt"}, wantCode: exitUsage, wantErr: "vanilla, fabric, paper, forge or neoforge"},
 		{name: "edit nothing", give: []string{"edit", "-id", "1"}, wantCode: exitUsage, wantErr: "nothing to change"},
+		{name: "edit nothing, unstable", give: []string{"edit", "-id", "1", "-accept-unstable"}, wantCode: exitUsage, wantErr: "nothing to change"},
 		{name: "edit no server", give: []string{"edit", "-name", "x"}, wantCode: exitUsage, wantErr: "-id"},
 		{name: "install no server", give: []string{"install"}, wantCode: exitUsage, wantErr: "-id"},
 		{name: "delete no server", give: []string{"delete", "-confirm", "x"}, wantCode: exitUsage, wantErr: "-id"},

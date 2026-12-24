@@ -9,7 +9,8 @@ Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wa
 
 > **Status:** early development, before 1.0. Milestones M0 to M6 are done, M6 checked on a
 > Raspberry Pi 5; the latest release is v0.6.0. Update if yours is older than v0.5.3, a
-> [security fix](#updating). Next is M7, Modrinth. See the [roadmap](#roadmap).
+> [security fix](#updating). The first part of M7, mods and packs from Modrinth, is written and
+> checked on the Pi, and comes with v0.7.0; modpacks are next. See the [roadmap](#roadmap).
 
 What works today:
 
@@ -17,6 +18,8 @@ What works today:
 	panel or from the command line; start and stop them, with a live console and stats in the browser
 - **Files:** browse, edit, upload and download a server's files, and set `server.properties` in
 	a form
+- **Mods and packs:** find, install, update and remove mods, plugins and data packs from
+	[Modrinth](https://modrinth.com), and choose a resource pack
 - **Users:** local accounts, two-factor login and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
@@ -24,7 +27,7 @@ What works today:
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
 	on loopback or on a Unix socket, behind a TLS reverse proxy
 
-Not there yet: installing mods and plugins from Modrinth, OIDC login and a Docker image.
+Not there yet: Modrinth modpacks, OIDC login and a Docker image.
 
 ## Targets
 
@@ -99,9 +102,13 @@ writes `eula.txt`, which is why the form asks you to accept the
 |---|---|---|
 | Vanilla | 1.2.5 and later | Mojang's server jar |
 | Fabric | what Fabric supports | the latest stable loader (Fabric publishes no hash: HTTPS only) |
-| Paper | what Paper supports | the latest stable build; a version with only alpha or beta builds is refused |
+| Paper | what Paper supports | the latest stable build, else the latest beta, else the latest alpha |
 | Forge | 1.17 and later | the recommended build, else the latest |
 | NeoForge | 1.20.2 and later | the latest build that is not a beta, else the latest |
+
+Some versions have no stable build yet: only betas or alphas on Paper and NeoForge, or none that
+Forge recommends. The form says so as soon as you choose such a version, and asks you to tick a
+box before it creates or upgrades a server with one.
 
 Forge and NeoForge come as an installer. It runs once, on the first start after an install or
 an upgrade, with its output on the console, so that start takes longer.
@@ -124,8 +131,8 @@ The same from the command line, through the running cblstk, as the user it runs 
 | Command | Does |
 |---|---|
 | `server versions -loader L` | list the Minecraft versions a loader has |
-| `server create -name N -loader L -version V -accept-eula [-mem MB] [-port P] [-owner U] [-java PATH] [-java-args ARGS]` | create a server and wait until it is installed |
-| `server edit -id ID [-name N] [-version V] [-mem MB] [-port P] [-java PATH] [-java-args ARGS]` | rename, upgrade or change a server |
+| `server create -name N -loader L -version V -accept-eula [-accept-unstable] [-mem MB] [-port P] [-owner U] [-java PATH] [-java-args ARGS]` | create a server and wait until it is installed |
+| `server edit -id ID [-name N] [-version V [-accept-unstable]] [-mem MB] [-port P] [-java PATH] [-java-args ARGS]` | rename, upgrade or change a server |
 | `server install -id ID` | install its software again |
 | `server delete -id ID -confirm NAME` | delete a server, its world and its backups |
 | `server list` | list servers and their ids |
@@ -218,6 +225,36 @@ are in the audit log, by path.
 
 **After an upgrade** the old jar stays, and so does what the old version unpacked. Files then
 offers to delete them. The next start unpacks or downloads again what it needs, so it takes longer.
+
+## Mods, plugins and packs
+
+The server page of a server that cblstk installed links to its mods (Fabric, Forge, NeoForge),
+plugins (Paper), data packs and resource pack, for its owners and for admins. Everything comes
+from [Modrinth](https://modrinth.com).
+
+- **Search** starts with the most popular, and can be narrowed to Modrinth's own categories. It
+	shows only what has a version for the server's software and Minecraft version, and says whether players need a mod too. Mods that do nothing on a server are left out, and so are
+	those whose authors marked them so by mistake: upload such a jar in the file manager
+- **Install** offers the newest release, or the newest beta or alpha if there is no release. The
+	page before it says so, and lists what the mod needs, which is installed along, and what it
+	does not work with. It works while the server runs, and counts from the next start
+- **Update and remove** need the server stopped. An update also installs what the new version
+	newly needs. Nothing is updated on its own
+- **Upgrading Minecraft:** the upgrade form lists what has nothing for the version you choose.
+	It warns; it does not stop you, and it does not update the mods: do that after the upgrade
+- **The resource pack** is a setting in `server.properties`. Players download it from Modrinth
+	when they join, and you choose whether they may refuse it
+
+Two things to know:
+
+- **Modrinth sees your files' hashes.** cblstk keeps no list of what it installed: it asks
+	Modrinth which project each file is, by its SHA-512. So it recognises what you uploaded
+	yourself, and Modrinth is sent the hashes of the private ones too, though never the files. It
+	asks when the page or the upgrade form is opened, or content is installed or updated
+- **A mod is code.** Under systemd it stays in the server's sandbox; with the process runner
+	it runs as the user cblstk runs as. Install only what you trust
+
+If a download fails, nothing in the server has changed; `journalctl -u cblstk` says why.
 
 ## Stats, backups and sleep
 
@@ -461,7 +498,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | done, released as v0.4.0; v0.4.1 and v0.4.2 fix live backups and the backup buttons |
 | [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | done, released as v0.5.0; v0.5.2 fixes deleting servers on a system install; v0.5.3 is a security fix |
 | [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | done, released as v0.6.0 |
-| M7 | Modrinth: mods, plugins, data packs, resource packs and modpacks | next, no plan yet |
+| [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then modpacks (v0.7.1) | in progress: the v0.7.0 part is done and checked on the Pi |
 | M8 | OIDC login (Forgejo) | later |
 | M9 | A Docker image | later |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |

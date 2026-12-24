@@ -44,6 +44,12 @@ type API interface {
 	// installed. Backups says how it went.
 	InstallServer(ctx context.Context, s Server, d Download) error
 
+	// InstallFiles starts downloading files into s's folders, and returns.
+	// Nothing in s changes until every download is whole and has its hash.
+	// A running server gets new files, but none is replaced: ErrRunning.
+	// Backups says how it went.
+	InstallFiles(ctx context.Context, s Server, files []FileInstall) error
+
 	// DeleteServer removes s's world, directory and backups for good, and
 	// forgets s. It returns once they are gone. Only a server without a
 	// process or a task is deleted. After an error it can be called again,
@@ -71,6 +77,9 @@ type API interface {
 
 	// ListFiles returns what is in the folder dir.
 	ListFiles(ctx context.Context, s Server, dir FilePath) (FileList, error)
+	// SumFiles returns the regular files in the folder dir, by name, and
+	// what each hashes to. It reads them all.
+	SumFiles(ctx context.Context, s Server, dir FilePath) ([]FileSum, error)
 	// ReadFile gives open the size of the file p, then writes the file to
 	// what open returns.
 	ReadFile(ctx context.Context, s Server, p FilePath, open FileSink) error

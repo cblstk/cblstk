@@ -15,6 +15,7 @@ import (
 	"github.com/a-h/templ"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
@@ -55,8 +56,19 @@ type Panel interface {
 	CleanUp(ctx context.Context, by panel.Actor, id int64) error
 	Properties(ctx context.Context, by panel.Actor, id int64) (panel.Properties, error)
 	SetProperties(ctx context.Context, by panel.Actor, id int64, sum string, values map[string]string) error
+	Content(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind) (panel.ContentList, error)
+	FindContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, s panel.ContentSearch) (panel.ContentFound, error)
+	OfferContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) (panel.Offer, error)
+	InstallContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) error
+	UpdateContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error
+	RemoveContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error
+	ResourcePack(ctx context.Context, by panel.Actor, id int64) (panel.ResourcePack, error)
+	SetResourcePack(ctx context.Context, by panel.Actor, id int64, project, version modrinth.ID, require bool) error
+	RemoveResourcePack(ctx context.Context, by panel.Actor, id int64) error
+	CheckUpgrade(ctx context.Context, by panel.Actor, id int64, game string) (panel.UpgradeCheck, error)
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)
+	Channel(ctx context.Context, l loaders.Loader, game string) (loaders.Channel, error)
 }
 
 // pages serves the server list, server pages, state fragments, actions,
@@ -90,6 +102,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/settings", p.changeSettings)
 	mux.HandleFunc("POST /servers/{id}/edit", p.editServer)
 	mux.HandleFunc("GET /servers/{id}/upgrades", p.serverUpgrades)
+	mux.HandleFunc("GET /servers/{id}/upgrades/check", p.checkUpgrade)
 	mux.HandleFunc("GET /servers/{id}/install", p.serverInstall)
 	mux.HandleFunc("POST /servers/{id}/install", p.retryInstall)
 	mux.HandleFunc("POST /servers/{id}/delete", p.deleteServer)
@@ -105,6 +118,13 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/files/cleanup", p.cleanUpFiles)
 	mux.HandleFunc("GET /servers/{id}/properties", p.serverProperties)
 	mux.HandleFunc("POST /servers/{id}/properties", p.setProperties)
+	mux.HandleFunc("GET /servers/{id}/content", p.serverContent)
+	mux.HandleFunc("GET /servers/{id}/content/task", p.contentStatus)
+	mux.HandleFunc("GET /servers/{id}/content/results", p.contentResults)
+	mux.HandleFunc("GET /servers/{id}/content/offer", p.offerContent)
+	mux.HandleFunc("POST /servers/{id}/content/install", p.installContent)
+	mux.HandleFunc("POST /servers/{id}/content/update", p.updateContent)
+	mux.HandleFunc("POST /servers/{id}/content/remove", p.removeContent)
 }
 
 func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
@@ -157,29 +177,38 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 		backups := p.backups(r, srv, notes.backups)
 		page.Backups = &backups
 	}
-	access := notes.access
-	if panel.Can(by, srv.Role, panel.RoleOwner) {
-		page.FilesURL, page.PropsURL = serverURL(srv.ID)+"/files", propertiesURL(srv.ID)
-		edit := p.editView(r, srv, notes.edit)
-		if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {
-			upgrade, ok := p.upgrade(w, r, srv)
-			if !ok {
-				return
-			}
-			edit.Upgrade = &upgrade
-		}
-		page.Edit = &edit
-		settings := settingsView(srv, notes.settings)
-		page.Settings = &settings
-		grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
-		if err != nil {
-			fail(w, r, p.log, err)
-			return
-		}
-		access = accessView(by, srv.ID, grants, access)
-		page.Access = &access
+	if panel.Can(by, srv.Role, panel.RoleOwner) && !p.ownerSections(w, r, srv, notes, &page) {
+		return
 	}
 	render(w, r, p.log, status, templates.Server(page))
+}
+
+// ownerSections adds to page what only srv's owners and admins see, each
+// section with its notes. It answers a failure itself, with ok false.
+func (p *pages) ownerSections(w http.ResponseWriter, r *http.Request, srv panel.Server, notes pageNotes, page *templates.ServerPage) (ok bool) {
+	by := actor(r)
+	page.FilesURL, page.PropsURL = serverURL(srv.ID)+"/files", propertiesURL(srv.ID)
+	if first := firstKind(srv.Software.Loader); first != "" {
+		page.Content = templates.Link{Label: kindLabels[first], URL: contentURL(srv.ID, "", first, nil)}
+	}
+	edit := p.editView(r, srv, notes.edit)
+	if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {
+		upgrade, ok := p.openUpgrade(w, r, srv)
+		if !ok {
+			return false
+		}
+		edit.Upgrade = &upgrade
+	}
+	settings := settingsView(srv, notes.settings)
+	page.Edit, page.Settings = &edit, &settings
+	grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
+	if err != nil {
+		fail(w, r, p.log, err)
+		return false
+	}
+	access := accessView(by, srv.ID, grants, notes.access)
+	page.Access = &access
+	return true
 }
 
 // stateEvent is the htmx event that tells a server page its server's state

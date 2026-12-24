@@ -58,6 +58,7 @@ func runServerCreate(ctx context.Context, args []string, stdout, stderr io.Write
 	javaArgs := fs.String("java-args", "", "extra JVM arguments, separated by spaces")
 	owner := fs.String("owner", "", "username of its owner")
 	eula := fs.Bool("accept-eula", false, "you accept the Minecraft EULA: https://aka.ms/MinecraftEULA")
+	unstable := acceptUnstable(fs)
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return code
 	}
@@ -71,7 +72,7 @@ func runServerCreate(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 		cs := panel.CreateServer{
 			Name: *name, Loader: l, Game: *game, JavaPath: *java, JavaArgs: strings.Fields(*javaArgs),
-			Port: *port, MemLimitMB: *mem, Owner: *owner, AcceptEULA: true,
+			Port: *port, MemLimitMB: *mem, Owner: *owner, AcceptEULA: true, AcceptUnstable: *unstable,
 		}
 		c := control.NewClient(*data)
 		id, dir, err := c.Create(ctx, cs)
@@ -83,6 +84,11 @@ func runServerCreate(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 		return waitInstalled(ctx, c, id, stdout)
 	}())
+}
+
+// acceptUnstable adds the flag that takes a build which is not stable.
+func acceptUnstable(fs *flag.FlagSet) *bool {
+	return fs.Bool("accept-unstable", false, "install an alpha, beta or unrecommended build if the version has no stable one")
 }
 
 // waitInstalled waits for server id's install to end, and says so.
@@ -103,6 +109,7 @@ func runServerEdit(ctx context.Context, args []string, stdout, stderr io.Writer)
 	mem := fs.Int("mem", 0, fmt.Sprintf("memory limit in MB, %d to %d", panel.MinMemMB, panel.MaxMemMB))
 	port := fs.Int("port", 0, "the server's port")
 	java := fs.String("java", "", "java binary")
+	unstable := acceptUnstable(fs)
 	javaArgs := fs.String("java-args", "", `extra JVM arguments, separated by spaces; "" for none`)
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return code
@@ -125,6 +132,7 @@ func runServerEdit(ctx context.Context, args []string, stdout, stderr io.Writer)
 		if e == (panel.Edit{}) {
 			return fmt.Errorf("%w: nothing to change: add -name, -version, -mem, -port, -java or -java-args", errUsage)
 		}
+		e.AcceptUnstable = *unstable
 		c := control.NewClient(*data)
 		if err := c.Edit(ctx, *id, e); err != nil {
 			return err

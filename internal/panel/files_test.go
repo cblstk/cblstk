@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -36,6 +38,37 @@ func (f *fakeNode) ListFiles(_ context.Context, s nodeapi.Server, dir nodeapi.Fi
 	}
 	return l, nil
 }
+
+func (f *fakeNode) SumFiles(_ context.Context, s nodeapi.Server, dir nodeapi.FilePath) ([]nodeapi.FileSum, error) {
+	if err := f.task("sums %d %s", s.ID, dir); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var l []nodeapi.FileSum
+	found := false
+	for _, path := range slices.Sorted(maps.Keys(f.files)) {
+		name, ok := strings.CutPrefix(path, dir.String()+"/")
+		found = found || ok
+		if ok && name != "" && !strings.Contains(name, "/") {
+			l = append(l, nodeapi.FileSum{Name: name, Size: int64(len(f.files[path])), SHA512: sum512(f.files[path])})
+		}
+	}
+	if !found {
+		return nil, nodeapi.ErrNoFile
+	}
+	return l, nil
+}
+
+// InstallFiles records what it is handed.
+func (f *fakeNode) InstallFiles(_ context.Context, s nodeapi.Server, files []nodeapi.FileInstall) error {
+	f.mu.Lock()
+	f.installs = append(f.installs, files...)
+	f.mu.Unlock()
+	return f.task("content %d %d", s.ID, len(files))
+}
+
+func sum512(content string) string { return fmt.Sprintf("%x", sha512.Sum512([]byte(content))) }
 
 func (f *fakeNode) ReadFile(_ context.Context, s nodeapi.Server, p nodeapi.FilePath, open nodeapi.FileSink) error {
 	if err := f.task("read %d %s", s.ID, p); err != nil {

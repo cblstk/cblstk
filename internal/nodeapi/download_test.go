@@ -81,3 +81,41 @@ func TestDownloadableChecksRedirects(t *testing.T) {
 		}
 	}
 }
+
+func TestParseContent(t *testing.T) {
+	const url = "https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/lithium-fabric-0.27.1%2Bmc26.4.jar"
+	sum := strings.Repeat("0a", 64)
+	tests := []struct {
+		name, url, file, sum string
+		ok                   bool
+	}{
+		{name: "a mod", url: url, file: "lithium-fabric-0.27.1+mc26.4.jar", sum: sum, ok: true},
+		{name: "a pack with spaces", url: url, file: "My pack [26.4].zip", sum: sum, ok: true},
+		{name: "plain http", url: "http://cdn.modrinth.com/a.jar", file: "a.jar", sum: sum},
+		{name: "another host", url: "https://example.com/a.jar", file: "a.jar", sum: sum},
+		{name: "a loader's host", url: "https://meta.fabricmc.net/a.jar", file: "a.jar", sum: sum},
+		{name: "a user", url: "https://me@cdn.modrinth.com/a.jar", file: "a.jar", sum: sum},
+		{name: "no URL", url: "https://cdn.modrinth.com/%zz", file: "a.jar", sum: sum},
+		{name: "a path", url: url, file: "../a.jar", sum: sum},
+		{name: "no name", url: url, file: "", sum: sum},
+		{name: "a hidden file", url: url, file: ".jar", sum: sum},
+		{name: "another kind of file", url: url, file: "a.sh", sum: sum},
+		{name: "a line in the name", url: url, file: "a\n.jar", sum: sum},
+		{name: "no hash", url: url, file: "a.jar"},
+		{name: "a short hash", url: url, file: "a.jar", sum: sum[2:]},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseContent(tt.url, tt.file, tt.sum)
+			if !tt.ok {
+				if !errors.Is(err, ErrInvalidDownload) || got != (Content{}) {
+					t.Errorf("ParseContent = %v, %v; want ErrInvalidDownload", got, err)
+				}
+				return
+			}
+			if err != nil || got.URL() != tt.url || got.File() != tt.file || got.SHA512() != tt.sum {
+				t.Errorf("ParseContent = %v, %v", got, err)
+			}
+		})
+	}
+}

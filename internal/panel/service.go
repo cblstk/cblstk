@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
@@ -26,6 +27,7 @@ type Service struct {
 	node       nodeapi.API
 	serversDir string
 	loaders    Loaders
+	modrinth   *modrinth.Client
 	locks      serverLocks
 	log        *slog.Logger
 	done       chan struct{}
@@ -47,7 +49,7 @@ type Options struct {
 // recorded after the reconcile.
 func New(ctx context.Context, db *sql.DB, node nodeapi.API, opts Options) (*Service, error) {
 	s := &Service{
-		Store: NewStore(db), db: db, node: node, serversDir: opts.Servers, loaders: opts.Loaders,
+		Store: NewStore(db), db: db, node: node, serversDir: opts.Servers, loaders: opts.Loaders, modrinth: modrinth.NewClient(),
 		log: opts.Log, done: make(chan struct{}), now: time.Now,
 	}
 	watchCtx, cancel := context.WithCancel(ctx)

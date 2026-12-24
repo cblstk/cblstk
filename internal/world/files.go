@@ -3,10 +3,12 @@ package world
 import (
 	"cmp"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -26,6 +28,7 @@ type Op string
 // The ops of a Request.
 const (
 	OpList    Op = "list"   // the folder Path, as a nodeapi.FileList in JSON
+	OpSums    Op = "sums"   // the files in the folder Path, as []nodeapi.FileSum in JSON
 	OpRead    Op = "read"   // the file Path
 	OpWrite   Op = "write"  // the file Path, by Rule
 	OpMakeDir Op = "mkdir"  // the folder Path
@@ -45,7 +48,7 @@ type Request struct {
 }
 
 // Reads reports whether r only looks at the world.
-func (r Request) Reads() bool { return r.Op == OpList || r.Op == OpRead }
+func (r Request) Reads() bool { return r.Op == OpList || r.Op == OpSums || r.Op == OpRead }
 
 // fileLimits bound what one Request may read or write.
 type fileLimits struct {
@@ -86,7 +89,11 @@ func do(world *os.Root, req Request, content io.Reader, open nodeapi.FileSink, l
 	}
 	switch req.Op {
 	case OpList:
-		return w.list(req.Path, open)
+		l, err := w.list(req.Path)
+		return sendJSON(open, l, err)
+	case OpSums:
+		l, err := w.sums(req.Path)
+		return sendJSON(open, l, err)
 	case OpRead:
 		return w.read(req.Path, open)
 	case OpWrite:
@@ -205,13 +212,13 @@ func (w files) openFile(p nodeapi.FilePath) (*os.File, fs.FileInfo, error) {
 	return f, opened, nil
 }
 
-func (w files) list(p nodeapi.FilePath, open nodeapi.FileSink) error {
+func (w files) list(p nodeapi.FilePath) (nodeapi.FileList, error) {
 	if err := w.folder(p); err != nil {
-		return err
+		return nodeapi.FileList{}, err
 	}
 	entries, err := fs.ReadDir(w.world.FS(), rootName(p))
 	if err != nil {
-		return err
+		return nodeapi.FileList{}, err
 	}
 	var l nodeapi.FileList
 	for _, e := range entries {
@@ -230,7 +237,54 @@ func (w files) list(p nodeapi.FilePath, open nodeapi.FileSink) error {
 	if len(l.Entries) > w.lim.entries {
 		l.Entries, l.More = l.Entries[:w.lim.entries], true
 	}
-	data, err := json.Marshal(l)
+	return l, nil
+}
+
+// sums hashes the regular files a list of the folder p shows. One that goes
+// meanwhile is left out.
+func (w files) sums(p nodeapi.FilePath) ([]nodeapi.FileSum, error) {
+	l, err := w.list(p)
+	if err != nil {
+		return nil, err
+	}
+	sums := []nodeapi.FileSum{}
+	for _, e := range l.Entries {
+		if e.Kind != nodeapi.KindFile {
+			continue
+		}
+		file, err := p.Join(e.Name)
+		if err != nil {
+			return nil, err
+		}
+		h := sha512.New()
+		size, err := w.hash(file, h)
+		switch {
+		case errors.Is(err, nodeapi.ErrNoFile):
+			continue
+		case err != nil:
+			return nil, err
+		}
+		sums = append(sums, nodeapi.FileSum{Name: e.Name, Size: size, SHA512: hex.EncodeToString(h.Sum(nil))})
+	}
+	return sums, nil
+}
+
+// hash writes the file p to h, and returns its size.
+func (w files) hash(p nodeapi.FilePath, h hash.Hash) (size int64, err error) {
+	f, _, err := w.openFile(p)
+	if err != nil {
+		return size, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.Copy(h, f)
+}
+
+// sendJSON writes v where open says, unless making it failed with err.
+func sendJSON(open nodeapi.FileSink, v any, err error) error {
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
@@ -323,13 +377,8 @@ func (w files) replaces(p nodeapi.FilePath, rule nodeapi.WriteRule) (fs.FileMode
 
 // unchanged makes sure the file p has the SHA-256 sum.
 func (w files) unchanged(p nodeapi.FilePath, sum string) error {
-	f, _, err := w.openFile(p)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	if _, err := w.hash(p, h); err != nil {
 		return err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != sum {

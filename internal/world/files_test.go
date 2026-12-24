@@ -3,12 +3,16 @@ package world_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -359,5 +363,58 @@ func TestWhileTheServerRuns(t *testing.T) {
 				t.Errorf("once it is stopped: %v", err)
 			}
 		})
+	}
+}
+
+func sums(t *testing.T, dir, folder string) ([]nodeapi.FileSum, error) {
+	t.Helper()
+	out, err := do(t, dir, world.Request{Op: world.OpSums, Path: filePath(t, folder)}, "")
+	var l []nodeapi.FileSum
+	if err == nil {
+		if err := json.Unmarshal([]byte(out), &l); err != nil {
+			t.Fatalf("sums %q: %v", out, err)
+		}
+	}
+	return l, err
+}
+
+func TestSumsOfAFolder(t *testing.T) {
+	dir := t.TempDir()
+	writeWorld(t, dir, map[string]file{
+		"mods/b.jar":                {"bb", 0o644},
+		"mods/A.jar":                {"a", 0o644},
+		"mods/zz/x.jar":             {"x", 0o644},
+		"mods/c" + world.PartSuffix: {"half", 0o644},
+		"empty.txt":                 {"", 0o644},
+	})
+	symlink(t, "b.jar", filepath.Join(dir, "mods", "link.jar"))
+	fifo(t, filepath.Join(dir, "mods", "pipe"))
+
+	got, err := sums(t, dir, "mods")
+	sum := func(s string) string { return fmt.Sprintf("%x", sha512.Sum512([]byte(s))) }
+	want := []nodeapi.FileSum{{Name: "A.jar", Size: 1, SHA512: sum("a")}, {Name: "b.jar", Size: 2, SHA512: sum("bb")}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("sums = %+v, %v; want only the two files, %+v", got, err, want)
+	}
+
+	for path, wantErr := range map[string]error{"none": nodeapi.ErrNoFile, "empty.txt": nodeapi.ErrNotFolder} {
+		if _, err := sums(t, dir, path); !errors.Is(err, wantErr) {
+			t.Errorf("sums of %s: %v, want %v", path, err, wantErr)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "bare"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := sums(t, dir, "bare"); err != nil || len(got) != 0 {
+		t.Errorf("sums of an empty folder = %v, %v", got, err)
+	}
+	if os.Geteuid() != 0 { // root reads everything
+		writeWorld(t, dir, map[string]file{"locked/a.jar": {"a", 0o000}})
+		if got, err := sums(t, dir, "locked"); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("sums with a file nobody can read = %v, %v; want ErrPermission", got, err)
+		}
+	}
+	if req := (world.Request{Op: world.OpSums}); !req.Reads() {
+		t.Error("a request for sums does not count as reading")
 	}
 }

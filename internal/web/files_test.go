@@ -222,6 +222,17 @@ var fileRoutes = []struct {
 	{method: http.MethodPost, path: "/servers/1/files/cleanup", form: url.Values{}},
 	{method: http.MethodGet, path: "/servers/1/properties"},
 	{method: http.MethodPost, path: "/servers/1/properties", form: url.Values{}},
+	{method: http.MethodGet, path: "/servers/1/content"},
+	{method: http.MethodGet, path: "/servers/1/content?kind=resourcepack"},
+	{method: http.MethodGet, path: "/servers/1/content?q=a"},
+	{method: http.MethodGet, path: "/servers/1/content/results"},
+	{method: http.MethodGet, path: "/servers/1/content/offer?kind=mod&project=aaaaaaaa"},
+	{method: http.MethodPost, path: "/servers/1/content/install", form: url.Values{"kind": {"mod"}, "project": {"aaaaaaaa"}, "version": {"aversio1"}}},
+	{method: http.MethodPost, path: "/servers/1/content/install", form: url.Values{"kind": {"resourcepack"}, "project": {"aaaaaaaa"}, "version": {"aversio1"}}},
+	{method: http.MethodPost, path: "/servers/1/content/update", form: url.Values{"kind": {"mod"}, "file": {"a.jar"}}},
+	{method: http.MethodPost, path: "/servers/1/content/remove", form: url.Values{"kind": {"mod"}, "file": {"a.jar"}}},
+	{method: http.MethodPost, path: "/servers/1/content/remove", form: url.Values{"kind": {"resourcepack"}}},
+	{method: http.MethodGet, path: "/servers/1/upgrades/check?version=26.4"},
 }
 
 func TestFileRoutes_ByRole(t *testing.T) {
@@ -258,7 +269,7 @@ func TestFileRoutes_ByRole(t *testing.T) {
 func TestFileRoutesRefuseABadPath(t *testing.T) {
 	bad := url.Values{"path": {"../x"}}
 	for _, tt := range fileRoutes {
-		if strings.HasSuffix(tt.path, "cleanup") || strings.HasSuffix(tt.path, "properties") {
+		if !strings.Contains(tt.path, "/files") || strings.HasSuffix(tt.path, "cleanup") {
 			continue // takes no path
 		}
 		target, form := tt.path, tt.form

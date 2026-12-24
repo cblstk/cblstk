@@ -35,7 +35,7 @@ func (c *Client) fabricGames(ctx context.Context) ([]string, error) {
 // latestFabric returns the latest stable version of what: loader or
 // installer.
 func (c *Client) latestFabric(ctx context.Context, what string) (string, error) {
-	data, err := c.fetch(ctx, c.Fabric+"/v2/versions/"+what)
+	data, err := c.site.Get(ctx, c.Fabric+"/v2/versions/"+what)
 	if err != nil {
 		return "", err
 	}
@@ -50,14 +50,14 @@ func (c *Client) latestFabric(ctx context.Context, what string) (string, error) 
 // request and publishes no hash for it.
 const fabricJar = "https://meta.fabricmc.net/v2/versions/loader/%s/%s/%s/server/jar"
 
-func (c *Client) pinFabric(ctx context.Context, game string) (build, url, hash string, err error) {
+func (c *Client) pinFabric(ctx context.Context, game string) (build, error) {
 	loader, err := c.latestFabric(ctx, "loader")
 	if err != nil {
-		return "", "", "", err
+		return build{}, err
 	}
 	installer, err := c.latestFabric(ctx, "installer")
 	if err != nil {
-		return "", "", "", err
+		return build{}, err
 	}
-	return loader + "+" + installer, fmt.Sprintf(fabricJar, game, loader, installer), "", nil
+	return build{id: loader + "+" + installer, channel: Stable, url: fmt.Sprintf(fabricJar, game, loader, installer)}, nil
 }

@@ -104,6 +104,13 @@ type FileList struct {
 	More    bool // there are more than the list holds
 }
 
+// FileSum is a file of a folder and what it hashes to.
+type FileSum struct {
+	Name   string
+	Size   int64  // bytes
+	SHA512 string // in lower-case hex
+}
+
 // WriteRule says what a write may replace. The zero value only makes a new
 // file.
 type WriteRule struct {

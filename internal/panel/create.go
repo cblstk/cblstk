@@ -21,6 +21,10 @@ var ErrEULA = errors.New("the Minecraft EULA must be accepted")
 // or answers something else.
 var ErrSource = errors.New("the list of versions can't be read right now")
 
+// ErrUnstable means the loader has no stable build for a Minecraft version,
+// and whoever asked did not say that one which isn't will do.
+var ErrUnstable = errors.New("there is no stable build yet: accept an unstable one, or pick another version")
+
 // firstPort is Minecraft's own port, and the first FreePort suggests.
 const firstPort = 25565
 
@@ -28,7 +32,7 @@ const firstPort = 25565
 // *loaders.Client implements it.
 type Loaders interface {
 	Versions(ctx context.Context, l loaders.Loader) ([]string, error)
-	Resolve(ctx context.Context, l loaders.Loader, game string) (loaders.Pinned, nodeapi.Download, error)
+	Resolve(ctx context.Context, l loaders.Loader, game string) (loaders.Resolved, error)
 	Newer(ctx context.Context, from, to loaders.Pinned) (bool, error)
 	Java(ctx context.Context, game string) (int, error)
 }
@@ -36,10 +40,24 @@ type Loaders interface {
 // sourceError is err, from a lookup, as an ErrSource unless the answer was
 // that there is no such loader or build.
 func sourceError(err error) error {
-	if err == nil || errors.Is(err, loaders.ErrNoBuild) || errors.Is(err, loaders.ErrUnknownLoader) {
+	return lookupError(err, ErrSource, loaders.ErrNoBuild, loaders.ErrUnknownLoader)
+}
+
+// lookupError is err, from a lookup elsewhere, as an unreadable unless it is
+// one of answers.
+func lookupError(err, unreadable error, answers ...error) error {
+	if err == nil || slices.ContainsFunc(answers, func(answer error) bool { return errors.Is(err, answer) }) {
 		return err
 	}
-	return fmt.Errorf("%w: %w", ErrSource, err)
+	return fmt.Errorf("%w: %w", unreadable, err)
+}
+
+// acceptable refuses a build that is not stable unless that was accepted.
+func acceptable(r loaders.Resolved, accepted bool) error {
+	if r.Channel != loaders.Stable && !accepted {
+		return fmt.Errorf("%w: %s is %s", ErrUnstable, r.Pinned, r.Channel)
+	}
+	return nil
 }
 
 // CreateServer is a server to create, its software downloaded for it.
@@ -53,6 +71,9 @@ type CreateServer struct {
 	MemLimitMB int
 	Owner      string // the username of its owner, "" for none
 	AcceptEULA bool   // the asking admin accepts Minecraft's EULA
+	// AcceptUnstable installs a build that is not stable when there is no
+	// other.
+	AcceptUnstable bool
 }
 
 // Create stores a new, stopped server with a directory of its own, named
@@ -106,12 +127,15 @@ func (s *Service) newServer(ctx context.Context, by Actor, cs CreateServer) (Ser
 	if err := invalid(srv.checks()); err != nil {
 		return Server{}, nodeapi.Download{}, err
 	}
-	software, d, err := s.loaders.Resolve(ctx, cs.Loader, cs.Game)
+	r, err := s.loaders.Resolve(ctx, cs.Loader, cs.Game)
 	if err != nil {
 		return Server{}, nodeapi.Download{}, sourceError(err)
 	}
-	srv.Software, srv.Jar = software, d.File()
-	return srv, d, nil
+	if err := acceptable(r, cs.AcceptUnstable); err != nil {
+		return Server{}, nodeapi.Download{}, err
+	}
+	srv.Software, srv.Jar = r.Pinned, r.Download.File()
+	return srv, r.Download, nil
 }
 
 // Versions returns the Minecraft versions a server can be created with on
@@ -129,6 +153,14 @@ func (s *Service) Versions(ctx context.Context, by Actor, l loaders.Loader) ([]s
 func (s *Service) Java(ctx context.Context, game string) (int, error) {
 	major, err := s.loaders.Java(ctx, game)
 	return major, sourceError(err)
+}
+
+// Channel returns how finished the build is that l has for a Minecraft
+// version: what Create and Edit want accepted unless it is stable. Anyone may
+// ask: it is about no server.
+func (s *Service) Channel(ctx context.Context, l loaders.Loader, game string) (loaders.Channel, error) {
+	r, err := s.loaders.Resolve(ctx, l, game)
+	return r.Channel, sourceError(err)
 }
 
 // FreePort returns the lowest port from Minecraft's own that no server has,

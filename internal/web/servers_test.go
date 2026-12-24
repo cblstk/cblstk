@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
@@ -47,6 +48,8 @@ type fakePanel struct {
 	createdAnyway bool                 // Create returns a server with its error
 	sourceErr     error                // returned by Versions, Upgrades and Java when set
 	javaErr       error                // returned by Java alone when set
+	channel       loaders.Channel      // what Channel returns; "" for stable
+	channelErr    error                // returned by Channel when set
 
 	edits   []panel.Edit // what Edit was asked for; RetryInstall adds an empty one
 	editErr error        // returned by both when set
@@ -67,6 +70,15 @@ type fakePanel struct {
 	// in properties_test.go
 	properties panel.Properties // what Properties returns
 	setErr     error            // returned by SetProperties when set
+
+	// in content_test.go
+	contents  panel.ContentList  // what Content returns
+	found     panel.ContentFound // what FindContent returns
+	findErr   error              // returned by FindContent when set
+	offer     panel.Offer        // what OfferContent returns
+	pack      panel.ResourcePack // what ResourcePack returns
+	check     panel.UpgradeCheck // what CheckUpgrade returns
+	changeErr error              // returned by the changes to content when set
 
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call

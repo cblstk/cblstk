@@ -10,8 +10,6 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
-const propertiesFile = "server.properties"
-
 func propertyOf(t *testing.T, ps Properties, key string) Property {
 	t.Helper()
 	i := slices.IndexFunc(ps.Fields, func(p Property) bool { return p.Key == key })
@@ -73,6 +71,28 @@ func TestPropertiesBeforeTheFirstStart(t *testing.T) {
 	// The server has started since the form was opened, and wrote its own.
 	if err := f.svc.SetProperties(ctx, owner, 1, "", map[string]string{"level-seed": "1"}); !errors.Is(err, nodeapi.ErrFileChanged) {
 		t.Errorf("SetProperties over a new file: %v, want ErrFileChanged", err)
+	}
+}
+
+func TestSetPropertiesTellsHowItWent(t *testing.T) {
+	const before = "motd=Hi\n"
+	f := withFiles(t, map[string]string{propertiesFile: before})
+	set := func(motd string) error {
+		return f.svc.SetProperties(t.Context(), accessActors["owner"], 1, sumOf(before), map[string]string{"motd": motd})
+	}
+	f.node.taskErr = nodeapi.ErrNoSpace
+	if err := set("Yo"); !errors.Is(err, nodeapi.ErrNoSpace) {
+		t.Errorf("on a full disk: %v, want ErrNoSpace", err)
+	}
+	if got := scalar(t, f.db, auditRows); got != "" {
+		t.Errorf("audit rows = %q for a change that failed", got)
+	}
+	f.node.taskErr = nil
+	if err := set("Yo"); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, f.db, auditRows); got != "2|file_write|server.properties" {
+		t.Errorf("audit rows = %q", got)
 	}
 }
 

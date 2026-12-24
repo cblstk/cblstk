@@ -43,32 +43,43 @@ func parsePaperGames(data []byte) ([]string, error) {
 	return list, nil
 }
 
-// parsePaperBuilds returns the latest stable build of a list, or ErrNoBuild.
-func parsePaperBuilds(data []byte) (paperBuild, error) {
+// paperChannels are the channels Paper gives its builds, most finished first.
+var paperChannels = []struct {
+	names []string
+	is    Channel
+}{
+	{names: []string{"RECOMMENDED", "STABLE"}, is: Stable},
+	{names: []string{"BETA"}, is: Beta},
+	{names: []string{"ALPHA"}, is: Alpha},
+}
+
+// parsePaperBuilds returns the latest build of the most finished channel that
+// a list has any in, or ErrNoBuild.
+func parsePaperBuilds(data []byte) (build, error) {
 	var list []paperBuild
 	if err := json.Unmarshal(data, &list); err != nil {
-		return paperBuild{}, fmt.Errorf("paper's builds: %w", err)
+		return build{}, fmt.Errorf("paper's builds: %w", err)
 	}
-	list = slices.DeleteFunc(list, func(b paperBuild) bool { return b.Channel != "STABLE" })
-	if len(list) == 0 {
-		return paperBuild{}, ErrNoBuild
+	for _, channel := range paperChannels {
+		in := slices.DeleteFunc(slices.Clone(list), func(b paperBuild) bool { return !slices.Contains(channel.names, b.Channel) })
+		if len(in) == 0 {
+			continue
+		}
+		latest := slices.MaxFunc(in, func(a, b paperBuild) int { return cmp.Compare(a.ID, b.ID) })
+		server := latest.Downloads.Server
+		return build{id: strconv.Itoa(latest.ID), channel: channel.is, url: server.URL, hash: "sha256:" + server.Checksums.SHA256}, nil
 	}
-	return slices.MaxFunc(list, func(a, b paperBuild) int { return cmp.Compare(a.ID, b.ID) }), nil
+	return build{}, ErrNoBuild
 }
 
 func (c *Client) paperGames(ctx context.Context) ([]string, error) {
 	return cached(ctx, c, c.Paper+"/v3/projects/paper", parsePaperGames)
 }
 
-func (c *Client) pinPaper(ctx context.Context, game string) (build, url, hash string, err error) {
-	data, err := c.fetch(ctx, c.Paper+"/v3/projects/paper/versions/"+game+"/builds")
+func (c *Client) pinPaper(ctx context.Context, game string) (build, error) {
+	data, err := c.site.Get(ctx, c.Paper+"/v3/projects/paper/versions/"+game+"/builds")
 	if err != nil {
-		return "", "", "", err
+		return build{}, err
 	}
-	b, err := parsePaperBuilds(data)
-	if err != nil {
-		return "", "", "", err
-	}
-	server := b.Downloads.Server
-	return strconv.Itoa(b.ID), server.URL, "sha256:" + server.Checksums.SHA256, nil
+	return parsePaperBuilds(data)
 }
