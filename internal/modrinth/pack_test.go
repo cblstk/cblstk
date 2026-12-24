@@ -1,0 +1,316 @@
+package modrinth
+
+import (
+	"archive/zip"
+	"bytes"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/metadata"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+)
+
+const packURL = "https://cdn.modrinth.com/data/5FFgwNNP/versions/YQpPe5Iu/A%20Pack%20%5BFabric%5D.mrpack"
+
+// cdn has what c reads from Modrinth's files come from h.
+func cdn(t *testing.T, c *Client, h http.HandlerFunc) {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	to, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.site.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Scheme != "https" || r.URL.Host != "cdn.modrinth.com" {
+			t.Errorf("asked %s, want only Modrinth's files", r.URL)
+		}
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host = to.Scheme, to.Host
+		return http.DefaultTransport.RoundTrip(r)
+	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// anArchive is a zip of files, given as name and content in turn.
+func anArchive(t testing.TB, files ...string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for i := 0; i < len(files); i += 2 {
+		f, err := w.Create(files[i])
+		if err == nil {
+			_, err = f.Write([]byte(files[i+1]))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// anIndex is a pack's index with these dependencies and files, in JSON.
+func anIndex(dependencies string, files ...string) string {
+	return fmt.Sprintf(`{"game": "minecraft", "formatVersion": 1, "versionId": "1", "name": "A pack", "dependencies": {%s}, "files": [%s]}`,
+		dependencies, strings.Join(files, ","))
+}
+
+var aHash = strings.Repeat("0a", 64)
+
+// packFile is a file of an index, for the side server as env says; "" is
+// for a file that doesn't say.
+func packFile(path, env, download string, size int64) string {
+	if env != "" {
+		env = fmt.Sprintf(`"env": {"client": "required", "server": %q},`, env)
+	}
+	return fmt.Sprintf(`{"path": %q, %s "hashes": {"sha1": "x", "sha512": %q}, "downloads": [%q], "fileSize": %d}`, path, env, aHash, download, size)
+}
+
+const (
+	onFabric = `"minecraft": "1.21.1", "fabric-loader": "0.20.1"`
+	aMod     = "https://cdn.modrinth.com/data/gvQqBUqZ/versions/1/a.jar"
+)
+
+func TestPack(t *testing.T) {
+	archive := anArchive(t, "overrides/config/big", strings.Repeat("filler", 1000), "modrinth.index.json", testdata(t, "pack-index.json"))
+	c, _ := newTestClient(t, nil)
+	cdn(t, c, func(w http.ResponseWriter, r *http.Request) {
+		if want := "/data/5FFgwNNP/versions/YQpPe5Iu/A Pack [Fabric].mrpack"; r.URL.Path != want {
+			t.Errorf("asked for %q, want %q", r.URL.Path, want)
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(archive))
+	})
+	got, err := c.Pack(t.Context(), packURL, int64(len(archive)))
+	if err != nil {
+		t.Fatalf("Pack: %v", err)
+	}
+	if got.Loader != loaders.Fabric || got.Game != "1.21.1" || got.Build != "0.20.1" {
+		t.Errorf("Pack is for %s %s %s, want fabric 1.21.1 0.20.1", got.Loader, got.Game, got.Build)
+	}
+	// particlerain is for players only.
+	if want := "mods/Cobblemon-fabric-1.8.0+1.21.1.jar mods/fabric-api-0.116.14+1.21.1.jar"; paths(t, got) != want {
+		t.Errorf("files %q, want %q", paths(t, got), want)
+	}
+	if want := int64(139966403 + 2344345); got.Size != want {
+		t.Errorf("size %d, want %d", got.Size, want)
+	}
+	if f := got.Files[1].Content; f.URL() != "https://cdn.modrinth.com/data/P7dR8mSH/versions/abcdefgh/fabric-api-0.116.14%2B1.21.1.jar" || f.SHA512() != aHash {
+		t.Errorf("the second is %s, hash %s", f.URL(), f.SHA512())
+	}
+}
+
+// paths are where p's files go, with a space between them.
+func paths(t testing.TB, p Pack) string {
+	t.Helper()
+	var list []string
+	for _, f := range p.Files {
+		at, err := f.Path()
+		if err != nil {
+			t.Fatal(err)
+		}
+		list = append(list, at.String())
+	}
+	return strings.Join(list, " ")
+}
+
+func TestParsePack(t *testing.T) {
+	tests := []struct {
+		name       string
+		give       string
+		wantLoader loaders.Loader
+		wantBuild  string
+		wantFiles  string
+	}{
+		{name: "vanilla", give: anIndex(`"minecraft": "1.21.1"`), wantLoader: loaders.Vanilla},
+		{name: "fabric", give: anIndex(onFabric), wantLoader: loaders.Fabric, wantBuild: "0.20.1"},
+		{name: "forge", give: anIndex(`"minecraft": "1.21.1", "forge": "52.1.22"`), wantLoader: loaders.Forge, wantBuild: "52.1.22"},
+		{name: "neoforge", give: anIndex(`"minecraft": "1.21.1", "neoforge": "21.1.268"`), wantLoader: loaders.NeoForge, wantBuild: "21.1.268"},
+		{
+			name: "files for every side", wantLoader: loaders.Fabric, wantBuild: "0.20.1", wantFiles: "mods/a.jar mods/sub/b.jar world/datapacks/c.zip d.jar",
+			give: anIndex(onFabric, packFile("mods/a.jar", "required", aMod, 1), packFile("mods/sub/b.jar", "optional", aMod, 1),
+				packFile("world/datapacks/c.zip", "", aMod, 1), packFile("d.jar", "required", aMod, 0)),
+		},
+		{
+			// It is not looked at, so nothing in it can be wrong.
+			name: "a bad file that only players need", wantLoader: loaders.Fabric, wantBuild: "0.20.1",
+			give: anIndex(onFabric, packFile("../x.exe", "unsupported", "https://example.com/x", -1)),
+		},
+		{
+			name: "a file that Modrinth has too", wantLoader: loaders.Fabric, wantBuild: "0.20.1", wantFiles: "mods/a.jar",
+			give: anIndex(onFabric, strings.Replace(packFile("mods/a.jar", "", aMod, 1), `["`, `["https://example.com/a.jar", "`, 1)),
+		},
+		{
+			name: "files switched off", wantLoader: loaders.Fabric, wantBuild: "0.20.1", wantFiles: "mods/b.jar",
+			give: anIndex(onFabric, packFile("mods/a.jar.disabled", "required", aMod, 1), packFile("mods/b.jar", "", aMod, 1),
+				packFile("shaderpacks/c.zip.disabled", "", "https://example.com/c.zip", 1)),
+		},
+		{
+			name: "the same file twice", wantLoader: loaders.Fabric, wantBuild: "0.20.1", wantFiles: "mods/a.jar",
+			give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, maxPackSize), packFile("mods/a.jar", "", aMod, maxPackSize)),
+		},
+		{
+			name: "as big as allowed", wantLoader: loaders.Fabric, wantBuild: "0.20.1", wantFiles: "mods/a.jar mods/b.jar",
+			give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, maxPackSize-1), packFile("mods/b.jar", "", aMod, 1)),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parsePack([]byte(tt.give))
+			if err != nil {
+				t.Fatalf("parsePack: %v", err)
+			}
+			if got.Loader != tt.wantLoader || got.Game != "1.21.1" || got.Build != tt.wantBuild {
+				t.Errorf("for %s %s %q, want %s 1.21.1 %q", got.Loader, got.Game, got.Build, tt.wantLoader, tt.wantBuild)
+			}
+			if paths(t, got) != tt.wantFiles {
+				t.Errorf("files %q, want %q", paths(t, got), tt.wantFiles)
+			}
+		})
+	}
+}
+
+func TestParsePackRefuses(t *testing.T) {
+	file := func(path string) string { return anIndex(onFabric, packFile(path, "", aMod, 1)) }
+	many := make([]string, maxPackFiles+1)
+	for i := range many {
+		many[i] = packFile(fmt.Sprintf("mods/%d.jar", i), "", aMod, 0)
+	}
+	tests := []struct {
+		name string
+		give string
+		want string // what the error names, for whoever chose the pack
+	}{
+		{name: "no JSON", give: "<html>"},
+		{name: "another format", give: strings.Replace(anIndex(onFabric), `"formatVersion": 1`, `"formatVersion": 2`, 1), want: "format 2"},
+		{name: "another game", give: strings.Replace(anIndex(onFabric), `"minecraft",`, `"hytale",`, 1), want: "hytale"},
+		{name: "no Minecraft version", give: anIndex(`"fabric-loader": "0.20.1"`), want: "Minecraft version"},
+		{name: "quilt", give: anIndex(`"minecraft": "1.21.1", "quilt-loader": "0.29.0"`), want: "quilt-loader"},
+		{name: "two loaders", give: anIndex(onFabric + `, "forge": "52.1.22"`), want: "more than one loader"},
+		{name: "a loader without a build", give: anIndex(`"minecraft": "1.21.1", "forge": ""`), want: "forge"},
+		{name: "a file from another host", give: anIndex(onFabric, packFile("mods/a.jar", "", "https://example.com/a.jar", 1)), want: "mods/a.jar"},
+		{name: "a file from nowhere", give: strings.Replace(file("mods/a.jar"), `"`+aMod+`"`, "", 1), want: "mods/a.jar"},
+		{name: "a file outside the server", give: file("../a.jar"), want: "../a.jar"},
+		{name: "a file further outside", give: file("mods/../../a.jar"), want: "mods/../../a.jar"},
+		{name: "an absolute path", give: file("/etc/a.jar"), want: "/etc/a.jar"},
+		{name: "a folder", give: file("mods/"), want: "mods/"},
+		{name: "a file that is no mod or pack", give: file("mods/run.sh"), want: "mods/run.sh"},
+		{name: "a file without its hash", give: strings.Replace(file("mods/a.jar"), aHash, "", 1), want: "mods/a.jar"},
+		{name: "a file with a negative size", give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, -1)), want: "mods/a.jar"},
+		{
+			name: "two files in one place", want: "mods/a.jar",
+			give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, 1), strings.Replace(packFile("mods/a.jar", "", aMod, 1), aHash, strings.Repeat("0b", 64), 1)),
+		},
+		{name: "too big a file", give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, maxPackSize+1)), want: "4 GiB"},
+		{name: "too big in all", give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, maxPackSize), packFile("mods/b.jar", "", aMod, 1)), want: "4 GiB"},
+		{name: "too many files", give: anIndex(onFabric, many...), want: "20000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parsePack([]byte(tt.give))
+			if !errors.Is(err, ErrInvalidPack) || !strings.Contains(fmt.Sprint(err), tt.want) {
+				t.Errorf("parsePack: %v; want ErrInvalidPack naming %q", err, tt.want)
+			}
+			if got.Loader != "" || got.Files != nil {
+				t.Errorf("parsePack returned %+v with an error", got)
+			}
+		})
+	}
+}
+
+func TestPackRefuses(t *testing.T) {
+	good := anArchive(t, "modrinth.index.json", anIndex(onFabric))
+	flipped := bytes.Clone(good) // a byte of the index, just after its name
+	flipped[bytes.Index(good, []byte("modrinth.index.json"))+len("modrinth.index.json")+3] ^= 0xff
+	bomb := anArchive(t, "modrinth.index.json", strings.Repeat(" ", metadata.MaxBytes)+anIndex(onFabric))
+	tests := []struct {
+		name string
+		url  string // "" for packURL
+		size int64  // 0 for the archive's
+		give []byte // nil for 404
+		want error
+	}{
+		{name: "no archive", give: []byte(strings.Repeat("not a zip", 100)), want: ErrInvalidPack},
+		{name: "an archive without an index", give: anArchive(t, "overrides/modrinth.index.json", "{}"), want: ErrInvalidPack},
+		{name: "a broken index", give: flipped, want: ErrInvalidPack},
+		{name: "a huge index", give: bomb, want: ErrInvalidPack},
+		{name: "an index that is none", give: anArchive(t, "modrinth.index.json", "{}"), want: ErrInvalidPack},
+		{name: "another host", url: "https://example.com/a.mrpack", give: good, want: ErrInvalidPack},
+		{name: "no URL", url: "https://a b/", give: good, want: ErrInvalidPack},
+		{name: "too big", size: maxPackArchive + 1, give: good, want: ErrInvalidPack},
+		{name: "empty", size: -1, give: good, want: ErrInvalidPack},
+		{name: "gone", size: 100, want: ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := newTestClient(t, nil)
+			cdn(t, c, func(w http.ResponseWriter, r *http.Request) {
+				if tt.give == nil {
+					http.NotFound(w, r)
+					return
+				}
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(tt.give))
+			})
+			at, size := tt.url, tt.size
+			if at == "" {
+				at = packURL
+			}
+			if size == 0 {
+				size = int64(len(tt.give))
+			}
+			if got, err := c.Pack(t.Context(), at, size); !errors.Is(err, tt.want) || got.Loader != "" {
+				t.Errorf("Pack = %+v, %v; want %v", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// TestPackModrinthDown: that Modrinth fails says nothing about the pack.
+func TestPackModrinthDown(t *testing.T) {
+	c, _ := newTestClient(t, nil)
+	cdn(t, c, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+	if _, err := c.Pack(t.Context(), packURL, 100); err == nil || errors.Is(err, ErrInvalidPack) || errors.Is(err, ErrNotFound) {
+		t.Errorf("Pack = %v; want an error that is not the pack's", err)
+	}
+}
+
+func FuzzParsePack(f *testing.F) {
+	f.Add([]byte(testdata(f, "pack-index.json")))
+	f.Add([]byte(anIndex(onFabric, packFile("mods/../a.jar", "optional", aMod, 1<<62))))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		p, err := parsePack(data)
+		if err != nil {
+			return
+		}
+		if _, err := loaders.ParseLoader(string(p.Loader)); err != nil || p.Game == "" {
+			t.Errorf("a pack for %q, Minecraft %q", p.Loader, p.Game)
+		}
+		if p.Size < 0 || p.Size > maxPackSize || len(p.Files) > maxPackFiles {
+			t.Errorf("a pack of %d bytes in %d files", p.Size, len(p.Files))
+		}
+		for _, file := range p.Files {
+			at, err := file.Path()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if again, err := nodeapi.ParseFilePath(at.String()); err != nil || again != at || at.IsRoot() {
+				t.Errorf("a file at %q", at)
+			}
+			if u, err := url.Parse(file.Content.URL()); err != nil || !nodeapi.ContentDownloadable(u) {
+				t.Errorf("a file from %q", file.Content.URL())
+			}
+		}
+	})
+}

@@ -1,0 +1,58 @@
+{
+ "game": "minecraft",
+ "formatVersion": 1,
+ "versionId": "1.8.4",
+ "name": "Cobblemon Official Modpack [Fabric]",
+ "summary": "The official modpack of the Cobblemon mod, for Fabric!",
+ "files": [
+  {
+   "path": "mods/particlerain-4.0.2+1.21.1-fabric.jar",
+   "hashes": {
+    "sha1": "b83113c0fec92573c5b676ea0b594f6cd9f8d2d0",
+    "sha512": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+   },
+   "env": {
+    "client": "required",
+    "server": "unsupported"
+   },
+   "downloads": [
+    "https://cdn.modrinth.com/data/nrikgvxm/versions/jquizTC2/particlerain-4.0.2%2B1.21.1-fabric.jar"
+   ],
+   "fileSize": 626772
+  },
+  {
+   "path": "mods/Cobblemon-fabric-1.8.0+1.21.1.jar",
+   "hashes": {
+    "sha1": "b83113c0fec92573c5b676ea0b594f6cd9f8d2d0",
+    "sha512": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+   },
+   "env": {
+    "client": "required",
+    "server": "required"
+   },
+   "downloads": [
+    "https://cdn.modrinth.com/data/MdwFAVRL/versions/abcdefgh/Cobblemon-fabric-1.8.0%2B1.21.1.jar"
+   ],
+   "fileSize": 139966403
+  },
+  {
+   "path": "mods/fabric-api-0.116.14+1.21.1.jar",
+   "hashes": {
+    "sha1": "b83113c0fec92573c5b676ea0b594f6cd9f8d2d0",
+    "sha512": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+   },
+   "env": {
+    "client": "required",
+    "server": "required"
+   },
+   "downloads": [
+    "https://cdn.modrinth.com/data/P7dR8mSH/versions/abcdefgh/fabric-api-0.116.14%2B1.21.1.jar"
+   ],
+   "fileSize": 2344345
+  }
+ ],
+ "dependencies": {
+  "minecraft": "1.21.1",
+  "fabric-loader": "0.20.1"
+ }
+}
