@@ -2,6 +2,7 @@ package modrinth
 
 import (
 	"archive/zip"
+	"bytes"
 	"compress/flate"
 	"context"
 	"encoding/json"
@@ -23,6 +24,9 @@ const (
 	maxPackArchive = 1 << 30
 	maxPackSize    = 4 << 30 // of a pack's files together
 	maxPackFiles   = 20_000
+	// maxPackIndex caps an index: some 7,000 files, where the longest of 50
+	// popular packs lists 502 for a server.
+	maxPackIndex = 4 << 20
 	// packIndex is the file in a pack's archive that says what is in it.
 	packIndex = "modrinth.index.json"
 )
@@ -85,11 +89,11 @@ func readIndex(archive io.ReaderAt, size int64) ([]byte, error) {
 		return nil, unzipped(err)
 	}
 	defer func() { _ = f.Close() }()
-	index, err := io.ReadAll(io.LimitReader(f, metadata.MaxBytes+1))
+	index, err := io.ReadAll(io.LimitReader(f, maxPackIndex+1))
 	if err != nil {
 		return nil, unzipped(err)
 	}
-	if len(index) > metadata.MaxBytes {
+	if len(index) > maxPackIndex {
 		return nil, fmt.Errorf("%w: its index is too big", ErrInvalidPack)
 	}
 	return index, nil
@@ -110,7 +114,38 @@ type rawPack struct {
 	Format       int               `json:"formatVersion"`
 	Game         string            `json:"game"`
 	Dependencies map[string]string `json:"dependencies"`
-	Files        []rawPackFile     `json:"files"`
+	Files        rawPackFiles      `json:"files"`
+}
+
+// rawPackFiles are the files of an index that are not idle.
+type rawPackFiles []rawPackFile
+
+// UnmarshalJSON stops at the first file too many, idle ones included: an
+// index has room for far more than fit in memory.
+func (l *rawPackFiles) UnmarshalJSON(data []byte) error {
+	*l = nil
+	d := json.NewDecoder(bytes.NewReader(data))
+	switch start, err := d.Token(); {
+	case err != nil:
+		return err
+	case start == nil: // null
+		return nil
+	case start != json.Delim('['):
+		return errors.New("its files are no list")
+	}
+	for n := 0; d.More(); n++ {
+		if n == maxPackFiles {
+			return fmt.Errorf("it lists more than %d files", maxPackFiles)
+		}
+		var f rawPackFile
+		if err := d.Decode(&f); err != nil {
+			return err
+		}
+		if !f.idle() {
+			*l = append(*l, f)
+		}
+	}
+	return nil
 }
 
 type rawPackFile struct {
@@ -138,10 +173,6 @@ func parsePack(index []byte) (Pack, error) {
 	p, err := runsOn(raw.Dependencies)
 	if err != nil {
 		return Pack{}, fmt.Errorf("%w: %w", ErrInvalidPack, err)
-	}
-	raw.Files = slices.DeleteFunc(raw.Files, rawPackFile.idle)
-	if len(raw.Files) > maxPackFiles {
-		return Pack{}, fmt.Errorf("%w: it has more than %d files", ErrInvalidPack, maxPackFiles)
 	}
 	hashes := map[string]string{} // by path
 	for _, f := range raw.Files {

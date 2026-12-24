@@ -8,12 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
-	"git.h0stb3rry.org/cblstk/cblstk/internal/metadata"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
@@ -135,6 +135,7 @@ func TestParsePack(t *testing.T) {
 		wantFiles  string
 	}{
 		{name: "vanilla", give: anIndex(`"minecraft": "1.21.1"`), wantLoader: loaders.Vanilla},
+		{name: "without files", give: strings.Replace(anIndex(`"minecraft": "1.21.1"`), "[]", "null", 1), wantLoader: loaders.Vanilla},
 		{name: "fabric", give: anIndex(onFabric), wantLoader: loaders.Fabric, wantBuild: "0.20.1"},
 		{name: "forge", give: anIndex(`"minecraft": "1.21.1", "forge": "52.1.22"`), wantLoader: loaders.Forge, wantBuild: "52.1.22"},
 		{name: "neoforge", give: anIndex(`"minecraft": "1.21.1", "neoforge": "21.1.268"`), wantLoader: loaders.NeoForge, wantBuild: "21.1.268"},
@@ -194,6 +195,8 @@ func TestParsePackRefuses(t *testing.T) {
 		want string // what the error names, for whoever chose the pack
 	}{
 		{name: "no JSON", give: "<html>"},
+		{name: "files that are no list", give: strings.Replace(anIndex(onFabric), "[]", `"mods"`, 1), want: "no list"},
+		{name: "a file that is none", give: anIndex(onFabric, "1")},
 		{name: "another format", give: strings.Replace(anIndex(onFabric), `"formatVersion": 1`, `"formatVersion": 2`, 1), want: "format 2"},
 		{name: "another game", give: strings.Replace(anIndex(onFabric), `"minecraft",`, `"hytale",`, 1), want: "hytale"},
 		{name: "no Minecraft version", give: anIndex(`"fabric-loader": "0.20.1"`), want: "Minecraft version"},
@@ -234,7 +237,7 @@ func TestPackRefuses(t *testing.T) {
 	good := anArchive(t, "modrinth.index.json", anIndex(onFabric))
 	flipped := bytes.Clone(good) // a byte of the index, just after its name
 	flipped[bytes.Index(good, []byte("modrinth.index.json"))+len("modrinth.index.json")+3] ^= 0xff
-	bomb := anArchive(t, "modrinth.index.json", strings.Repeat(" ", metadata.MaxBytes)+anIndex(onFabric))
+	bomb := anArchive(t, "modrinth.index.json", strings.Repeat(" ", maxPackIndex)+anIndex(onFabric))
 	tests := []struct {
 		name string
 		url  string // "" for packURL
@@ -272,6 +275,26 @@ func TestPackRefuses(t *testing.T) {
 			}
 			if got, err := c.Pack(t.Context(), at, size); !errors.Is(err, tt.want) || got.Loader != "" {
 				t.Errorf("Pack = %+v, %v; want %v", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// TestParsePackOfMillions: an index that lists files without end is refused
+// before they fill the memory, also if none of them would be installed.
+func TestParsePackOfMillions(t *testing.T) {
+	for name, file := range map[string]string{"empty": `{}`, "switched off": `{"path":".disabled"}`} {
+		t.Run(name, func(t *testing.T) {
+			index := []byte(anIndex(onFabric, strings.Repeat(file+",", maxPackIndex/(len(file)+1))+file))
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, err := parsePack(index)
+			runtime.ReadMemStats(&after)
+			if !errors.Is(err, ErrInvalidPack) || !strings.Contains(fmt.Sprint(err), "20000") {
+				t.Errorf("parsePack: %v; want ErrInvalidPack naming the limit", err)
+			}
+			if used := after.TotalAlloc - before.TotalAlloc; used > 32<<20 {
+				t.Errorf("parsePack used %d MiB for an index of %d", used>>20, len(index)>>20)
 			}
 		})
 	}
