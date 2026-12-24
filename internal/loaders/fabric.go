@@ -97,8 +97,10 @@ func (c *Client) fabricBuild(ctx context.Context, game string, pick func([]fabri
 	if err != nil {
 		return build{}, err
 	}
+	// Fabric marks only its latest finished loader: the ones before it were
+	// marked in their day, and the ones after it are not finished.
 	loader, channel := loaders[i].Version, Beta
-	if loaders[i].Stable {
+	if slices.ContainsFunc(loaders[:i+1], func(v fabricVersion) bool { return v.Stable }) {
 		channel = Stable
 	}
 	return build{id: loader + "+" + installer, channel: channel, url: fmt.Sprintf(fabricJar, game, loader, installer)}, nil

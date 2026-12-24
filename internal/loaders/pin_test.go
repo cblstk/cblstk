@@ -23,15 +23,20 @@ func TestPin(t *testing.T) {
 		},
 		{
 			// Not the latest stable loader, but the one asked for, with the
-			// latest stable installer.
+			// latest stable installer. Fabric marks only that latest one.
 			name: "fabric, an older loader", giveLoader: Fabric, giveGame: "26.4", giveBuild: "0.19.5",
-			wantBuild: "0.19.5+2.0.1", wantChannel: Beta,
+			wantBuild: "0.19.5+2.0.1", wantChannel: Stable,
 			wantURL: "https://meta.fabricmc.net/v2/versions/loader/26.4/0.19.5/2.0.1/server/jar",
 		},
 		{
 			name: "fabric, a stable loader", giveLoader: Fabric, giveGame: "26.4", giveBuild: "0.20.1",
 			wantBuild: "0.20.1+2.0.1", wantChannel: Stable,
 			wantURL: "https://meta.fabricmc.net/v2/versions/loader/26.4/0.20.1/2.0.1/server/jar",
+		},
+		{
+			name: "fabric, a loader newer than the stable one", giveLoader: Fabric, giveGame: "26.4", giveBuild: "0.21.0",
+			wantBuild: "0.21.0+2.0.1", wantChannel: Beta,
+			wantURL: "https://meta.fabricmc.net/v2/versions/loader/26.4/0.21.0/2.0.1/server/jar",
 		},
 		{
 			name: "forge, the recommended build", giveLoader: Forge, giveGame: "26.3", giveBuild: "66.1.13",
