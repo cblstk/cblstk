@@ -15,8 +15,9 @@
 	docs/plans/M5.md
 - M6: a server's files in the panel: a file manager, a `server.properties` form and cleaning up
 	after upgrades; details in docs/plans/M6.md
-- M7: mods, plugins, data packs and a resource pack from Modrinth (v0.7.0), then servers
-	created from a modpack (v0.7.1); details in docs/plans/M7.md
+- M7: mods, plugins, data packs and a resource pack from Modrinth (v0.7.0), then a page about
+	each project (v0.7.1) and servers created from a modpack (v0.7.2); details in
+	docs/plans/M7.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
@@ -184,8 +185,11 @@
 - Nothing is stored about it: the files are the truth. The node hashes the files in a content
 	folder and the panel asks Modrinth which versions they are, so what was uploaded by hand or
 	came back with a backup is recognised too. Modrinth sees the hashes of all of them
-- Only the panel talks to Modrinth's API, never the browser. internal/modrinth reads it, as
-	internal/loaders reads the loaders' metadata
+- Only the panel talks to Modrinth, never the browser. internal/modrinth reads its API, as
+	internal/loaders reads the loaders' metadata. Images (v0.7.1) come through the panel too,
+	from `cdn.modrinth.com` only
+- A project's description is a stranger's text (v0.7.1): internal/markup reads it into a tree
+	that can only hold what is allowed, and the templates escape all of it
 - The node downloads, as a task: https from `cdn.modrinth.com` only, every file checked against
 	its SHA-512 before anything in the server changes. Adding works while the server runs;
 	replacing and removing need it stopped
