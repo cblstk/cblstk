@@ -1,0 +1,247 @@
+package templates
+
+import (
+	"git.h0stb3rry.org/cblstk/cblstk/internal/markup"
+	"strconv"
+)
+
+// icon is a project's, or its place if it has none.
+templ icon(address string, size string) {
+	if address != "" {
+		<img class="icon" src={ address } alt="" width={ size } height={ size } loading="lazy"/>
+	} else {
+		<span class="icon" style={ "width: " + size + "px; height: " + size + "px" }></span>
+	}
+}
+
+// projectFacts are the lines about a project below its name.
+templ projectFacts(v AboutView) {
+	if len(v.Links) > 0 {
+		<p class="links" data-testid="project-links">
+			for _, l := range v.Links {
+				@outside(l)
+			}
+		</p>
+	}
+	<dl class="details" data-testid="project-facts">
+		for _, f := range v.Facts {
+			<dt>{ f.Label }</dt>
+			<dd>
+				if f.URL != "" {
+					@outside(Link{Label: f.Text, URL: f.URL})
+				} else {
+					{ f.Text }
+				}
+			</dd>
+		}
+	</dl>
+}
+
+// projectTabs lead to the parts of a project's page.
+templ projectTabs(tabs []Tab) {
+	<nav id="project-tabs" class="tabs" aria-label="About the project" data-testid="project-tabs">
+		for _, t := range tabs {
+			if t.Current {
+				<a href={ templ.URL(t.URL) } aria-current="page">{ t.Label }</a>
+			} else {
+				<a href={ templ.URL(t.URL) }>{ t.Label }</a>
+			}
+		}
+	</nav>
+}
+
+// projectPart is what the current tab shows.
+templ projectPart(v AboutView) {
+	if v.Error != "" {
+		<p class="error" role="alert" data-testid="project-error">{ v.Error }</p>
+	}
+	if v.Nothing != "" {
+		<p class="hint" data-testid="project-nothing">{ v.Nothing }</p>
+	}
+	if len(v.Body) > 0 {
+		<article class="markup" data-testid="project-body">
+			@markupNodes(v.Body)
+		</article>
+	}
+	if len(v.Gallery) > 0 {
+		<ul class="gallery" data-testid="project-gallery">
+			for _, s := range v.Gallery {
+				<li>
+					<a href={ templ.URL(s.Full) } target="_blank" rel="noopener noreferrer"><img src={ s.Preview } alt={ s.Title } loading="lazy"/></a>
+					if s.Title != "" {
+						<strong>{ s.Title }</strong>
+					}
+					if s.Description != "" {
+						<span class="hint">{ s.Description }</span>
+					}
+				</li>
+			}
+		</ul>
+	}
+	for _, version := range v.Versions {
+		<details class="version" data-testid="project-version">
+			<summary>{ version.Pick.Label } <span class="hint">{ version.Published }</span></summary>
+			<p><a href={ templ.URL(version.Pick.URL) }>Choose this version</a></p>
+			if version.Problem != "" {
+				<p class="hint">{ version.Problem }</p>
+			} else {
+				<div class="markup">
+					@markupNodes(version.Notes)
+				</div>
+			}
+		</details>
+	}
+	if v.More != "" {
+		<p class="hint" data-testid="project-more">{ v.More }</p>
+	}
+}
+
+// markupNodes writes what a stranger wrote. Its nodes can only be the
+// harmless ones that internal/markup makes, and every string in them is
+// escaped here.
+templ markupNodes(nodes []markup.Node) {
+	for _, n := range nodes {
+		@markupNode(n)
+	}
+}
+
+templ markupNode(n markup.Node) {
+	switch n.Kind {
+		case markup.Text:
+			{ n.Text }
+		case markup.Break:
+			<br/>
+		case markup.Rule:
+			<hr/>
+		case markup.Image:
+			<img
+				src={ n.URL }
+				alt={ n.Text }
+				if n.Width > 0 {
+					width={ strconv.Itoa(n.Width) }
+				}
+				loading="lazy"
+			/>
+		case markup.Link:
+			<a href={ templ.URL(n.URL) } target="_blank" rel="noopener noreferrer nofollow">
+				@markupNodes(n.Children)
+			</a>
+		case markup.Heading:
+			@markupHeading(n)
+		case markup.Paragraph:
+			<p>
+				@markupNodes(n.Children)
+			</p>
+		case markup.Block:
+			<div>
+				@markupNodes(n.Children)
+			</div>
+		case markup.Center:
+			<div class="center">
+				@markupNodes(n.Children)
+			</div>
+		case markup.List:
+			<ul>
+				@markupNodes(n.Children)
+			</ul>
+		case markup.Numbered:
+			<ol>
+				@markupNodes(n.Children)
+			</ol>
+		case markup.Item:
+			<li>
+				@markupNodes(n.Children)
+			</li>
+		case markup.Quote:
+			<blockquote>
+				@markupNodes(n.Children)
+			</blockquote>
+		case markup.Preformatted:
+			<pre>
+				@markupNodes(n.Children)
+			</pre>
+		case markup.Code:
+			<code>
+				@markupNodes(n.Children)
+			</code>
+		case markup.Strong:
+			<strong>
+				@markupNodes(n.Children)
+			</strong>
+		case markup.Emphasis:
+			<em>
+				@markupNodes(n.Children)
+			</em>
+		case markup.Underline:
+			<u>
+				@markupNodes(n.Children)
+			</u>
+		case markup.Strike:
+			<del>
+				@markupNodes(n.Children)
+			</del>
+		case markup.Superscript:
+			<sup>
+				@markupNodes(n.Children)
+			</sup>
+		case markup.Subscript:
+			<sub>
+				@markupNodes(n.Children)
+			</sub>
+		case markup.Details:
+			<details>
+				@markupNodes(n.Children)
+			</details>
+		case markup.Summary:
+			<summary>
+				@markupNodes(n.Children)
+			</summary>
+		case markup.Table:
+			<div class="wide">
+				<table>
+					@markupNodes(n.Children)
+				</table>
+			</div>
+		case markup.TableHead:
+			<thead>
+				@markupNodes(n.Children)
+			</thead>
+		case markup.TableBody:
+			<tbody>
+				@markupNodes(n.Children)
+			</tbody>
+		case markup.Row:
+			<tr>
+				@markupNodes(n.Children)
+			</tr>
+		case markup.HeadCell:
+			<th>
+				@markupNodes(n.Children)
+			</th>
+		case markup.Cell:
+			<td>
+				@markupNodes(n.Children)
+			</td>
+	}
+}
+
+templ markupHeading(n markup.Node) {
+	switch n.Level {
+		case 3:
+			<h3>
+				@markupNodes(n.Children)
+			</h3>
+		case 4:
+			<h4>
+				@markupNodes(n.Children)
+			</h4>
+		case 5:
+			<h5>
+				@markupNodes(n.Children)
+			</h5>
+		default:
+			<h6>
+				@markupNodes(n.Children)
+			</h6>
+	}
+}

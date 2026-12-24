@@ -38,6 +38,27 @@ func (f *fakePanel) OfferContent(ctx context.Context, by panel.Actor, id int64, 
 	return f.offer, f.fileTask(ctx, by, id, "offer %s %s %s", k, project, version)
 }
 
+func (f *fakePanel) AboutContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project modrinth.ID) (panel.About, error) {
+	if err := f.fileTask(ctx, by, id, "about %s %s", k, project); err != nil {
+		return panel.About{}, err
+	}
+	return f.about, f.aboutErr
+}
+
+func (f *fakePanel) ContentHistory(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project modrinth.ID) ([]modrinth.Version, error) {
+	if err := f.fileTask(ctx, by, id, "history %s %s", k, project); err != nil {
+		return nil, err
+	}
+	return f.history, f.historyErr
+}
+
+func (f *fakePanel) ContentImage(ctx context.Context, by panel.Actor, id int64, i modrinth.Image) (modrinth.Picture, error) {
+	if err := f.fileTask(ctx, by, id, "image %s", i.Path()); err != nil {
+		return modrinth.Picture{}, err
+	}
+	return f.image, f.imageErr
+}
+
 // change is fileTask for a change, which can fail while the page can be read.
 func (f *fakePanel) change(ctx context.Context, by panel.Actor, id int64, format string, args ...any) error {
 	if err := f.fileTask(ctx, by, id, format, args...); err != nil {
@@ -99,7 +120,7 @@ func TestContentPage(t *testing.T) {
 	}
 	wantBody(t, body, `hx-get="/servers/1/content/results?kind=mod" hx-trigger="load"`)
 	wantBody(t, body,
-		"Mod &lt;A&gt;", `href="https://modrinth.com/project/aaaaaaaa"`, "2.0 KiB", "players need it too", "server only", "7 (beta)",
+		"Mod &lt;A&gt;", `href="/servers/1/content/offer?kind=mod&amp;project=aaaaaaaa"`, "2.0 KiB", "players need it too", "server only", "7 (beta)",
 		`name="file" value="a&amp;b.jar"`, `name="kind" value="mod"`, `href="/servers/1/content?kind=datapack"`, `href="/servers/1/content?kind=resourcepack"`,
 		`action="/servers/1/content/update"`, `formaction="/servers/1/content/remove"`, "Update all (1)",
 	)
@@ -281,7 +302,7 @@ func TestOfferPage(t *testing.T) {
 	p := fabricPanel(panel.RoleOwner)
 	p.offer = offer
 	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/offer?kind=mod&project=aaaaaaaa&version=aversio2", false)
-	if rec.Code != http.StatusOK || !slices.Equal(p.tasks, []string{"offer mod aaaaaaaa aversio2"}) {
+	if rec.Code != http.StatusOK || !slices.Equal(p.tasks, []string{"offer mod aaaaaaaa aversio2", "about mod aaaaaaaa"}) {
 		t.Fatalf("status %d, asked %q", rec.Code, p.tasks)
 	}
 	wantBody(t, rec.Body.String(),
@@ -398,7 +419,7 @@ func TestResourcePackPage(t *testing.T) {
 
 	p.pack.Project = modrinth.Project{ID: "aaaaaaaa", Title: "Pack A"}
 	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=resourcepack", false)
-	wantBody(t, rec.Body.String(), "Pack A", `href="https://modrinth.com/project/aaaaaaaa"`)
+	wantBody(t, rec.Body.String(), "Pack A", `href="/servers/1/content/offer?kind=resourcepack&amp;project=aaaaaaaa"`)
 }
 
 func TestContentTask(t *testing.T) {
@@ -442,6 +463,8 @@ func TestContentRefusesBadInput(t *testing.T) {
 		"/servers/1/content?kind=plugin", "/servers/1/content/task?kind=x", "/servers/1/content/offer?kind=mod",
 		"/servers/1/content/results?kind=plugin", "/servers/1/content/results?category=a%22%5D", "/servers/1/content?q=&category=A",
 		"/servers/1/content/results?category=a" + strings.Repeat("&category=b", maxCategories),
+		"/servers/1/content/offer?kind=mod&project=aaaaaaaa&tab=x", "/servers/1/content/image", "/servers/1/content/image?path=/data/../a.png",
+		"/servers/1/content/image?path=https://evil.example/data/a.png", "/servers/1/content/image?kind=plugin&path=/data/a.png",
 		"/servers/1/content/offer?kind=mod&project=../x", "/servers/1/content/offer?kind=mod&project=aaaaaaaa&version=a%2Fb",
 	} {
 		p := fabricPanel(panel.RoleOwner)
