@@ -17,6 +17,7 @@ const (
 	// MaxBytes caps one response.
 	MaxBytes     = 16 << 20
 	timeout      = 20 * time.Second
+	openTimeout  = 2 * time.Minute // of a file, as fast as its reader takes it
 	maxRedirects = 5
 )
 
@@ -47,6 +48,34 @@ func (c Client) PostJSON(ctx context.Context, url string, query any) ([]byte, er
 	return c.do(ctx, http.MethodPost, url, body)
 }
 
+// Open returns the file at url, of at most limit bytes, and how many it has.
+// It is not kept in memory, and is only what is at url: a redirect is an
+// error, and so is a file that doesn't say how big it is.
+func (c Client) Open(ctx context.Context, url string, limit int64) (body io.ReadCloser, size int64, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("User-Agent", version.UserAgent)
+	req.Header.Set("Accept-Encoding", "identity") // compressed, it has another size
+	client := &http.Client{Transport: c.Transport, Timeout: openTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	err = answered(resp)
+	if size = resp.ContentLength; err == nil && (size < 1 || size > limit) {
+		err = fmt.Errorf("a file of %d bytes, not 1 to %d", size, limit)
+	}
+	if err != nil {
+		_ = resp.Body.Close()
+		return nil, 0, fmt.Errorf("open %s: %w", url, err)
+	}
+	return resp.Body, size, nil
+}
+
 func (c Client) do(ctx context.Context, method, url string, body []byte) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
@@ -69,16 +98,24 @@ func (c Client) do(ctx context.Context, method, url string, body []byte) ([]byte
 	return data, nil
 }
 
-// read returns the document in resp.
-func read(resp *http.Response) ([]byte, error) {
+// answered is why resp is not what was asked for, if it isn't.
+func answered(resp *http.Response) error {
 	switch resp.StatusCode {
 	case http.StatusOK:
+		return nil
 	case http.StatusNotFound:
-		return nil, ErrNotFound
+		return ErrNotFound
 	case http.StatusTooManyRequests:
-		return nil, ErrTooMany
+		return ErrTooMany
 	default:
-		return nil, errors.New(resp.Status)
+		return errors.New(resp.Status)
+	}
+}
+
+// read returns the document in resp.
+func read(resp *http.Response) ([]byte, error) {
+	if err := answered(resp); err != nil {
+		return nil, err
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxBytes+1))
 	if err != nil {

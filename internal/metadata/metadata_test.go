@@ -126,3 +126,44 @@ func TestRedirectsEnd(t *testing.T) {
 		t.Errorf("redirect %d is followed, want an error", maxRedirects+1)
 	}
 }
+
+// TestOpen: a file is passed on as it comes, and only if it says how big it
+// is, is no bigger than asked for, and is where it should be.
+func TestOpen(t *testing.T) {
+	const limit = 10
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ten", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Accept-Encoding"); got != "identity" || !strings.HasPrefix(r.UserAgent(), "cblstk (") {
+			t.Errorf("asked for encoding %q as %q", got, r.UserAgent())
+		}
+		_, _ = w.Write([]byte("0123456789"))
+	})
+	mux.HandleFunc("/eleven", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("0123456789a")) })
+	mux.HandleFunc("/unknown", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("0"))
+		_ = http.NewResponseController(w).Flush()
+	})
+	mux.HandleFunc("/empty", func(http.ResponseWriter, *http.Request) {})
+	mux.Handle("/moved", http.RedirectHandler("/ten", http.StatusFound))
+	source := httptest.NewServer(mux)
+	defer source.Close()
+
+	body, size, err := (Client{}).Open(t.Context(), source.URL+"/ten", limit)
+	if err != nil || size != limit {
+		t.Fatalf("Open = %d bytes, %v; want %d", size, err, limit)
+	}
+	if got, err := io.ReadAll(body); err != nil || string(got) != "0123456789" {
+		t.Errorf("it holds %q, %v", got, err)
+	}
+	if err := body.Close(); err != nil {
+		t.Error(err)
+	}
+	for _, path := range []string{"/eleven", "/unknown", "/empty", "/moved"} {
+		if _, _, err := (Client{}).Open(t.Context(), source.URL+path, limit); err == nil {
+			t.Errorf("Open of %s worked", path)
+		}
+	}
+	if _, _, err := (Client{}).Open(t.Context(), source.URL+"/none", limit); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Open of nothing: %v, want ErrNotFound", err)
+	}
+}

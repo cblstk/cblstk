@@ -145,6 +145,9 @@ func TestSearch(t *testing.T) {
 		!strings.HasPrefix(first.Description, "No-compromises") || first.URL() != "https://modrinth.com/project/gvQqBUqZ" {
 		t.Errorf("the first project = %+v", first)
 	}
+	if first.Author != "jellysquid3" || first.Icon.Path() != "/data/gvQqBUqZ/bcc8686c13af0143adf4285d741256af824f70b7_96.webp" {
+		t.Errorf("the first project is by %q with icon %q", first.Author, first.Icon.Path())
+	}
 	if got.Projects[1].Side != SideServer {
 		t.Errorf("the second project's side = %v, want the server's", got.Projects[1].Side)
 	}
