@@ -106,3 +106,11 @@ func (c *Client) pinVanilla(ctx context.Context, id string) (build, error) {
 	url := strings.Replace(server.URL, "https://launcher.mojang.com/", "https://piston-data.mojang.com/", 1)
 	return build{channel: Stable, url: url, hash: "sha1:" + server.SHA1}, nil
 }
+
+// exactVanilla is pinVanilla for a pack, which names no build of Vanilla.
+func (c *Client) exactVanilla(ctx context.Context, game, id string) (build, error) {
+	if id != "" {
+		return build{}, ErrNoBuild
+	}
+	return c.pinVanilla(ctx, game)
+}

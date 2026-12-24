@@ -106,8 +106,13 @@ type source struct {
 	games func(ctx context.Context) ([]string, error)
 	// pin returns the build to install for a version the source has: the
 	// latest of the most finished channel it has any in.
-	pin func(ctx context.Context, game string) (build, error)
+	pin pinFunc
+	// exact returns the build id of a version the source has, as a modpack
+	// names it, or ErrNoBuild. It is nil for a loader no pack names.
+	exact func(ctx context.Context, game, id string) (build, error)
 }
+
+type pinFunc func(ctx context.Context, game string) (build, error)
 
 // build is one build of a loader.
 type build struct {
@@ -120,15 +125,15 @@ type build struct {
 func (c *Client) source(l Loader) (source, error) {
 	switch l {
 	case Vanilla:
-		return source{oldest: "1.2.5", pin: c.pinVanilla}, nil
+		return source{oldest: "1.2.5", pin: c.pinVanilla, exact: c.exactVanilla}, nil
 	case Fabric:
-		return source{oldest: "1.14", games: c.fabricGames, pin: c.pinFabric}, nil
+		return source{oldest: "1.14", games: c.fabricGames, pin: c.pinFabric, exact: c.exactFabric}, nil
 	case Paper:
 		return source{oldest: "1.7.10", games: c.paperGames, pin: c.pinPaper}, nil
 	case Forge: // older ones start without an args file
-		return source{oldest: "1.17", games: c.forgeGames, pin: c.pinForge}, nil
+		return source{oldest: "1.17", games: c.forgeGames, pin: c.pinForge, exact: c.exactForge}, nil
 	case NeoForge:
-		return source{oldest: "1.20.2", games: c.neoForgeGames, pin: c.pinNeoForge}, nil
+		return source{oldest: "1.20.2", games: c.neoForgeGames, pin: c.pinNeoForge, exact: c.exactNeoForge}, nil
 	}
 	return source{}, fmt.Errorf("%w: %q", ErrUnknownLoader, l)
 }
@@ -177,14 +182,33 @@ func (c *Client) versions(ctx context.Context, src source) ([]string, error) {
 // most finished channel there is one in, which the caller must check.
 // ErrNoBuild means there is none.
 func (c *Client) Resolve(ctx context.Context, l Loader, game string) (Resolved, error) {
-	r, err := c.resolve(ctx, l, game)
+	r, err := c.resolve(ctx, l, game, func(src source) pinFunc { return src.pin })
 	if err != nil {
 		return Resolved{}, fmt.Errorf("%s for Minecraft %q: %w", l, game, err)
 	}
 	return r, nil
 }
 
-func (c *Client) resolve(ctx context.Context, l Loader, game string) (Resolved, error) {
+// Pin is Resolve for the build a modpack names, as the loader numbers its
+// own: Fabric's loader (with Fabric's latest stable installer), Forge's or
+// NeoForge's build, and "" for Vanilla. No pack names a build of Paper.
+// ErrNoBuild means the loader has no such build for game. Channel says how
+// finished the loader calls it, which a pack's author has already chosen.
+func (c *Client) Pin(ctx context.Context, l Loader, game, id string) (Resolved, error) {
+	r, err := c.resolve(ctx, l, game, func(src source) pinFunc {
+		if src.exact == nil || id != "" && !versionPattern.MatchString(id) {
+			return func(context.Context, string) (build, error) { return build{}, ErrNoBuild }
+		}
+		return func(ctx context.Context, game string) (build, error) { return src.exact(ctx, game, id) }
+	})
+	if err != nil {
+		return Resolved{}, fmt.Errorf("%s %q for Minecraft %q: %w", l, id, game, err)
+	}
+	return r, nil
+}
+
+// resolve pins the build that pinOf, given l's source, picks for game.
+func (c *Client) resolve(ctx context.Context, l Loader, game string, pinOf func(source) pinFunc) (Resolved, error) {
 	src, err := c.source(l)
 	if err != nil {
 		return Resolved{}, err
@@ -196,7 +220,7 @@ func (c *Client) resolve(ctx context.Context, l Loader, game string) (Resolved, 
 	if !slices.Contains(list, game) {
 		return Resolved{}, ErrNoBuild
 	}
-	b, err := src.pin(ctx, game)
+	b, err := pinOf(src)(ctx, game)
 	if err != nil {
 		return Resolved{}, err
 	}

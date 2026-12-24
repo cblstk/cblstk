@@ -4,21 +4,36 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
-// parseFabric returns the stable versions of one of Fabric's lists (games,
-// loaders or installers), in its order, which is newest first.
-func parseFabric(data []byte) ([]string, error) {
-	var list []struct {
-		Version string `json:"version"`
-		Stable  bool   `json:"stable"`
-	}
+// fabricVersion is one entry of Fabric's lists of games, loaders and
+// installers.
+type fabricVersion struct {
+	Version string `json:"version"`
+	Stable  bool   `json:"stable"`
+}
+
+// parseFabricList returns the versions of one of Fabric's lists that look
+// like versions, in its order, which is newest first.
+func parseFabricList(data []byte) ([]fabricVersion, error) {
+	var list []fabricVersion
 	if err := json.Unmarshal(data, &list); err != nil {
 		return nil, fmt.Errorf("fabric's versions: %w", err)
 	}
+	return slices.DeleteFunc(list, func(v fabricVersion) bool { return !versionPattern.MatchString(v.Version) }), nil
+}
+
+// parseFabric returns the stable versions of one of Fabric's lists, in its
+// order.
+func parseFabric(data []byte) ([]string, error) {
+	list, err := parseFabricList(data)
+	if err != nil {
+		return nil, err
+	}
 	var stable []string
 	for _, v := range list {
-		if v.Stable && versionPattern.MatchString(v.Version) {
+		if v.Stable {
 			stable = append(stable, v.Version)
 		}
 	}
@@ -51,13 +66,40 @@ func (c *Client) latestFabric(ctx context.Context, what string) (string, error) 
 const fabricJar = "https://meta.fabricmc.net/v2/versions/loader/%s/%s/%s/server/jar"
 
 func (c *Client) pinFabric(ctx context.Context, game string) (build, error) {
-	loader, err := c.latestFabric(ctx, "loader")
+	return c.fabricBuild(ctx, game, func(list []fabricVersion) int {
+		return slices.IndexFunc(list, func(v fabricVersion) bool { return v.Stable })
+	})
+}
+
+func (c *Client) exactFabric(ctx context.Context, game, id string) (build, error) {
+	return c.fabricBuild(ctx, game, func(list []fabricVersion) int {
+		return slices.IndexFunc(list, func(v fabricVersion) bool { return v.Version == id })
+	})
+}
+
+// fabricBuild is the server jar for game of the loader that pick finds in
+// Fabric's list of loaders, with the latest stable installer. pick returns
+// -1 if the list has no such loader.
+func (c *Client) fabricBuild(ctx context.Context, game string, pick func([]fabricVersion) int) (build, error) {
+	data, err := c.site.Get(ctx, c.Fabric+"/v2/versions/loader")
 	if err != nil {
 		return build{}, err
+	}
+	loaders, err := parseFabricList(data)
+	if err != nil {
+		return build{}, fmt.Errorf("loader: %w", err)
+	}
+	i := pick(loaders)
+	if i < 0 {
+		return build{}, fmt.Errorf("fabric has no such loader: %w", ErrNoBuild)
 	}
 	installer, err := c.latestFabric(ctx, "installer")
 	if err != nil {
 		return build{}, err
 	}
-	return build{id: loader + "+" + installer, channel: Stable, url: fmt.Sprintf(fabricJar, game, loader, installer)}, nil
+	loader, channel := loaders[i].Version, Beta
+	if loaders[i].Stable {
+		channel = Stable
+	}
+	return build{id: loader + "+" + installer, channel: channel, url: fmt.Sprintf(fabricJar, game, loader, installer)}, nil
 }
