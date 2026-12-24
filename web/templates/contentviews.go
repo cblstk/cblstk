@@ -1,5 +1,7 @@
 package templates
 
+import "git.h0stb3rry.org/cblstk/cblstk/internal/markup"
+
 // ContentPage is a server's content of one kind, and a search for more, for
 // its owners and admins.
 type ContentPage struct {
@@ -52,7 +54,8 @@ type ContentListView struct {
 type ContentRow struct {
 	File    string
 	Size    string
-	Project Link   // its page on Modrinth; empty for a file Modrinth doesn't know
+	Project Link   // its page; empty for a file Modrinth doesn't know
+	Icon    string // the address of its icon, "" for none
 	Side    string // who needs it
 	Version string
 	Update  string // the newer version, if there is one
@@ -63,6 +66,7 @@ type ContentRow struct {
 // PackView is the resource pack a server asks its players to use.
 type PackView struct {
 	Link    Link
+	Icon    string
 	Require string // whether players may refuse it
 }
 
@@ -96,6 +100,8 @@ type Filter struct {
 // ResultRow is a project a search found.
 type ResultRow struct {
 	Offer       Link // the page that installs it
+	Icon        string
+	Author      string
 	Description string
 	Side        string
 	Downloads   string
@@ -106,6 +112,7 @@ type OfferPage struct {
 	Server      Link
 	Back        Link // the content of its kind
 	Project     Link // its page on Modrinth
+	Icon        string
 	Description string
 	Side        string
 	Kind        string
@@ -115,6 +122,47 @@ type OfferPage struct {
 	Problem     string   // why there is nothing to install, if so
 	ProblemID   string   // which problem, for tests
 	Install     *InstallOffer
+	Tabs        []Tab
+	Tab         string // the one that is shown, for the form
+	About       *AboutView
+}
+
+// AboutView is what there is to read about a project: its facts, and what
+// one tab shows. That is Error, or Nothing, or one of the others.
+type AboutView struct {
+	Facts    []Fact
+	Links    []Link // where its author sends people
+	Error    string // why Modrinth can't be read
+	Nothing  string // that there is nothing to show, or why
+	Body     []markup.Node
+	Gallery  []ShotView
+	Versions []VersionView
+	More     string // that there are more versions
+}
+
+// Fact is a line about a project, with a link if URL is set.
+type Fact struct {
+	Label string
+	Text  string
+	URL   string
+}
+
+// ShotView is an image in a project's gallery, by the addresses of a small
+// one and of the whole.
+type ShotView struct {
+	Preview     string
+	Full        string
+	Title       string
+	Description string
+}
+
+// VersionView is a version of a project, and what its author says is new:
+// Notes, or why there are none.
+type VersionView struct {
+	Pick      Link // the page with this version to install
+	Published string
+	Notes     []markup.Node
+	Problem   string
 }
 
 // InstallOffer is the form that installs a version.

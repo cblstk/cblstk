@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -83,6 +84,7 @@ type site struct {
 	down     bool
 	searched []string // the queries of searches
 	untagged bool     // the categories can't be read
+	unsigned bool     // the authors can't be read
 }
 
 func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +123,20 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			found = append(found, project(id))
 		}
 		answer = found
+	case path == "/data/a.gif":
+		_, _ = w.Write([]byte("GIF89a"))
+		return
+	case path == "/data/a.svg":
+		_, _ = w.Write([]byte("<svg></svg>"))
+		return
+	case path == "/project/aaaaaaaa":
+		answer = project("aaaaaaaa")
+	case path == "/project/aaaaaaaa/members":
+		if s.unsigned {
+			http.Error(w, "no members", http.StatusInternalServerError)
+			return
+		}
+		answer = []any{map[string]any{"accepted": true, "user": map[string]any{"username": "ann"}}}
 	case strings.HasPrefix(path, "/project/"):
 		if !slices.ContainsFunc(s.releases, func(v release) bool { return strings.Contains(path, v.project) }) {
 			http.NotFound(w, r)
@@ -168,7 +184,7 @@ func withContent(t *testing.T, files map[string]string, releases ...release) (*f
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	f.svc.modrinth = modrinth.NewClient()
-	f.svc.modrinth.API = srv.URL
+	f.svc.modrinth.API, f.svc.modrinth.Files = srv.URL, srv.URL
 	return f, s
 }
 
@@ -474,6 +490,72 @@ func TestRemoveContent(t *testing.T) {
 
 // TestContentIsForOwners: every method, for every role, and for a server
 // with a jar of its own, whose loader nobody knows.
+func anImage(t *testing.T, path string) modrinth.Image {
+	t.Helper()
+	i, err := modrinth.ParseImage(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return i
+}
+
+func TestAboutContent(t *testing.T) {
+	f, s := withContent(t, nil, release{id: "aversio1", project: "aaaaaaaa", day: 1})
+	got, err := f.svc.AboutContent(t.Context(), CLI, 1, modrinth.Mod, projA)
+	if err != nil || got.Title != "AAAAAAAA" || !slices.Equal(got.Authors, []string{"ann"}) {
+		t.Errorf("AboutContent = %+v, %v", got, err)
+	}
+	const logged = "look up a project's authors"
+	if strings.Contains(f.logs.String(), logged) {
+		t.Errorf("logs = %q, want nothing about the authors", f.logs)
+	}
+	s.unsigned = true
+	if got, err := f.svc.AboutContent(t.Context(), CLI, 1, modrinth.Mod, projA); err != nil || got.Title != "AAAAAAAA" || got.Authors != nil {
+		t.Errorf("without its authors: %+v, %v; want the rest", got, err)
+	}
+	if !strings.Contains(f.logs.String(), logged) {
+		t.Errorf("logs = %q, want why there are no authors", f.logs)
+	}
+	if _, err := f.svc.AboutContent(t.Context(), CLI, 1, modrinth.Mod, projB); !errors.Is(err, modrinth.ErrNotFound) || errors.Is(err, ErrModrinth) {
+		t.Errorf("a project that is gone: %v, want ErrNotFound", err)
+	}
+	s.down = true
+	if _, err := f.svc.AboutContent(t.Context(), CLI, 1, modrinth.Mod, projA); !errors.Is(err, ErrModrinth) {
+		t.Errorf("with Modrinth down: %v, want ErrModrinth", err)
+	}
+}
+
+func TestContentHistory(t *testing.T) {
+	f, s := withContent(t, nil, release{id: "aversio1", project: "aaaaaaaa", day: 1}, release{id: "aversio2", project: "aaaaaaaa", day: 2})
+	got, err := f.svc.ContentHistory(t.Context(), CLI, 1, modrinth.Mod, projA)
+	if err != nil || len(got) != 2 || got[0].ID != "aversio2" {
+		t.Errorf("ContentHistory = %+v, %v; want both, the newest first", got, err)
+	}
+	s.down = true
+	if _, err := f.svc.ContentHistory(t.Context(), CLI, 1, modrinth.Mod, projA); !errors.Is(err, ErrModrinth) {
+		t.Errorf("with Modrinth down: %v, want ErrModrinth", err)
+	}
+}
+
+func TestContentImage(t *testing.T) {
+	f, s := withContent(t, nil)
+	got, err := f.svc.ContentImage(t.Context(), CLI, 1, anImage(t, "/data/a.gif"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := io.ReadAll(got); err != nil || string(body) != "GIF89a" || got.Type != "image/gif" {
+		t.Errorf("ContentImage = %q, a %s, %v", body, got.Type, err)
+	}
+	_ = got.Close()
+	if _, err := f.svc.ContentImage(t.Context(), CLI, 1, anImage(t, "/data/a.svg")); !errors.Is(err, modrinth.ErrNoImage) || errors.Is(err, ErrModrinth) {
+		t.Errorf("a drawing: %v, want ErrNoImage", err)
+	}
+	s.down = true
+	if _, err := f.svc.ContentImage(t.Context(), CLI, 1, anImage(t, "/data/a.gif")); !errors.Is(err, ErrModrinth) {
+		t.Errorf("with Modrinth down: %v, want ErrModrinth", err)
+	}
+}
+
 func TestContentIsForOwners(t *testing.T) {
 	f, s := withContent(t, map[string]string{"mods/a.jar": "aversio1"}, release{id: "aversio1", project: "aaaaaaaa", day: 1})
 	ctx := t.Context()
@@ -485,6 +567,18 @@ func TestContentIsForOwners(t *testing.T) {
 		},
 		"OfferContent": func(by Actor, id int64) error {
 			_, err := f.svc.OfferContent(ctx, by, id, modrinth.Mod, projA, "")
+			return err
+		},
+		"AboutContent": func(by Actor, id int64) error {
+			_, err := f.svc.AboutContent(ctx, by, id, modrinth.Mod, projA)
+			return err
+		},
+		"ContentHistory": func(by Actor, id int64) error {
+			_, err := f.svc.ContentHistory(ctx, by, id, modrinth.Mod, projA)
+			return err
+		},
+		"ContentImage": func(by Actor, id int64) error {
+			_, err := f.svc.ContentImage(ctx, by, id, anImage(t, "/data/a.gif"))
 			return err
 		},
 		"InstallContent": func(by Actor, id int64) error {

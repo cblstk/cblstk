@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
@@ -56,6 +57,13 @@ type fakePanel struct {
 
 	deleted   []string // what Delete was asked for, as "<id> <confirm>"
 	deleteErr error    // returned by Delete when set
+
+	about      panel.About // what AboutContent, ContentHistory and ContentImage return
+	aboutErr   error
+	history    []modrinth.Version
+	historyErr error
+	image      modrinth.Picture
+	imageErr   error
 
 	// in files_test.go
 	files    nodeapi.FileList // what Files returns

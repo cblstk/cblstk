@@ -209,7 +209,7 @@ func (sh shelf) install(v modrinth.Version, replaces string) (nodeapi.FileInstal
 // modrinthError is err, from a lookup, as an ErrModrinth unless it is an
 // answer.
 func modrinthError(err error) error {
-	return lookupError(err, ErrModrinth, modrinth.ErrNotFound, modrinth.ErrTooMuch)
+	return lookupError(err, ErrModrinth, modrinth.ErrNotFound, modrinth.ErrTooMuch, modrinth.ErrNoImage)
 }
 
 // Content returns server id's content of kind k, which is kept in files.
@@ -266,11 +266,7 @@ func (s *Service) projects(ctx context.Context, ids []modrinth.ID) (map[modrinth
 
 // FindContent searches Modrinth for content of kind k that fits server id.
 func (s *Service) FindContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, search ContentSearch) (ContentFound, error) {
-	srv, err := s.allowed(ctx, by, id, RoleOwner)
-	if err != nil {
-		return ContentFound{}, err
-	}
-	target, err := contentTarget(srv, k)
+	target, err := s.targetOf(ctx, by, id, k)
 	if err != nil {
 		return ContentFound{}, err
 	}
@@ -285,6 +281,59 @@ func (s *Service) FindContent(ctx context.Context, by Actor, id int64, k modrint
 		s.log.Warn("list the categories of content", "kind", k, "err", err)
 	}
 	return ContentFound{Found: found, Groups: groups}, nil
+}
+
+// About is what there is to read about a project.
+type About struct {
+	modrinth.Page
+	Authors []string // none if they can't be read
+}
+
+// AboutContent returns what Modrinth shows about project, for whoever may
+// install it on server id.
+func (s *Service) AboutContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, project modrinth.ID) (About, error) {
+	if _, err := s.targetOf(ctx, by, id, k); err != nil {
+		return About{}, err
+	}
+	page, err := s.modrinth.Page(ctx, project)
+	if err != nil {
+		return About{}, modrinthError(err)
+	}
+	authors, err := s.modrinth.Authors(ctx, project)
+	if err != nil { // the rest is worth showing without them
+		s.log.Warn("look up a project's authors", "project", project, "err", err)
+	}
+	return About{Page: page, Authors: authors}, nil
+}
+
+// ContentHistory returns the versions of project that fit server id, newest
+// first, with their changelogs.
+func (s *Service) ContentHistory(ctx context.Context, by Actor, id int64, k modrinth.Kind, project modrinth.ID) ([]modrinth.Version, error) {
+	target, err := s.targetOf(ctx, by, id, k)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.modrinth.History(ctx, project, target)
+	return list, modrinthError(err)
+}
+
+// ContentImage opens an image of Modrinth's, for whoever may see server id's
+// content. The caller closes it.
+func (s *Service) ContentImage(ctx context.Context, by Actor, id int64, i modrinth.Image) (modrinth.Picture, error) {
+	if _, err := s.targetOf(ctx, by, id, modrinth.ResourcePack); err != nil { // every server that has content takes one
+		return modrinth.Picture{}, err
+	}
+	p, err := s.modrinth.Image(ctx, i)
+	return p, modrinthError(err)
+}
+
+// targetOf is contentTarget for server id. by needs owner or better.
+func (s *Service) targetOf(ctx context.Context, by Actor, id int64, k modrinth.Kind) (modrinth.Target, error) {
+	srv, err := s.allowed(ctx, by, id, RoleOwner)
+	if err != nil {
+		return modrinth.Target{}, err
+	}
+	return contentTarget(srv, k)
 }
 
 // OfferContent says what installing project on server id takes: version, or

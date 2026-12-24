@@ -243,7 +243,7 @@ func resultsView(a contentAsk, found panel.ContentFound) *templates.ResultsView 
 	}
 	for _, project := range found.Projects {
 		v.Rows = append(v.Rows, templates.ResultRow{
-			Offer:       templates.Link{Label: project.Title, URL: contentURL(a.srv.ID, "/offer", a.kind, url.Values{fieldProject: {string(project.ID)}})},
+			Offer: a.projectLink(project), Icon: a.imageURL(project.Icon), Author: project.Author,
 			Description: project.Description, Side: sideLabels[project.Side], Downloads: count(project.Downloads) + " downloads",
 		})
 	}
@@ -359,13 +359,13 @@ func (p *pages) contentList(r *http.Request, a contentAsk) (templates.ContentLis
 	}
 	if a.kind == modrinth.ResourcePack {
 		pack, err := p.panel.ResourcePack(r.Context(), actor(r), a.srv.ID)
-		v.Pack = packView(pack)
+		v.Pack = a.packView(pack)
 		return v, err
 	}
 	l, err := p.panel.Content(r.Context(), actor(r), a.srv.ID, a.kind)
 	v.Offline = l.Offline
 	for _, item := range l.Items {
-		v.Rows = append(v.Rows, contentRow(item, a.srv.Software.Game, l.Offline))
+		v.Rows = append(v.Rows, a.contentRow(item, l.Offline))
 		if item.Update.ID != "" {
 			v.Updates = append(v.Updates, item.File)
 		}
@@ -376,13 +376,13 @@ func (p *pages) contentList(r *http.Request, a contentAsk) (templates.ContentLis
 	return v, err
 }
 
-func packView(pack panel.ResourcePack) *templates.PackView {
+func (a contentAsk) packView(pack panel.ResourcePack) *templates.PackView {
 	if pack.URL == "" {
 		return nil
 	}
 	v := &templates.PackView{Link: templates.Link{Label: pack.URL, URL: pack.URL}, Require: "They may refuse it."}
 	if pack.Project.ID != "" {
-		v.Link = projectLink(pack.Project)
+		v.Link, v.Icon = a.projectLink(pack.Project), a.imageURL(pack.Project.Icon)
 	}
 	if pack.Require {
 		v.Require = "Those who refuse it can't join."
@@ -390,12 +390,13 @@ func packView(pack panel.ResourcePack) *templates.PackView {
 	return v
 }
 
+// projectLink leads to p's page on Modrinth.
 func projectLink(p modrinth.Project) templates.Link {
 	return templates.Link{Label: p.Title, URL: p.URL()}
 }
 
-// contentRow is the line of item on a server with Minecraft version game.
-func contentRow(item panel.Item, game string, offline bool) templates.ContentRow {
+// contentRow is the line of item in the list of a's server.
+func (a contentAsk) contentRow(item panel.Item, offline bool) templates.ContentRow {
 	row := templates.ContentRow{File: item.File, Size: fileSize(item.Size)}
 	switch {
 	case offline:
@@ -406,9 +407,10 @@ func contentRow(item panel.Item, game string, offline bool) templates.ContentRow
 	case item.Update.ID != "":
 		row.Update = versionLabel(item.Update)
 	case !item.Fits:
-		row.Misfit = "nothing for " + game
+		row.Misfit = "nothing for " + a.srv.Software.Game
 	}
-	row.Project, row.Side, row.Version = projectLink(item.Project), sideLabels[item.Project.Side], versionLabel(item.Version)
+	row.Project, row.Icon = a.projectLink(item.Project), a.imageURL(item.Project.Icon)
+	row.Side, row.Version = sideLabels[item.Project.Side], versionLabel(item.Version)
 	return row
 }
 
@@ -447,32 +449,12 @@ func (p *pages) contentStatus(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, templates.ContentTask(v))
 }
 
-func (p *pages) offerContent(w http.ResponseWriter, r *http.Request) {
-	a, ok := p.askContent(w, r)
-	if !ok {
-		return
-	}
-	project, version, ok := a.ids(w, r)
-	if !ok {
-		return
-	}
-	o, err := p.panel.OfferContent(r.Context(), actor(r), a.srv.ID, a.kind, project, version)
-	if refused(w, r, err) {
-		return
-	}
-	if err != nil {
-		status, message := p.contentError(a.srv, "look that up", err)
-		p.renderContent(w, r, status, a, templates.ContentPage{Error: message})
-		return
-	}
-	p.render(w, r, templates.Offer(offerPage(a, o)))
-}
-
 func offerPage(a contentAsk, o panel.Offer) templates.OfferPage {
 	software := loaderLabels[a.srv.Software.Loader] + " " + a.srv.Software.Game
 	page := templates.OfferPage{
 		Server: templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, Back: templates.Link{Label: kindLabels[a.kind], URL: contentURL(a.srv.ID, "", a.kind, nil)},
-		Project: projectLink(o.Project), Description: o.Project.Description, Side: sideLabels[o.Project.Side],
+		Project: projectLink(o.Project), Icon: a.imageURL(o.Project.Icon), Description: o.Project.Description, Side: sideLabels[o.Project.Side],
+		Tabs: projectTabs(a, o.Project.ID), Tab: a.form.Get(fieldTab),
 		Kind: string(a.kind), ID: string(o.Project.ID), URL: serverURL(a.srv.ID) + "/content/offer",
 	}
 	for _, v := range o.Versions {

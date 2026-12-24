@@ -1,0 +1,24 @@
+{
+ "id": "gvQqBUqZ",
+ "slug": "lithium",
+ "title": "Lithium",
+ "description": "No-compromises game logic optimization mod, useful for both single-player games and multi-player servers.",
+ "body": "Lithium is a **modern** optimization mod.",
+ "environment": ["client_or_server_prefers_both"],
+ "updated": "2026-12-17T17:37:09.070983Z",
+ "license": {"id": "LGPL-3.0-only", "name": "GNU Lesser General Public License v3.0 only", "url": null},
+ "downloads": 154419528,
+ "followers": 24890,
+ "categories": ["optimization"],
+ "additional_categories": ["library"],
+ "icon_url": "https://cdn.modrinth.com/data/gvQqBUqZ/bcc8686c13af0143adf4285d741256af824f70b7_96.webp",
+ "issues_url": "https://github.com/caffeinemc/lithium-fabric/issues",
+ "source_url": "https://github.com/caffeinemc/lithium-fabric",
+ "wiki_url": null,
+ "discord_url": "javascript:alert(1)",
+ "gallery": [
+  {"url": "https://cdn.modrinth.com/data/gvQqBUqZ/images/two_350.webp", "raw_url": "https://cdn.modrinth.com/data/gvQqBUqZ/images/two.png", "featured": false, "title": "Two", "description": "The second", "created": "2023-04-03T17:29:36.142634Z", "ordering": 2},
+  {"url": "https://cdn.modrinth.com/data/gvQqBUqZ/images/one.png", "raw_url": null, "featured": true, "title": null, "description": null, "created": "2023-04-03T17:29:36.142634Z", "ordering": 1},
+  {"url": "https://elsewhere.example/three.png", "raw_url": null, "featured": true, "title": "Three", "description": null, "created": "2023-04-03T17:29:36.142634Z", "ordering": 3}
+ ]
+}

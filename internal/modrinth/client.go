@@ -31,9 +31,12 @@ var ErrNotFound = errors.New("not on Modrinth")
 
 // Client reads Modrinth's API. It keeps the list of categories for a day.
 type Client struct {
-	API  string // its base URL, which tests replace
-	site metadata.Client
-	now  func() time.Time
+	API   string // its base URL, which tests replace
+	Files string // the base URL of Modrinth's own files, which tests replace
+	site  metadata.Client
+	now   func() time.Time
+	// images holds a value for each image that is being read.
+	images chan struct{}
 
 	mu           sync.Mutex
 	categories   []rawCategory
@@ -41,7 +44,11 @@ type Client struct {
 }
 
 // NewClient returns a client of the real Modrinth.
-func NewClient() *Client { return &Client{API: "https://api.modrinth.com/v2", now: time.Now} }
+func NewClient() *Client {
+	return &Client{
+		API: "https://api.modrinth.com/v2", Files: "https://cdn.modrinth.com", now: time.Now, images: make(chan struct{}, imagesAtOnce),
+	}
+}
 
 // Search is what to look for.
 type Search struct {
@@ -108,8 +115,17 @@ func facets(t Target, categories []Category) string {
 // Versions returns the versions of project that fit t and have a file for
 // it, newest first.
 func (c *Client) Versions(ctx context.Context, project ID, t Target) ([]Version, error) {
+	return c.versions(ctx, project, t, false)
+}
+
+// History is Versions with the changelog of each.
+func (c *Client) History(ctx context.Context, project ID, t Target) ([]Version, error) {
+	return c.versions(ctx, project, t, true)
+}
+
+func (c *Client) versions(ctx context.Context, project ID, t Target, changelogs bool) ([]Version, error) {
 	q := url.Values{
-		"loaders": {asJSON(t.loaders())}, "game_versions": {asJSON([]string{t.Game})}, "include_changelog": {"false"},
+		"loaders": {asJSON(t.loaders())}, "game_versions": {asJSON([]string{t.Game})}, "include_changelog": {strconv.FormatBool(changelogs)},
 	}
 	var raw []rawVersion
 	if err := c.get(ctx, "/project/"+string(project)+"/version", q, &raw); err != nil {
@@ -232,12 +248,15 @@ type rawProject struct {
 	Description  string   `json:"description"`
 	Environments []string `json:"environment"`
 	Downloads    int      `json:"downloads"`
+	Icon         string   `json:"icon_url"`
+	Author       string   `json:"author"` // in a search
 }
 
 func (r rawProject) project() (p Project, ok bool) {
 	id, err := ParseID(r.ID + r.ProjectID)
 	return Project{
 		ID: id, Title: r.Title, Description: r.Description, Side: sideOf(r.Environments), Downloads: r.Downloads,
+		Icon: imageAt(r.Icon), Author: r.Author,
 	}, err == nil
 }
 
@@ -248,6 +267,7 @@ type rawVersion struct {
 	Number    string          `json:"version_number"`
 	Channel   Channel         `json:"version_type"`
 	Published time.Time       `json:"date_published"`
+	Changelog string          `json:"changelog"`
 	Files     []rawFile       `json:"files"`
 	Needs     []rawDependency `json:"dependencies"`
 }
@@ -260,7 +280,7 @@ func (r rawVersion) version() (v Version, ok bool) {
 	if err != nil || projectErr != nil {
 		return Version{}, false
 	}
-	v = Version{ID: id, Project: project, Number: r.Number, Channel: r.Channel, Published: r.Published}
+	v = Version{ID: id, Project: project, Number: r.Number, Channel: r.Channel, Published: r.Published, Changelog: r.Changelog}
 	for _, raw := range r.Files {
 		if f, ok := raw.file(); ok {
 			v.files = append(v.files, f)

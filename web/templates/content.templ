@@ -135,16 +135,21 @@ templ contentRow(r ContentRow) {
 	<tr data-testid="content-item">
 		<td><input type="checkbox" name="file" value={ r.File } aria-label={ r.File }/></td>
 		<td>
-			if r.Project.URL != "" {
-				<a href={ templ.URL(r.Project.URL) } target="_blank" rel="noopener noreferrer">{ r.Project.Label }</a>
-				<br/>
-				<span class="hint">{ r.File }</span>
-			} else {
-				{ r.File }
-			}
-			if r.Side != "" {
-				<span class="hint">{ "- " + r.Side }</span>
-			}
+			<div class="project">
+				@icon(r.Icon, "32")
+				<div>
+					if r.Project.URL != "" {
+						<a href={ templ.URL(r.Project.URL) }>{ r.Project.Label }</a>
+						<br/>
+						<span class="hint">{ r.File }</span>
+					} else {
+						{ r.File }
+					}
+					if r.Side != "" {
+						<span class="hint">{ "- " + r.Side }</span>
+					}
+				</div>
+			</div>
 		</td>
 		<td>{ r.Version }</td>
 		<td>
@@ -161,9 +166,14 @@ templ contentRow(r ContentRow) {
 }
 
 templ pack(p PackView, v ContentListView) {
-	<p data-testid="pack">
-		Players are asked for <a href={ templ.URL(p.Link.URL) } target="_blank" rel="noopener noreferrer">{ p.Link.Label }</a>. { p.Require }
-	</p>
+	<div class="project" data-testid="pack">
+		if p.Icon != "" {
+			@icon(p.Icon, "32")
+		}
+		<p>
+			Players are asked for <a href={ templ.URL(p.Link.URL) }>{ p.Link.Label }</a>. { p.Require }
+		</p>
+	</div>
 	<form method="post" action={ templ.URL(v.RemoveURL) }>
 		<input type="hidden" name="kind" value={ v.Kind }/>
 		<button type="submit">Ask for no pack</button>
@@ -221,14 +231,20 @@ templ resultRows(v ResultsView) {
 	}
 	<ul class="results">
 		for _, r := range v.Rows {
-			<li data-testid="content-result">
-				<a href={ templ.URL(r.Offer.URL) }>{ r.Offer.Label }</a>
-				<span class="hint">{ r.Downloads }</span>
-				if r.Side != "" {
-					<span class="hint">{ "- " + r.Side }</span>
-				}
-				<br/>
-				{ r.Description }
+			<li class="project" data-testid="content-result">
+				@icon(r.Icon, "48")
+				<div>
+					<a href={ templ.URL(r.Offer.URL) }>{ r.Offer.Label }</a>
+					if r.Author != "" {
+						<span class="hint">{ "by " + r.Author + " -" }</span>
+					}
+					<span class="hint">{ r.Downloads }</span>
+					if r.Side != "" {
+						<span class="hint">{ "- " + r.Side }</span>
+					}
+					<br/>
+					{ r.Description }
+				</div>
 			</li>
 		}
 	</ul>
@@ -260,7 +276,10 @@ templ pageLink(l PageLink, rel, label string) {
 templ Offer(page OfferPage) {
 	@Layout(page.Project.Label+" - Cobblestack", nil) {
 		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
-		<h1 data-testid="offer-name">{ page.Project.Label }</h1>
+		<div class="project">
+			@icon(page.Icon, "64")
+			<h1 data-testid="offer-name">{ page.Project.Label }</h1>
+		</div>
 		<p>{ page.Description }</p>
 		<p>
 			if page.Side != "" {
@@ -269,6 +288,9 @@ templ Offer(page OfferPage) {
 			}
 			<a href={ templ.URL(page.Project.URL) } target="_blank" rel="noopener noreferrer">About it on Modrinth</a>
 		</p>
+		if page.About != nil {
+			@projectFacts(*page.About)
+		}
 		<section id="offer" class="settings">
 			if len(page.Versions) > 0 {
 				<form
@@ -278,6 +300,7 @@ templ Offer(page OfferPage) {
 					hx-get={ templ.URL(page.URL) }
 					hx-trigger="change, submit"
 					hx-select="#offer"
+					hx-select-oob="#project-tabs"
 					hx-target="#offer"
 					hx-swap="outerHTML"
 					hx-replace-url="true"
@@ -285,6 +308,9 @@ templ Offer(page OfferPage) {
 				>
 					<input type="hidden" name="kind" value={ page.Kind }/>
 					<input type="hidden" name="project" value={ page.ID }/>
+					if page.Tab != "" {
+						<input type="hidden" name="tab" value={ page.Tab }/>
+					}
 					<label>
 						Version
 						<select id="offer-version" name="version">
@@ -301,6 +327,10 @@ templ Offer(page OfferPage) {
 				@installOffer(page, *page.Install)
 			}
 		</section>
+		@projectTabs(page.Tabs)
+		if page.About != nil {
+			@projectPart(*page.About)
+		}
 	}
 }
 

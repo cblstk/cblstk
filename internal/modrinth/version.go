@@ -54,6 +54,8 @@ type Project struct {
 	Description string
 	Side        Side
 	Downloads   int
+	Icon        Image  // zero if it has none
+	Author      string // whose it is, as a search says; otherwise ""
 }
 
 // URL is the project's page, for people.
@@ -92,6 +94,7 @@ type Version struct {
 	Channel   Channel
 	Published time.Time
 	Needs     []Dependency
+	Changelog string // its author's Markdown, in a History only
 	files     []file
 }
 
