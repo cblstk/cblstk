@@ -42,6 +42,7 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 	NeoForge): its versions, the build to pin and what to download. It only reads metadata
 - internal/modrinth: what Modrinth has for a server (mods, plugins, data packs, resource
 	packs), its versions and what each needs. It only reads metadata too
+- internal/markup: a stranger's Markdown and HTML as a tree that can only hold what is harmless
 - internal/console: a server's recent console output and its live readers, used by the node
 	and by the supervisor inside a systemd unit
 - internal/world: packing a world into a backup and restoring one, through os.Root; also the
