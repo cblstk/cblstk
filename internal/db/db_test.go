@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func TestOpenSettings(t *testing.T) {
 		{query: "PRAGMA foreign_keys", want: "1"},
 		{query: "PRAGMA journal_mode", want: "wal"},
 		{query: "PRAGMA busy_timeout", want: "5000"},
-		{query: "PRAGMA user_version", want: "6"},
+		{query: "PRAGMA user_version", want: "7"},
 		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
 		{query: "SELECT group_concat(name, ',') FROM nodes", want: "local"},
 	}
@@ -546,5 +547,33 @@ func TestMigration0006(t *testing.T) {
 		if _, err := db.ExecContext(context.Background(), give); err == nil {
 			t.Errorf("%s: %s worked", name, give)
 		}
+	}
+}
+
+// TestMigration0007: a server made of a modpack before it is known to be
+// one, from what the audit log says of its creation.
+func TestMigration0007(t *testing.T) {
+	db := keysDB(t)
+	before := []string{"0001_init.sql", "0002_auth.sql", "0003_m4.sql", "0004_m5.sql", "0005_packs.sql", "0006_settings.sql"}
+	migrateWith(t, db, before...)
+	mustExecAll(t, db, `INSERT INTO users (id, username, password_hash) VALUES (1, 'ana', 'x')`)
+	for id, detail := range []string{"fabric 26.3 0.20.1, modpack pVersi01", "fabric 26.3 0.20.1", "paper 26.3 7, modpack ../../a'", "fabric 26.3 0.20.1, modpack pVersi01x"} {
+		mustExecAll(t, db,
+			fmt.Sprintf(`INSERT INTO servers (id, name, node_id, dir, jar, java_path, port, mem_limit_mb) VALUES (%d, 's%d', 1, '/srv/%d', 'a.jar', 'java', %d, 1024)`, id+1, id, id, 25565+id),
+			fmt.Sprintf(`INSERT INTO audit_log (user_id, server_id, action, detail) VALUES (1, %d, 'server_create', '%s')`, id+1, strings.ReplaceAll(detail, "'", "''")),
+			fmt.Sprintf(`INSERT INTO audit_log (user_id, server_id, action, detail) VALUES (1, %d, 'server_command', 'say hi, modpack elsewher')`, id+1),
+		)
+	}
+	mustExecAll(t, db, `INSERT INTO servers (id, name, node_id, dir, jar, java_path, port, mem_limit_mb) VALUES (9, 'own', 1, '/srv/9', 'a.jar', 'java', 25599, 1024)`)
+	mustExecAll(t, db, `INSERT INTO server_roles VALUES (1, 1, 'owner')`, `INSERT INTO usage VALUES (1, '2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z', 1024)`)
+	want := dump(t, db)
+
+	migrateWith(t, db, append(before, "0007_pack_updates.sql")...)
+
+	if got := dump(t, db); got != want {
+		t.Errorf("rows after 0007:\n%s\nwant\n%s", got, want)
+	}
+	if got := queryString(t, db, "SELECT group_concat(id || ':' || pack || ':' || next_pack, ' ') FROM servers"); got != "1:pVersi01: 2:: 3:: 4:: 9::" {
+		t.Errorf("packs = %s, want only the first server's", got)
 	}
 }

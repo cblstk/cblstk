@@ -26,6 +26,7 @@ const (
 	// fieldCategory is a category to search in; each kind of them has one.
 	fieldCategory = "category"
 	fieldSort     = "sort"
+	fieldSwitch   = "to" // on or off
 )
 
 const (
@@ -403,9 +404,8 @@ func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int
 		return
 	}
 	page.Server, page.Running = templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, a.srv.State.Active()
-	for _, k := range modrinth.Kinds(a.srv.Software.Loader) {
-		page.Kinds = append(page.Kinds, templates.Tab{Link: templates.Link{Label: kindLabels[k], URL: contentURL(a.srv.ID, "", k, nil)}, Current: k == a.kind})
-	}
+	page.Kinds = contentTabs(a.srv, a.kind)
+	page.UpdatesURL = contentURL(a.srv.ID, "/updates", a.kind, nil)
 	page.Task = p.contentTask(r, a)
 	list, err := p.contentList(r, a)
 	if refused(w, r, err) {
@@ -425,12 +425,25 @@ func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int
 	render(w, r, p.log, status, templates.Content(page))
 }
 
+// contentTabs lead to srv's content of each kind, and to its modpack if it is
+// made of one. The page is about current.
+func contentTabs(srv panel.Server, current modrinth.Kind) []templates.Tab {
+	var list []templates.Tab
+	for _, k := range modrinth.Kinds(srv.Software.Loader) {
+		list = append(list, templates.Tab{Link: templates.Link{Label: kindLabels[k], URL: contentURL(srv.ID, "", k, nil)}, Current: k == current})
+	}
+	if srv.Pack != "" {
+		list = append(list, templates.Tab{Link: templates.Link{Label: "Modpack", URL: modpackURL(srv.ID)}, Current: current == modrinth.Modpack})
+	}
+	return list
+}
+
 // contentList is what a's server has of a's kind.
 func (p *pages) contentList(r *http.Request, a contentAsk) (templates.ContentListView, error) {
 	base := serverURL(a.srv.ID) + "/content"
 	v := templates.ContentListView{
 		URL: contentURL(a.srv.ID, "", a.kind, nil), Kind: string(a.kind), Empty: noContent[a.kind],
-		UpdateURL: base + "/update", RemoveURL: base + "/remove",
+		UpdateURL: base + "/update", SwitchURL: base + "/switch", RemoveURL: base + "/remove",
 	}
 	if a.kind == modrinth.ResourcePack {
 		pack, err := p.panel.ResourcePack(r.Context(), actor(r), a.srv.ID)
@@ -444,6 +457,7 @@ func (p *pages) contentList(r *http.Request, a contentAsk) (templates.ContentLis
 		if item.Update.ID != "" {
 			v.Updates = append(v.Updates, item.File)
 		}
+		v.AnyOn, v.AnyOff = v.AnyOn || !item.Off, v.AnyOff || item.Off
 	}
 	if len(v.Updates) > 0 {
 		v.UpdateAll = fmt.Sprintf("Update all (%d)", len(v.Updates))
@@ -472,7 +486,7 @@ func projectLink(p modrinth.Project) templates.Link {
 
 // contentRow is the line of item in the list of a's server.
 func (a contentAsk) contentRow(item panel.Item, offline bool) templates.ContentRow {
-	row := templates.ContentRow{File: item.File, Size: fileSize(item.Size)}
+	row := templates.ContentRow{File: item.File, Size: fileSize(item.Size), Off: item.Off}
 	switch {
 	case offline:
 		return row
@@ -486,7 +500,18 @@ func (a contentAsk) contentRow(item panel.Item, offline bool) templates.ContentR
 	}
 	row.Project, row.Icon = a.projectLink(item.Project), a.imageURL(item.Project.Icon)
 	row.Side, row.Version = sideLabels[item.Project.Side], versionLabel(item.Version)
+	if len(item.NeedsOff) > 0 {
+		row.NeedsOff = "needs " + projectNames(item.NeedsOff) + ": switched off"
+	}
 	return row
+}
+
+func projectNames(list []modrinth.Project) string {
+	var names []string
+	for _, p := range list {
+		names = append(names, p.Title)
+	}
+	return strings.Join(names, ", ")
 }
 
 // versionLabel is v's number, and how finished it is unless it is.
@@ -526,12 +551,18 @@ func (a contentAsk) fitting() string {
 
 // contentTask reads what the node is doing with the files of a's server.
 func (p *pages) contentTask(r *http.Request, a contentAsk) templates.ContentTaskView {
-	b, err := p.panel.Backups(r.Context(), actor(r), a.srv.ID)
+	return p.taskOf(r, a.srv, nodeapi.TaskContent, contentURL(a.srv.ID, "/task", a.kind, nil))
+}
+
+// taskOf reads what the node is doing with srv's files, and how its last task
+// ended if that was a kind. The view is polled at url.
+func (p *pages) taskOf(r *http.Request, srv panel.Server, kind nodeapi.Task, url string) templates.ContentTaskView {
+	b, err := p.panel.Backups(r.Context(), actor(r), srv.ID)
 	if err != nil {
-		p.log.Warn("content status", "server_id", a.srv.ID, "err", err)
+		p.log.Warn("content status", "server_id", srv.ID, "err", err)
 	}
-	v := templates.ContentTaskView{URL: contentURL(a.srv.ID, "/task", a.kind, nil), Task: taskLine(b.Task)}
-	if b.Last.Task == nodeapi.TaskContent {
+	v := templates.ContentTaskView{URL: url, Task: taskLine(b.Task)}
+	if b.Last.Task == kind {
 		v.Last, v.Failed = lastLine(b.Last), b.Last.Failed
 	}
 	return v
@@ -625,12 +656,16 @@ func aChannel(c modrinth.Channel) string {
 func installOffer(a contentAsk, o panel.Offer) *templates.InstallOffer {
 	v := &templates.InstallOffer{
 		URL: serverURL(a.srv.ID) + "/content/install", Version: string(o.Version.ID), Button: "Install " + versionLabel(o.Version),
-		Replaces: o.Replaces, Missing: projectLinks(o.Missing), Conflicts: projectLinks(o.Conflicts), Pack: a.kind == modrinth.ResourcePack,
+		Missing: projectLinks(o.Missing), Conflicts: projectLinks(o.Conflicts), Off: projectLinks(o.Off), Pack: a.kind == modrinth.ResourcePack,
 	}
 	if v.Pack {
 		v.Button = "Ask players for " + versionLabel(o.Version)
 	}
 	if o.Replaces != "" {
+		v.Replaces = "This replaces " + o.Replaces + ". The server must be stopped."
+		if nodeapi.SwitchedOff(o.Replaces) {
+			v.Replaces += " It stays switched off."
+		}
 		v.Button = "Replace " + versionLabel(o.Installed) + " with " + versionLabel(o.Version)
 	}
 	for _, n := range o.Needs {
@@ -673,6 +708,25 @@ func (p *pages) updateContent(w http.ResponseWriter, r *http.Request) {
 		err := p.panel.UpdateContent(r.Context(), actor(r), a.srv.ID, a.kind, a.form[fieldFile])
 		p.finishContent(w, r, a, "Updating.", "update", err)
 	}
+}
+
+func (p *pages) switchContent(w http.ResponseWriter, r *http.Request) {
+	a, ok := p.askContent(w, r)
+	if !ok {
+		return
+	}
+	to := a.form.Get(fieldSwitch)
+	if to != "on" && to != "off" {
+		http.NotFound(w, r)
+		return
+	}
+	files := a.form[fieldFile]
+	err := p.panel.SwitchContent(r.Context(), actor(r), a.srv.ID, a.kind, files, to == "on")
+	var names []string
+	for _, file := range files {
+		names = append(names, nodeapi.SwitchName(file, false))
+	}
+	p.finishContent(w, r, a, "Switched "+to+" "+strings.Join(names, ", ")+".", "switch "+to, err)
 }
 
 func (p *pages) removeContent(w http.ResponseWriter, r *http.Request) {

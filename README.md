@@ -8,9 +8,9 @@
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
 > **Status:** early development, before 1.0. Milestones M0 to M7 are done, M7 checked on a
-> Raspberry Pi 5; the latest release is v0.7.3, which sorts Modrinth's search and tells admins
-> when a new version is out. Update if yours is older than v0.5.3, a [security fix](#updating).
-> See the [roadmap](#roadmap).
+> Raspberry Pi 5; the latest release is v0.7.4, which switches mods off without removing
+> them, updates everything on a server at once, and updates a server's modpack. Update if yours is
+> older than v0.5.3, a [security fix](#updating). See the [roadmap](#roadmap).
 
 What works today:
 
@@ -18,8 +18,9 @@ What works today:
 	panel or from the command line; start and stop them, with a live console and stats in the browser
 - **Files:** browse, edit, upload and download a server's files, and set `server.properties` in
 	a form
-- **Mods and packs:** find, install, update and remove mods, plugins and data packs from
-	[Modrinth](https://modrinth.com), choose a resource pack, and create a server from a modpack
+- **Mods and packs:** find, install, update, switch off and remove mods, plugins and data packs
+	from [Modrinth](https://modrinth.com), choose a resource pack, and create a server from a
+	modpack and update it
 - **Users:** local accounts, two-factor login and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
@@ -245,6 +246,11 @@ from [Modrinth](https://modrinth.com).
 	does not work with. It works while the server runs, and counts from the next start
 - **Update and remove** need the server stopped. An update also installs what the new version
 	newly needs. Nothing is updated on its own
+- **Update everything** lists what is newer for the whole server - mods or plugins, data packs and
+	the resource pack - and installs it with one button
+- **Switch off** keeps a mod, plugin or data pack without using it, until you switch it on again.
+	The server must be stopped. The file gets `.disabled` after its name, as other launchers do it,
+	and stays switched off when it is updated
 - **Upgrading Minecraft:** the upgrade form lists what has nothing for the version you choose.
 	It warns; it does not stop you, and it does not update the mods: do that after the upgrade
 - **The resource pack** is a setting in `server.properties`. Players download it from Modrinth
@@ -261,7 +267,25 @@ adds the settings the pack brings; what only players need is left out.
 	start ends that: from then on the server is like any other, and so its files are yours to change
 - **Not every pack works.** One with files from outside Modrinth is refused, and so is one for a
 	loader cblstk doesn't install, such as Quilt. A pack is at most 1 GiB, and 4 GiB with
-	all its files. cblstk doesn't update a server to a newer version of its pack
+	all its files
+
+**Updating a modpack:** a server made of one has a Modpack page. It lists the pack's newer versions
+and, for the one you pick, what changes: the loader's build, the Minecraft version, and the mods
+added, updated and removed. The server must be stopped, and is backed up first unless you say otherwise.
+
+- **Your changes:** files and mods that you added stay, mods that you removed stay away, and mods
+	that you switched off stay off. If you changed a file that the new version changes too, the
+	server gets the pack's, and yours is kept beside it as `<name>.old`. `server.properties`, the
+	player lists and the world itself are not touched
+- **If a download or the backup fails**, the server is as it was. If the update was cut short while
+	it changed files, the page offers to finish it, and the server doesn't start before
+- **Not every version is offered:** only newer ones for the same loader, and none for an older
+	Minecraft version. If the version you have, or the one the server was made of,
+	is no longer on Modrinth, cblstk can't tell the pack's
+	files from yours, and doesn't update
+- **Restoring a backup** from before the update brings the pack's old files back, but not the
+	loader's old build or the old Minecraft version. cblstk knows which version the files are, so you
+	can update again
 
 Two things to know:
 
@@ -396,8 +420,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless   # or the version your servers need
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.3/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.3/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -465,7 +489,7 @@ why one failed.
 ### Updating
 
 ```sh
-sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.7.3
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.7.4
 ```
 
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
@@ -527,7 +551,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | done, released as v0.6.0 |
 | [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then fuller project pages (v0.7.1) and modpacks (v0.7.2) | done, released as v0.7.0, v0.7.1 and v0.7.2 |
 | [v0.7.3](docs/plans/v0.7.3.md) | Sorting Modrinth's search (most downloads, newest and so on), and a notice for admins when a new cblstk is out, with the commands that update it and a button to turn it off | done, released as v0.7.3 |
-| v0.7.4 | Mods: switch one off without removing it, update all at once, update a server's modpack | later |
+| [v0.7.4](docs/plans/v0.7.4.md) | Mods: switch one off without removing it, update everything at once (mods or plugins, data packs and the resource pack), update a server's modpack | done, released as v0.7.4 |
 | M8 | Logging in: OIDC (Forgejo), passkeys and recovery codes | later |
 | M9 | A Docker image | later |
 | M10 | Off-site backups, and alerts such as a crashed server | later |

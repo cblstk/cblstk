@@ -5,20 +5,84 @@ import "git.h0stb3rry.org/cblstk/cblstk/internal/markup"
 // ContentPage is a server's content of one kind, and a search for more, for
 // its owners and admins.
 type ContentPage struct {
-	Server  Link
-	Title   string
-	Kinds   []Tab
-	Kind    string // for the forms
-	URL     string // GET kind, q and page
-	Running bool   // the server has a process: say what that means
-	Notice  string // what the last change did
-	Error   string // why the last change, or a lookup, failed
-	Task    ContentTaskView
-	List    ContentListView
-	Query   string
-	Results *ResultsView
+	Server Link
+	Title  string
+	Kinds  []Tab
+	Kind   string // for the forms
+	URL    string // GET kind, q and page
+	// UpdatesURL is the page that updates all kinds at once.
+	UpdatesURL string
+	Running    bool   // the server has a process: say what that means
+	Notice     string // what the last change did
+	Error      string // why the last change, or a lookup, failed
+	Task       ContentTaskView
+	List       ContentListView
+	Query      string
+	Results    *ResultsView
 	// ResultsURL answers GET kind, q, category and sort with a fresh ResultsView.
 	ResultsURL string
+}
+
+// UpdatesPage is all that is newer for a server, and the button that installs
+// it.
+type UpdatesPage struct {
+	Server  Link
+	Back    Link   // the content it was opened from
+	Kind    string // of Back, for the form
+	URL     string // POST kind
+	PackURL string // the server's modpack, whose own mods are left out; "" for none
+	Running bool   // the server has a process: say what that means
+	Error   string // why that can't be known
+	Empty   string // what to say without rows; "" if that is not known
+	Rows    []UpdateRow
+	Button  string
+}
+
+// UpdateRow is a version of a project to install.
+type UpdateRow struct {
+	Kind    string
+	Project Link
+	Icon    string
+	File    string // the one it replaces, "" for none
+	From    string // the version there is, or why there is none
+	To      string
+}
+
+// ModpackPage is the modpack that a server is made of, and how to update it.
+type ModpackPage struct {
+	Server   Link
+	Kinds    []Tab
+	URL      string // GET version: the page with that one picked; POST version and backup
+	Software string // what the server runs
+	Running  bool   // the server has a process: say what that means
+	Error    string // why the last update was not begun, or a lookup failed
+	Task     ContentTaskView
+	Pack     *ServerPackView // nil while it is being updated, and if it can't be known
+}
+
+// ServerPackView is the modpack that a server has.
+type ServerPackView struct {
+	Project Link
+	Icon    string
+	Version string
+	Latest  bool     // there is nothing to update it to
+	Newer   []Option // the versions to pick from
+	Refused string   // why the one that is picked can't be had
+	Update  *PackUpdateView
+}
+
+// PackUpdateView is what an update of a server's modpack changes, and the
+// form that begins it.
+type PackUpdateView struct {
+	Version    string // its ID, for the form
+	Button     string
+	Unfinished bool   // it was cut short, and all there is to do is to finish it
+	Early      string // that it is no finished release, "" if it is
+	Software   string // what the server will run, "" if that stays
+	Mods       []UpdateRow
+	Game       string   // the Minecraft version it is for
+	Misfits    []string // the owner's own content that has nothing for Game
+	Backup     bool     // back up first is ticked
 }
 
 // Tab is a link to one of several pages, one of which is shown.
@@ -46,6 +110,9 @@ type ContentListView struct {
 	Updates   []string
 	UpdateAll string // the label of the button that updates them; "" for none
 	UpdateURL string // POST kind and file, one or more
+	SwitchURL string // POST kind, to (on or off) and file, one or more
+	AnyOn     bool   // there is something to switch off
+	AnyOff    bool   // there is something to switch on
 	RemoveURL string // POST kind and file, one or more; for a pack only kind
 	Pack      *PackView
 }
@@ -61,6 +128,9 @@ type ContentRow struct {
 	Update  string // the newer version, if there is one
 	Misfit  string // that nothing of it fits the server
 	Unknown bool   // Modrinth doesn't know it
+	Off     bool   // it is switched off
+	// NeedsOff says what it needs that is switched off, "" for nothing.
+	NeedsOff string
 }
 
 // PackView is the resource pack a server asks its players to use.
@@ -175,10 +245,11 @@ type InstallOffer struct {
 	URL       string // POST kind, project, version, and require for a resource pack
 	Version   string
 	Button    string
-	Replaces  string // the file it replaces, if any
+	Replaces  string // what it replaces, and what that takes; "" if nothing
 	Needs     []Need
 	Missing   []Link
 	Conflicts []Link
+	Off       []Link // what it needs that is switched off
 	// Unfinished says what of it is no finished release, "" if all is.
 	Unfinished string
 	Pack       bool // ask whether players may refuse it

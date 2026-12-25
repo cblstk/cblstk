@@ -28,7 +28,7 @@ const FilesName = "files.sock"
 // written the world. Only the unit's exit status says whether either
 // worked. A file request has answers: see filerequests.go.
 const (
-	filesGreeting = "cblstk-files 3\n"
+	filesGreeting = "cblstk-files 4\n"
 	filesPack     = "pack\n"
 	filesRestore  = "restore\n"
 	fileRequest   = "file "  // and a world.Request in JSON

@@ -89,42 +89,33 @@ func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error,
 // endedLabel is how the end of a task is timed on the page.
 const endedLabel = "2006-01-02 15:04 UTC"
 
+// taskTexts say what a task is doing, and before the time, how it ended.
+var taskTexts = map[nodeapi.Task]struct{ doing, done, failed string }{
+	nodeapi.TaskBackup:  {doing: "Backing up...", done: "Backed up", failed: "The last backup failed,"},
+	nodeapi.TaskRestore: {doing: "Restoring a backup...", failed: "The last restore failed,"},
+	nodeapi.TaskInstall: {doing: "Installing...", done: "Installed", failed: "The last install failed,"},
+	nodeapi.TaskContent: {doing: "Downloading from Modrinth...", done: "Added from Modrinth", failed: "The last download from Modrinth failed,"},
+	nodeapi.TaskPack:    {doing: "Updating the modpack...", done: "Updated the modpack", failed: "The last update of the modpack failed,"},
+	nodeapi.TaskDelete:  {doing: "Deleting the server...", done: "Deleted", failed: "The last delete failed,"},
+}
+
 // lastLine says how a server's last task ended, if one has.
 func lastLine(l nodeapi.LastTask) string {
-	at := l.At.UTC().Format(endedLabel)
+	text := taskTexts[l.Task]
+	how := text.done
 	switch {
 	case l.Task == nodeapi.TaskNone:
 		return ""
-	case l.Failed && l.Task == nodeapi.TaskContent:
-		return "The last download from Modrinth failed, at " + at + "."
 	case l.Failed:
-		return "The last " + string(l.Task) + " failed, at " + at + "."
+		how = text.failed
 	case l.Task == nodeapi.TaskRestore:
-		return "Restored the backup of " + l.Backup.At().Format(backupLabel) + ", at " + at + "."
-	case l.Task == nodeapi.TaskInstall:
-		return "Installed at " + at + "."
-	case l.Task == nodeapi.TaskContent:
-		return "Added from Modrinth at " + at + "."
+		how = "Restored the backup of " + l.Backup.At().Format(backupLabel) + ","
 	}
-	return "Backed up at " + at + "."
+	return how + " at " + l.At.UTC().Format(endedLabel) + "."
 }
 
 // taskLine says what the node is doing with a server's files.
-func taskLine(t nodeapi.Task) string {
-	switch t {
-	case nodeapi.TaskBackup:
-		return "Backing up..."
-	case nodeapi.TaskRestore:
-		return "Restoring a backup..."
-	case nodeapi.TaskInstall:
-		return "Installing..."
-	case nodeapi.TaskContent:
-		return "Downloading from Modrinth..."
-	case nodeapi.TaskDelete:
-		return "Deleting the server..."
-	}
-	return ""
-}
+func taskLine(t nodeapi.Task) string { return taskTexts[t].doing }
 
 func kindLabel(k nodeapi.BackupKind) string {
 	if k == nodeapi.BackupAuto {

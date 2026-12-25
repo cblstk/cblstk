@@ -31,6 +31,22 @@ func (s *Service) ResourcePack(ctx context.Context, by Actor, id int64) (Resourc
 	if _, err := contentTarget(srv, modrinth.ResourcePack); err != nil {
 		return ResourcePack{}, err
 	}
+	p, err := s.readPack(ctx, srv)
+	if err != nil {
+		return ResourcePack{}, err
+	}
+	if project, ok := modrinth.ProjectOfFile(p.URL); ok {
+		projects, err := s.projects(ctx, []modrinth.ID{project})
+		if err != nil {
+			s.log.Warn("look up a server's resource pack", "server_id", id, "err", err)
+		}
+		p.Project = projects[project]
+	}
+	return p, nil
+}
+
+// readPack is srv's resource pack, as its properties have it.
+func (s *Service) readPack(ctx context.Context, srv Server) (ResourcePack, error) {
 	f, _, err := s.readProperties(ctx, srv)
 	if err != nil {
 		return ResourcePack{}, err
@@ -40,15 +56,7 @@ func (s *Service) ResourcePack(ctx context.Context, by Actor, id int64) (Resourc
 		return ResourcePack{}, nil
 	}
 	require, _ := f.Get(packRequire)
-	p := ResourcePack{URL: url, Require: require == "true"}
-	if project, ok := modrinth.ProjectOfFile(url); ok {
-		projects, err := s.projects(ctx, []modrinth.ID{project})
-		if err != nil {
-			s.log.Warn("look up a server's resource pack", "server_id", id, "err", err)
-		}
-		p.Project = projects[project]
-	}
-	return p, nil
+	return ResourcePack{URL: url, Require: require == "true"}, nil
 }
 
 // SetResourcePack makes version of project server id's resource pack, from
@@ -68,13 +76,18 @@ func (s *Service) SetResourcePack(ctx context.Context, by Actor, id int64, proje
 		if err != nil {
 			return err
 		}
-		file, _ := v.File(modrinth.ResourcePack) // the client returns no version without one
-		what := file.URL()
-		if require {
-			what += " (required)"
-		}
-		return s.writePack(ctx, by, srv, file.URL(), file.SHA1, require, what)
+		return s.setPack(ctx, by, srv, v, require)
 	})
+}
+
+// setPack makes v srv's resource pack.
+func (s *Service) setPack(ctx context.Context, by Actor, srv Server, v modrinth.Version, require bool) error {
+	file, _ := v.File(modrinth.ResourcePack) // the client returns no version without one
+	what := file.URL()
+	if require {
+		what += " (required)"
+	}
+	return s.writePack(ctx, by, srv, file.URL(), file.SHA1, require, what)
 }
 
 // RemoveResourcePack leaves server id without a resource pack, from its
@@ -120,20 +133,25 @@ func (s *Service) CheckUpgrade(ctx context.Context, by Actor, id int64, game str
 	if srv.Software.Loader == "" {
 		return UpgradeCheck{}, ErrOwnJar
 	}
+	return s.misfits(ctx, srv, game, func(Item) bool { return false })
+}
+
+// misfits is CheckUpgrade for srv, but for the items that skip picks.
+func (s *Service) misfits(ctx context.Context, srv Server, game string, skip func(Item) bool) (UpgradeCheck, error) {
 	var c UpgradeCheck
 	for _, k := range modrinth.Kinds(srv.Software.Loader) {
 		if k == modrinth.ResourcePack { // Minecraft takes older ones
 			continue
 		}
-		if err := s.checkUpgrade(ctx, srv, k, game, &c); err != nil {
+		if err := s.checkUpgrade(ctx, srv, k, game, skip, &c); err != nil {
 			return UpgradeCheck{}, err
 		}
 	}
 	return c, nil
 }
 
-// checkUpgrade adds srv's content of kind k to c.
-func (s *Service) checkUpgrade(ctx context.Context, srv Server, k modrinth.Kind, game string, c *UpgradeCheck) error {
+// checkUpgrade adds srv's content of kind k to c, but for what skip picks.
+func (s *Service) checkUpgrade(ctx context.Context, srv Server, k modrinth.Kind, game string, skip func(Item) bool, c *UpgradeCheck) error {
 	sh, err := s.shelf(ctx, srv, k)
 	if err != nil {
 		return err
@@ -144,6 +162,7 @@ func (s *Service) checkUpgrade(ctx context.Context, srv Server, k modrinth.Kind,
 	}
 	for _, i := range sh.items {
 		switch {
+		case i.Off || skip(i): // what is off keeps no server from starting
 		case i.Version.ID == "":
 			c.Unknown = append(c.Unknown, i.File)
 		case !i.Fits:

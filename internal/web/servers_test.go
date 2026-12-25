@@ -89,9 +89,15 @@ type fakePanel struct {
 	offer     panel.Offer        // what OfferContent returns
 	pack      panel.ResourcePack // what ResourcePack returns
 	check     panel.UpgradeCheck // what CheckUpgrade returns
-	packOffer panel.PackOffer    // what OfferPack returns
-	packErr   error              // returned by OfferPack when set
-	changeErr error              // returned by the changes to content when set
+	updates   []panel.Change
+	packOffer panel.PackOffer // what OfferPack returns
+	packErr   error           // returned by OfferPack when set
+	changeErr error           // returned by the changes to content when set
+
+	modpack    panel.ServerModpack // what ModpackOf returns
+	modpackErr error
+	packUpdate panel.PackUpdateOffer // what OfferPackUpdate returns
+	updateErr  error
 
 	newRelease  panel.NewRelease // what NewRelease returns to an admin, when set
 	checks      bool             // the check for releases is on

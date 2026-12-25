@@ -54,6 +54,12 @@ type Server struct {
 	// PendingPack is the version of the modpack that the server is made of,
 	// until it has run; then, and for any other server, "".
 	PendingPack modrinth.ID
+	// Pack is the version of the modpack that the server was made of, "" for
+	// none. It stays through updates: the server's files say which they are
+	// of, and only those of a server that was never updated don't.
+	Pack modrinth.ID
+	// NextPack is the version that its modpack is being updated to, "" for none.
+	NextPack modrinth.ID
 	// Role is the asking user's role on the server, "" for none: admins
 	// and the command line see servers without one.
 	Role Role
@@ -89,7 +95,7 @@ func NewStore(db *sql.DB) *Store {
 
 // serverSelect reads servers with user ?1's role on each.
 const serverSelect = `SELECT s.id, s.name, s.dir, s.jar, s.java_path, s.java_args, s.port, s.mem_limit_mb, s.state,
-	s.sleep_after_min, s.backup_every_h, s.backup_keep, s.loader, s.game_version, s.build, s.pending_pack, coalesce(r.role, '')
+	s.sleep_after_min, s.backup_every_h, s.backup_keep, s.loader, s.game_version, s.build, s.pending_pack, s.pack, s.next_pack, coalesce(r.role, '')
 	FROM servers s LEFT JOIN server_roles r ON r.server_id = s.id AND r.user_id = ?1`
 
 // Servers returns every server, by name.
@@ -142,7 +148,7 @@ func scanServer(row interface{ Scan(dest ...any) error }) (Server, error) {
 	var args, state string
 	if err := row.Scan(&srv.ID, &srv.Name, &srv.Dir, &srv.Jar, &srv.JavaPath, &args, &srv.Port, &srv.MemLimitMB, &state,
 		&srv.Settings.SleepAfterMin, &srv.Settings.BackupEveryH, &srv.Settings.BackupKeep,
-		&srv.Software.Loader, &srv.Software.Game, &srv.Software.Build, &srv.PendingPack, &srv.Role); err != nil {
+		&srv.Software.Loader, &srv.Software.Game, &srv.Software.Build, &srv.PendingPack, &srv.Pack, &srv.NextPack, &srv.Role); err != nil {
 		return Server{}, err
 	}
 	srv.State = nodeapi.State(state)
@@ -251,10 +257,10 @@ func insert(ctx context.Context, tx *sql.Tx, srv Server) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO servers (id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb, loader, game_version, build, pending_pack)
-		VALUES (?, ?, (SELECT id FROM nodes WHERE name = 'local'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err = tx.ExecContext(ctx, `INSERT INTO servers (id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb, loader, game_version, build, pending_pack, pack)
+		VALUES (?, ?, (SELECT id FROM nodes WHERE name = 'local'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		srv.ID, srv.Name, srv.Dir, srv.Jar, srv.JavaPath, args, srv.Port, srv.MemLimitMB,
-		srv.Software.Loader, srv.Software.Game, srv.Software.Build, srv.PendingPack)
+		srv.Software.Loader, srv.Software.Game, srv.Software.Build, srv.PendingPack, srv.Pack)
 	return err
 }
 

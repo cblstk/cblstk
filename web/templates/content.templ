@@ -6,15 +6,7 @@ templ Content(page ContentPage) {
 	@Layout(page.Title+" of "+page.Server.Label+" - Cobblestack", nil) {
 		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
 		<h1>{ page.Title }</h1>
-		<nav class="tabs" aria-label="Kind of content" data-testid="content-kinds">
-			for _, k := range page.Kinds {
-				if k.Current {
-					<a href={ templ.URL(k.URL) } aria-current="page">{ k.Label }</a>
-				} else {
-					<a href={ templ.URL(k.URL) }>{ k.Label }</a>
-				}
-			}
-		</nav>
+		@contentTabs(page.Kinds)
 		if page.Notice != "" {
 			<p class="notice" role="status" data-testid="content-notice">{ page.Notice }</p>
 		}
@@ -23,9 +15,10 @@ templ Content(page ContentPage) {
 		}
 		if page.Running {
 			<p class="hint" data-testid="content-running">
-				The server is running. What you add takes effect at its next start. Updating and removing have to wait until it is stopped.
+				The server is running. What you add takes effect at its next start. Updating, switching off or on, and removing have to wait until it is stopped.
 			</p>
 		}
+		<p><a href={ templ.URL(page.UpdatesURL) } data-testid="updates-link">Update everything</a></p>
 		@ContentTask(page.Task)
 		@contentList(page.List)
 		<section class="settings">
@@ -34,6 +27,79 @@ templ Content(page ContentPage) {
 		</section>
 		@Results(*page.Results)
 	}
+}
+
+templ contentTabs(kinds []Tab) {
+	<nav class="tabs" aria-label="Kind of content" data-testid="content-kinds">
+		@tabLinks(kinds)
+	</nav>
+}
+
+templ tabLinks(tabs []Tab) {
+	for _, t := range tabs {
+		if t.Current {
+			<a href={ templ.URL(t.URL) } aria-current="page">{ t.Label }</a>
+		} else {
+			<a href={ templ.URL(t.URL) }>{ t.Label }</a>
+		}
+	}
+}
+
+// Updates is all that is newer for a server, of every kind, to install at
+// once.
+templ Updates(page UpdatesPage) {
+	@Layout("Updates of "+page.Server.Label+" - Cobblestack", nil) {
+		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
+		<h1>Update everything</h1>
+		if page.PackURL != "" {
+			<p class="hint" data-testid="pack-left-out">
+				The mods of the server's modpack are left out, since they are tested together. They change when you <a href={ templ.URL(page.PackURL) }>update the modpack</a>.
+			</p>
+		}
+		if page.Error != "" {
+			<p class="error" role="alert" data-testid="updates-error">{ page.Error }</p>
+		} else if len(page.Rows) == 0 {
+			<p data-testid="no-updates">{ page.Empty }</p>
+		} else {
+			if page.Running {
+				<p class="hint" data-testid="updates-running">The server is running. Stop it before you update.</p>
+			}
+			<table class="users">
+				<thead>
+					<tr><th>Name</th><th>What it is</th><th>Now</th><th>Newer</th></tr>
+				</thead>
+				<tbody>
+					for _, u := range page.Rows {
+						@updateRow(u)
+					}
+				</tbody>
+			</table>
+			<form method="post" action={ templ.URL(page.URL) }>
+				<input type="hidden" name="kind" value={ page.Kind }/>
+				<button type="submit">{ page.Button }</button>
+			</form>
+		}
+	}
+}
+
+templ updateRow(u UpdateRow) {
+	<tr data-testid="update-item">
+		<td>
+			<div class="project">
+				@icon(u.Icon, "32")
+				<div>
+					@outside(u.Project)
+					if u.File != "" {
+						<br/>
+						<span class="hint">{ u.File }</span>
+					}
+				</div>
+			</div>
+		</td>
+		<td>{ u.Kind }</td>
+		<td>{ u.From }</td>
+		<td>{ u.To }</td>
+	</tr>
 }
 
 // Modpacks finds the modpack that a new server is made of.
@@ -139,6 +205,12 @@ templ contentTable(v ContentListView) {
 			if v.UpdateAll != "" {
 				<button type="submit" data-testid="update-chosen">Update the chosen</button>
 			}
+			if v.AnyOn {
+				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="off">Switch off the chosen</button>
+			}
+			if v.AnyOff {
+				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="on">Switch on the chosen</button>
+			}
 			<button type="submit" formaction={ templ.URL(v.RemoveURL) } data-testid="remove-chosen">Remove the chosen</button>
 		</div>
 	</form>
@@ -169,6 +241,13 @@ templ contentRow(r ContentRow) {
 					}
 					if r.Side != "" {
 						<span class="hint">{ "- " + r.Side }</span>
+					}
+					if r.Off {
+						<span class="hint" data-testid="content-off">- off</span>
+					}
+					if r.NeedsOff != "" {
+						<br/>
+						<span class="warning" data-testid="content-needs-off">{ r.NeedsOff }</span>
 					}
 				</div>
 			</div>
@@ -382,6 +461,18 @@ templ installOffer(page OfferPage, v InstallOffer) {
 			}
 		</ul>
 	}
+	if len(v.Off) > 0 {
+		<div class="error" role="alert" data-testid="offer-off">
+			It needs these, which are switched off. Switch them on too:
+			<ul>
+				for _, l := range v.Off {
+					<li>
+						@outside(l)
+					</li>
+				}
+			</ul>
+		</div>
+	}
 	if len(v.Missing) > 0 {
 		<div class="error" role="alert" data-testid="offer-missing">
 			It needs these, which have nothing for this server. It may not start without them:
@@ -420,7 +511,7 @@ templ installOffer(page OfferPage, v InstallOffer) {
 			</label>
 		}
 		if v.Replaces != "" {
-			<p class="hint">{ "This replaces " + v.Replaces + ". The server must be stopped." }</p>
+			<p class="hint">{ v.Replaces }</p>
 		}
 		<button type="submit">{ v.Button }</button>
 	</form>
@@ -451,14 +542,7 @@ templ UpgradeCheck(v UpgradeCheckView) {
 			<p class="hint" data-testid="upgrade-fits">{ v.Fits }</p>
 		}
 		if len(v.Misfits) > 0 {
-			<div class="error" role="alert">
-				{ "These have no version for " + v.Version + " yet. Without them the server may not start:" }
-				<ul>
-					for _, name := range v.Misfits {
-						<li data-testid="upgrade-misfit">{ name }</li>
-					}
-				</ul>
-			</div>
+			@misfits(v.Version, v.Misfits)
 		}
 		if len(v.Unknown) > 0 {
 			<div class="hint">
@@ -470,5 +554,17 @@ templ UpgradeCheck(v UpgradeCheckView) {
 				</ul>
 			</div>
 		}
+	</div>
+}
+
+// misfits are the names of what has nothing for the Minecraft version game.
+templ misfits(game string, names []string) {
+	<div class="error" role="alert">
+		{ "These have no version for " + game + " yet. Without them the server may not start:" }
+		<ul>
+			for _, name := range names {
+				<li data-testid="upgrade-misfit">{ name }</li>
+			}
+		</ul>
 	</div>
 }

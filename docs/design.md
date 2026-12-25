@@ -1,4 +1,4 @@
-# Design - M0 to v0.7.3
+# Design - M0 to v0.7.4
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -20,6 +20,8 @@
 	docs/plans/M7.md
 - v0.7.3: sorting Modrinth's search, and a notice for admins that a new cblstk is out; details in
 	docs/plans/v0.7.3.md
+- v0.7.4: switching mods off without removing them, updating everything at once, and updating the
+	modpack a server was made of; details in docs/plans/v0.7.4.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
@@ -27,10 +29,11 @@
 - sessions(token_hash, user_id, created_at, last_seen_at, expires_at)  -- SHA-256 of the token
 - servers(id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb,
 	state, sleep_after_min, backup_every_h, backup_keep, loader, game_version, build,
-	pending_pack, created_at)  -- AUTOINCREMENT ids (M4): an id is never reused, so a new server never
+	pending_pack, pack, next_pack, created_at)  -- AUTOINCREMENT ids (M4): an id is never reused, so a new server never
 	inherits another's world or backups. loader is '' for a CLI server with its own jar (M5).
 	pending_pack is the Modrinth version of the modpack a server is made of until it has run,
-	then '' (M7).
+	then '' (M7). pack is the version it was made of, which stays, and next_pack the one it is
+	being updated to, '' if there is none (v0.7.4).
 	Deleting a server deletes its row and every row about it, usage and audit_log included,
 	once its usage is copied to deleted_usage
 - server_roles(user_id, server_id, role)  -- owner | operator | viewer
@@ -66,6 +69,7 @@
 | change sleep and backup settings | | | yes | yes |
 | see, download and change the server's files and properties, clean up | | | yes | yes |
 | find, install, update and remove mods, plugins and packs from Modrinth (M7) | | | yes | yes |
+| switch those off and on, update the modpack a server was made of (v0.7.4) | | | yes | yes |
 | create a server (with an optional owner), from a modpack too (M7) | | | | yes |
 | rename, upgrade to a newer version or build, retry an install | | | yes | yes |
 | change memory, port, Java path and arguments | | | | yes |
@@ -207,6 +211,24 @@
 	has run, so that a failed install can be tried again
 - A search is sorted as Modrinth does it (v0.7.3): by relevance, downloads, followers, newest or
 	recently updated
+- A file is switched off by its name (v0.7.4): `.disabled` at the end, as launchers do. An update
+	leaves it off
+
+## Updating a modpack (v0.7.4, details in docs/plans/v0.7.4.md)
+- An update compares three things: the pack's old version, its new one and what is on the server.
+	What the pack didn't change stays. What it did change is replaced, and a file that was also
+	changed on the server is kept as `<name>.old`. What the owner added stays, and what the owner
+	removed stays away. `server.properties`, the player lists and worlds are never touched, but for
+	a world's data packs
+- Mods are matched by their project on Modrinth, not by file name, so there are never two of one
+- `.cblstk-modpack`, in the server's world, says which version it has. While files are being changed
+	it says from which to which, so that a crash among them is known too: the server doesn't start
+	until the update is finished. The new version alone is written last. The file goes into backups, so a restored one is known for what it is. The database alone would be wrong then.
+	Without that file the version is the one the server was made of: it was never updated
+- One task on the node: a backup if asked for, the downloads, the loader's jar, then all files in one
+	request to the world. The panel stores the new loader build only once that has succeeded, so a
+	backup or a download that fails leaves a server that starts as before
+- Never to an older Minecraft version or another loader
 
 ## New releases (v0.7.3, details in docs/plans/v0.7.3.md)
 - The panel asks GitHub for the latest release at start and once a day, in the background, and
@@ -254,12 +276,11 @@
 	`FilePath`
 - M7: SumFiles and InstallFiles; a task can be `content`. Then InstallPack: InstallServer with a
 	modpack, whose files come before the jar
+- v0.7.4: UpdatePack, from one version of a modpack to another; a task can be `pack`
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
 In this order; each gets a plan before any code:
-- v0.7.4 mods: switching one off without removing it, updating all at once, and updating the
-	modpack a server was made of
 - M8 logging in: OIDC (Forgejo), passkeys and recovery codes
 - M9 the Docker image
 - M10 off-site backups (such as S3 or rsync) and alerts (such as a webhook when a server crashes)

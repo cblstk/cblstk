@@ -185,7 +185,7 @@ func (s *Service) again(ctx context.Context, srv Server) (software, error) {
 }
 
 // installable returns why srv can't be installed now, if so: it needs a
-// loader, to be stopped, and no task.
+// loader, to be stopped, no task, and no half-updated modpack.
 func (s *Service) installable(ctx context.Context, srv Server) error {
 	if srv.Software.Loader == "" {
 		return ErrOwnJar
@@ -200,7 +200,7 @@ func (s *Service) installable(ctx context.Context, srv Server) error {
 	if b.Task != nodeapi.TaskNone {
 		return nodeapi.ErrBusy
 	}
-	return nil
+	return s.settled(ctx, srv)
 }
 
 // editable reports whether a server in state st can be changed: it has no

@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
 // ID is what Modrinth calls a project or a version. Only ParseID makes one
@@ -76,8 +77,11 @@ func (k Kind) ext() string {
 	return ".zip"
 }
 
-// IsFile reports whether a file called name can be content of kind k.
-func (k Kind) IsFile(name string) bool { return path.Ext(name) == k.ext() }
+// IsFile reports whether a file called name can be content of kind k, also
+// if it is switched off.
+func (k Kind) IsFile(name string) bool {
+	return path.Ext(nodeapi.SwitchName(name, false)) == k.ext()
+}
 
 // Target is what content is looked for: a kind of it, for a server's loader
 // and Minecraft version.

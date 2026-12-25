@@ -49,6 +49,10 @@ type fakeNode struct {
 	files     map[string]string         // in files_test.go
 	installs  []nodeapi.FileInstall     // what InstallFiles was handed
 	removeErr error                     // returned by RemoveFile for a jar when set
+	packs     []nodeapi.PackUpdate      // what UpdatePack was handed
+	packErr   error                     // returned by UpdatePack when set
+	holds     bool                      // an update of a modpack goes on until free is called
+	held      int64                     // the server whose modpack is being updated
 }
 
 func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {
@@ -118,6 +122,19 @@ func (f *fakeNode) InstallPack(_ context.Context, s nodeapi.Server, d nodeapi.Do
 	return f.task("install %d %s and %d files of %s", s.ID, d.File(), len(p.Files()), p.URL())
 }
 
+func (f *fakeNode) UpdatePack(_ context.Context, s nodeapi.Server, d nodeapi.Download, u nodeapi.PackUpdate) error {
+	if err := cmp.Or(f.task("update %d with %s to %s", s.ID, d.File(), u.Version), f.packErr); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.packs = append(f.packs, u)
+	if f.holds {
+		f.held = s.ID
+	}
+	return nil
+}
+
 func (f *fakeNode) DeleteServer(_ context.Context, s nodeapi.Server) error {
 	if f.onDelete != nil {
 		f.onDelete()
@@ -136,7 +153,11 @@ func (f *fakeNode) RestoreBackup(_ context.Context, s nodeapi.Server, name nodea
 func (f *fakeNode) Backups(_ context.Context, id int64) (nodeapi.Backups, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.backups[id], f.err
+	b := f.backups[id]
+	if f.held == id {
+		b.Task = nodeapi.TaskPack
+	}
+	return b, f.err
 }
 
 func (f *fakeNode) OpenBackup(_ context.Context, id int64, name nodeapi.BackupName) (io.ReadCloser, error) {

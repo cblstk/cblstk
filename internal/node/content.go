@@ -81,26 +81,34 @@ func (n *Local) installFiles(p placer, files []nodeapi.FileInstall) error {
 // stage downloads the content at url, which hashes to sha512 and has at most
 // max bytes, into a file without a name: it is gone once it is closed, also
 // by a crash.
-func (n *Local) stage(ctx context.Context, url, sha512 string, max int64) (file *os.File, err error) {
+func (n *Local) stage(ctx context.Context, url, sha512 string, max int64) (*os.File, error) {
 	body, err := n.fetch(ctx, url, nodeapi.ContentDownloadable)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = body.Close() }()
-	file, err = os.CreateTemp(n.cfg.backups, "download-*"+partSuffix)
+	file, err := n.unnamed()
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			_ = file.Close()
-		}
-	}()
-	if err := os.Remove(file.Name()); err != nil {
+	if _, err := io.Copy(n.cap(file, max, n.cfg.backups), checked(ctx, body, "sha512:"+sha512, max)); err != nil {
+		_ = file.Close()
 		return nil, err
 	}
-	_, err = io.Copy(n.cap(file, max, n.cfg.backups), checked(ctx, body, "sha512:"+sha512, max))
-	return file, err
+	return file, nil
+}
+
+// unnamed is a new file beside the backups that is gone once it is closed.
+func (n *Local) unnamed() (*os.File, error) {
+	file, err := os.CreateTemp(n.cfg.backups, "download-*"+partSuffix)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Remove(file.Name()); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
 }
 
 // cap is w for at most max bytes, as long as dir's filesystem has room.

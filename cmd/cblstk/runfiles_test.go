@@ -96,8 +96,8 @@ func TestRunFilesPacksTheWorld(t *testing.T) {
 	conn := dialWhenReady(t, filepath.Join(runtime, systemd.FilesName))
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	greeting := make([]byte, len("cblstk-files 3\n"))
-	if _, err := io.ReadFull(conn, greeting); err != nil || string(greeting) != "cblstk-files 3\n" {
+	greeting := make([]byte, len("cblstk-files 4\n"))
+	if _, err := io.ReadFull(conn, greeting); err != nil || string(greeting) != "cblstk-files 4\n" {
 		t.Fatalf("greeting %q, %v", greeting, err)
 	}
 	if _, err := io.WriteString(conn, "pack\n"); err != nil {

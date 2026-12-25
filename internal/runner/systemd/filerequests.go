@@ -20,10 +20,10 @@ import (
 // The exchange after a file request. The helper answers with one line, "ok"
 // and a size or "error" and a refusal's code, before any content goes
 // either way: a refused upload is never sent. A list or a file follows its
-// answer, of the size given. For a write, the node then sends the content
-// in HTTP chunks, so that one cut short is never taken for a whole one, and
-// the helper answers once more. A refusal is an answer: the unit fails only
-// when something else goes wrong.
+// answer, of the size given. For a write or an update, the node then sends
+// the content in HTTP chunks, so that one cut short is never taken for a
+// whole one, and the helper answers once more. A refusal is an answer: the
+// unit fails only when something else goes wrong.
 const (
 	answerOK     = "ok"
 	answerError  = "error"
@@ -83,7 +83,8 @@ func parseAnswer(line string) (size int64, refusal, err error) {
 }
 
 // serveFile does the file request that line holds in the world dir, and
-// answers it on w: the helper's side. A write's content comes from r.
+// answers it on w: the helper's side. What a write or an update reads comes
+// from r.
 func serveFile(w io.Writer, r *bufio.Reader, line string, dir *os.Root) error {
 	var req world.Request
 	if err := json.Unmarshal([]byte(line), &req); err != nil {
@@ -125,8 +126,8 @@ func (a *awaitedReader) Read(b []byte) (int, error) {
 }
 
 // requestFile has the files helper at the other end of conn do req, the
-// node's side. A write sends it content; a list or a read goes where open
-// says.
+// node's side. A write or an update sends it content; a list or a read goes
+// where open says.
 func requestFile(conn *net.UnixConn, req world.Request, content io.Reader, open nodeapi.FileSink) (refusal, err error) {
 	line, err := json.Marshal(req)
 	if err != nil {
@@ -142,7 +143,7 @@ func requestFile(conn *net.UnixConn, req world.Request, content io.Reader, open 
 		return refusal, err
 	case req.Reads():
 		return nil, receiveFile(r, size, open)
-	case req.Op == world.OpWrite:
+	case req.Writes():
 		return sendFile(conn, r, content)
 	}
 	return nil, nil
