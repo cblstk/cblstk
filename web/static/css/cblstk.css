@@ -382,6 +382,14 @@ button:disabled {
 	overflow-x: auto;
 }
 
+.release-check {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 1rem;
+	margin-top: 2rem;
+}
+
 .settings h2 {
 	margin-top: 2rem;
 }

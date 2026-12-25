@@ -34,7 +34,18 @@ templ ServerList(page ServerListPage) {
 				</tbody>
 			</table>
 		}
+		if page.ReleaseCheck != nil {
+			@releaseCheck(*page.ReleaseCheck)
+		}
 	}
+}
+
+// releaseCheck says if cblstk looks for new releases, and changes it.
+templ releaseCheck(v ReleaseCheckView) {
+	<form class="release-check" method="post" action={ templ.URL(v.URL) } data-testid="release-check">
+		<span class="hint">{ v.Text }</span>
+		<button type="submit" name={ v.Field } value={ v.Value }>{ v.Button }</button>
+	</form>
 }
 
 // newRelease is the notice that a newer cblstk is out.
