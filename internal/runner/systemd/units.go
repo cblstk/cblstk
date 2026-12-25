@@ -328,9 +328,11 @@ User={{.NodeUser}}
 Group={{.NodeUser}}
 # Written by install.sh, owned by root: CBLSTK_PUBLIC_URL and CBLSTK_PROXY_GROUP.
 # install.sh also puts cblstk in that group (cblstk.service.d/proxy-group.conf),
-# so it can give the panel's socket to the proxy.
+# so it can give the panel's socket to the proxy. CBLSTK_UPDATE_CHECK=false in
+# it keeps cblstk from asking GitHub once a day if a new version is out.
+Environment=CBLSTK_UPDATE_CHECK=true
 EnvironmentFile=/etc/cblstk/cblstk.env
-ExecStart={{.Binary}} all -runner systemd -data {{.Data}} -addr unix:{{.Panel}}/panel.sock -public-url ${CBLSTK_PUBLIC_URL} -socket-group ${CBLSTK_PROXY_GROUP}
+ExecStart={{.Binary}} all -runner systemd -data {{.Data}} -addr unix:{{.Panel}}/panel.sock -public-url ${CBLSTK_PUBLIC_URL} -socket-group ${CBLSTK_PROXY_GROUP} -update-check=${CBLSTK_UPDATE_CHECK}
 StateDirectory={{.State}}
 StateDirectoryMode=0700
 RuntimeDirectory={{.PanelName}}

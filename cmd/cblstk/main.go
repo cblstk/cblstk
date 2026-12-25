@@ -18,6 +18,8 @@ import (
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/control"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/node"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/release"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/web"
 )
@@ -138,6 +140,7 @@ type allConfig struct {
 	socketGroup string
 	kind        runnerKind
 	backupMaxMB int
+	updateCheck bool
 }
 
 // maxBackupMB bounds -backup-max-mb: 1 TiB.
@@ -153,6 +156,7 @@ func parseAll(args []string, stderr io.Writer) (cfg allConfig, code int, ok bool
 	fs.StringVar(&cfg.socketGroup, "socket-group", "", "with -addr unix:<path>, the group that may open the socket: the reverse proxy's (cblstk must be a member)")
 	runnerName := fs.String("runner", "process", "how servers run: process (children of cblstk), systemd (a unit and a user per server), or systemd-user (units under systemctl --user, for development)")
 	fs.IntVar(&cfg.backupMaxMB, "backup-max-mb", node.DefaultBackupMaxMB, "the most one backup may take, in MB")
+	fs.BoolVar(&cfg.updateCheck, "update-check", true, "ask GitHub once a day if a new cblstk is out, and tell admins; only a release build asks")
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return cfg, code, false
 	}
@@ -172,6 +176,17 @@ func parseAll(args []string, stderr io.Writer) (cfg allConfig, code int, ok bool
 	return cfg, exitOK, true
 }
 
+// releaseCheck is how the panel of build, with servers run as kind says,
+// finds out about new releases, if on. A build that is no release never
+// asks: it has no version to compare, and development stays off the network.
+func releaseCheck(on bool, build string, kind runnerKind) panel.ReleaseCheck {
+	running, err := release.Parse(build)
+	if !on || err != nil {
+		return panel.ReleaseCheck{}
+	}
+	return panel.ReleaseCheck{Source: release.NewClient(), Running: running, SystemInstall: kind == runSystemd}
+}
+
 func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cfg, code, ok := parseAll(args, stderr)
 	if !ok {
@@ -183,7 +198,7 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	st, err := openStack(ctx, cfg.data, cfg.kind, cfg.backupMaxMB, log)
+	st, err := openStack(ctx, cfg, releaseCheck(cfg.updateCheck, version.Get().Version, cfg.kind), log)
 	if err != nil {
 		_ = ln.Close()
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
@@ -201,11 +216,12 @@ func serveAll(ctx context.Context, ln net.Listener, st *stack, cfg allConfig, st
 	if has, err := st.accounts.HasUsers(context.WithoutCancel(ctx)); err == nil && !has {
 		fmt.Fprintln(stdout, "cblstk: no users yet: create the first admin with cblstk user add -name <name> -admin")
 	}
-	// The backup schedule and the CLI's socket end with serving, before the
-	// node shuts down.
+	// The backup schedule, the watch for releases and the CLI's socket end
+	// with serving, before the node shuts down.
 	besideCtx, endBeside := context.WithCancel(ctx)
 	var beside sync.WaitGroup
 	beside.Go(func() { st.panel.Schedule(besideCtx) })
+	beside.Go(func() { st.panel.WatchReleases(besideCtx) })
 	beside.Go(func() {
 		if err := control.Serve(besideCtx, st.control, st.panel, log); err != nil {
 			log.Error("the control socket: cblstk server create, edit, install and delete don't work", "err", err)

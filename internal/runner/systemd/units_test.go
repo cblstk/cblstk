@@ -143,8 +143,10 @@ func TestUnitsSystem(t *testing.T) {
 	wantLines(t, "cblstk.service", files["cblstk.service"], []string{
 		"User=cblstk",
 		"Group=cblstk",
+		// An env file from before v0.7.3 doesn't have it.
+		"Environment=CBLSTK_UPDATE_CHECK=true",
 		"EnvironmentFile=/etc/cblstk/cblstk.env",
-		"ExecStart=/usr/local/bin/cblstk all -runner systemd -data /var/lib/cblstk -addr unix:/run/cblstk/panel.sock -public-url ${CBLSTK_PUBLIC_URL} -socket-group ${CBLSTK_PROXY_GROUP}",
+		"ExecStart=/usr/local/bin/cblstk all -runner systemd -data /var/lib/cblstk -addr unix:/run/cblstk/panel.sock -public-url ${CBLSTK_PUBLIC_URL} -socket-group ${CBLSTK_PROXY_GROUP} -update-check=${CBLSTK_UPDATE_CHECK}",
 		"StateDirectory=cblstk",
 		"StateDirectoryMode=0700",
 		"RuntimeDirectory=cblstk",

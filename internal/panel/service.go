@@ -28,6 +28,7 @@ type Service struct {
 	serversDir string
 	loaders    Loaders
 	modrinth   *modrinth.Client
+	releases   releaseWatch
 	locks      serverLocks
 	log        *slog.Logger
 	done       chan struct{}
@@ -36,9 +37,10 @@ type Service struct {
 
 // Options are what a Service needs besides its database and node.
 type Options struct {
-	Servers string  // the directory, absolute, that every server's is in
-	Loaders Loaders // where versions and downloads are looked up
-	Log     *slog.Logger
+	Servers  string       // the directory, absolute, that every server's is in
+	Loaders  Loaders      // where versions and downloads are looked up
+	Releases ReleaseCheck // how it finds out about a new cblstk, if it does
+	Log      *slog.Logger
 }
 
 // New reconciles the stored state with a node that has just started, then
@@ -50,7 +52,8 @@ type Options struct {
 func New(ctx context.Context, db *sql.DB, node nodeapi.API, opts Options) (*Service, error) {
 	s := &Service{
 		Store: NewStore(db), db: db, node: node, serversDir: opts.Servers, loaders: opts.Loaders, modrinth: modrinth.NewClient(),
-		log: opts.Log, done: make(chan struct{}), now: time.Now,
+		releases: releaseWatch{ReleaseCheck: opts.Releases, log: opts.Log},
+		log:      opts.Log, done: make(chan struct{}), now: time.Now,
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	events := node.Watch(watchCtx)

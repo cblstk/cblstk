@@ -157,7 +157,7 @@ func TestStackStopsServersOnClose(t *testing.T) {
 
 	ctx := context.Background()
 	var logs bytes.Buffer
-	st, err := openStack(ctx, data, runProcess, node.DefaultBackupMaxMB, slog.New(slog.NewTextHandler(&logs, nil)))
+	st, err := openStack(ctx, allConfig{data: data, kind: runProcess, backupMaxMB: node.DefaultBackupMaxMB}, panel.ReleaseCheck{}, slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {
 		t.Fatalf("openStack: %v", err)
 	}

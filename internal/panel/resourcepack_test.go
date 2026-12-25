@@ -11,7 +11,7 @@ import (
 
 const projR modrinth.ID = "rrrrrrrr"
 
-var packRelease = release{id: "rversio1", project: "rrrrrrrr", day: 1, loader: "minecraft", file: "My pack.zip", needs: "bbbbbbbb"}
+var packRelease = siteVersion{id: "rversio1", project: "rrrrrrrr", day: 1, loader: "minecraft", file: "My pack.zip", needs: "bbbbbbbb"}
 
 // packLines are the lines about a resource pack in server 1's properties.
 func (f *fixture) packLines() string {
@@ -131,9 +131,9 @@ func TestCheckUpgrade(t *testing.T) {
 	f, s := withContent(t, map[string]string{
 		"mods/a.jar": "aversio1", "mods/b.jar": "bversio1", "mods/own.jar": "own", "world/datapacks/p.zip": "pversio1",
 	},
-		release{id: "aversio1", project: "aaaaaaaa", day: 1}, release{id: "aversio2", project: "aaaaaaaa", day: 2, games: "26.4", channel: "beta"},
-		release{id: "bversio1", project: "bbbbbbbb", day: 1},
-		release{id: "pversio1", project: "pppppppp", day: 1, loader: "datapack", file: "p.zip"},
+		siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1}, siteVersion{id: "aversio2", project: "aaaaaaaa", day: 2, games: "26.4", channel: "beta"},
+		siteVersion{id: "bversio1", project: "bbbbbbbb", day: 1},
+		siteVersion{id: "pversio1", project: "pppppppp", day: 1, loader: "datapack", file: "p.zip"},
 	)
 	got, err := f.svc.CheckUpgrade(t.Context(), accessActors["owner"], 1, "26.4")
 	if err != nil || strings.Join(got.Misfits, " ") != "BBBBBBBB PPPPPPPP" || strings.Join(got.Unknown, " ") != "own.jar" {

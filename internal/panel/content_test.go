@@ -18,8 +18,8 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
-// release is a version on the test's Modrinth. Its file's content is its ID.
-type release struct {
+// siteVersion is a version on the test's Modrinth. Its file's content is its ID.
+type siteVersion struct {
 	id, project string
 	day         int    // of its publication: later is newer
 	channel     string // "" for release
@@ -31,7 +31,7 @@ type release struct {
 	conflicts   string // a project it doesn't go with
 }
 
-func (r release) fileName() string {
+func (r siteVersion) fileName() string {
 	if r.pack != "" {
 		return r.project + ".mrpack"
 	}
@@ -41,12 +41,12 @@ func (r release) fileName() string {
 	return fmt.Sprintf("%s-%d.jar", r.project, r.day)
 }
 
-func (r release) url() string {
+func (r siteVersion) url() string {
 	return "https://cdn.modrinth.com/data/" + r.project + "/versions/" + r.id + "/" + r.fileName()
 }
 
 // archive is the modpack's file: an archive with only its index.
-func (r release) archive() string {
+func (r siteVersion) archive() string {
 	var b bytes.Buffer
 	w := zip.NewWriter(&b)
 	f, _ := w.Create("modrinth.index.json") // a buffer never fails
@@ -55,7 +55,7 @@ func (r release) archive() string {
 	return b.String()
 }
 
-func (r release) json() map[string]any {
+func (r siteVersion) json() map[string]any {
 	size := len(r.id)
 	if r.pack != "" {
 		size = len(r.archive())
@@ -81,7 +81,7 @@ func (r release) json() map[string]any {
 
 // fits reports whether r is for one of loaders, a version in games and a
 // channel in channels; none means any.
-func (r release) fits(loaders, games, channels []string) bool {
+func (r siteVersion) fits(loaders, games, channels []string) bool {
 	has := func(list []string, have ...string) bool {
 		return len(list) == 0 || slices.ContainsFunc(have, func(s string) bool { return slices.Contains(list, s) })
 	}
@@ -101,7 +101,7 @@ func (r release) fits(loaders, games, channels []string) bool {
 // site is a Modrinth that has some releases. A project is called after its
 // ID, in capitals.
 type site struct {
-	releases []release
+	releases []siteVersion
 	down     bool
 	searched []string // the queries of searches
 	untagged bool     // the categories can't be read
@@ -159,18 +159,18 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer = []any{map[string]any{"accepted": true, "user": map[string]any{"username": "ann"}}}
 	case strings.HasPrefix(path, "/version/"):
-		i := slices.IndexFunc(s.releases, func(v release) bool { return path == "/version/"+v.id })
+		i := slices.IndexFunc(s.releases, func(v siteVersion) bool { return path == "/version/"+v.id })
 		if i < 0 {
 			http.NotFound(w, r)
 			return
 		}
 		answer = s.releases[i].json()
 	case strings.HasSuffix(path, ".mrpack"):
-		i := slices.IndexFunc(s.releases, func(v release) bool { return strings.HasSuffix(v.url(), path) })
+		i := slices.IndexFunc(s.releases, func(v siteVersion) bool { return strings.HasSuffix(v.url(), path) })
 		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(s.releases[i].archive()))
 		return
 	case strings.HasPrefix(path, "/project/"):
-		if !slices.ContainsFunc(s.releases, func(v release) bool { return strings.Contains(path, v.project) }) {
+		if !slices.ContainsFunc(s.releases, func(v siteVersion) bool { return strings.Contains(path, v.project) }) {
 			http.NotFound(w, r)
 			return
 		}
@@ -182,7 +182,7 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer = found
 	default:
-		answer = s.byHash(q.Hashes, func(v, newest release) release {
+		answer = s.byHash(q.Hashes, func(v, newest siteVersion) siteVersion {
 			if path == "/version_files" {
 				return v
 			}
@@ -197,10 +197,10 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(answer)
 }
 
-func (s *site) byHash(hashes []string, pick func(v, none release) release) map[string]any {
+func (s *site) byHash(hashes []string, pick func(v, none siteVersion) siteVersion) map[string]any {
 	found := map[string]any{}
 	for _, v := range s.releases {
-		if got := pick(v, release{}); slices.Contains(hashes, sum512(v.id)) && got.id != "" {
+		if got := pick(v, siteVersion{}); slices.Contains(hashes, sum512(v.id)) && got.id != "" {
 			found[sum512(v.id)] = got.json()
 		}
 	}
@@ -209,7 +209,7 @@ func (s *site) byHash(hashes []string, pick func(v, none release) release) map[s
 
 // withContent is a fixture whose server 1, Fabric 26.3, has files, with
 // releases on Modrinth.
-func withContent(t *testing.T, files map[string]string, releases ...release) (*fixture, *site) {
+func withContent(t *testing.T, files map[string]string, releases ...siteVersion) (*fixture, *site) {
 	t.Helper()
 	f := withFiles(t, files)
 	s := &site{releases: releases}
@@ -244,14 +244,14 @@ func TestContent(t *testing.T) {
 		"mods/a.jar": "aversio1", "mods/b.jar": "bversio2", "mods/c.jar": "cversio1", "mods/d.jar": "dversio2", "mods/e.jar": "eversio1", "mods/f.jar": "fversio2",
 		"mods/own.jar": "my own", "mods/notes.txt": "x", "mods/off.jar.disabled": "aversio1",
 	},
-		release{id: "aversio1", project: "aaaaaaaa", day: 1}, release{id: "aversio2", project: "aaaaaaaa", day: 2},
-		release{id: "aversio3", project: "aaaaaaaa", day: 3, channel: "beta"},
-		release{id: "bversio2", project: "bbbbbbbb", day: 2, channel: "beta"}, release{id: "bversio1", project: "bbbbbbbb", day: 1},
-		release{id: "bversio3", project: "bbbbbbbb", day: 3, channel: "beta"},
-		release{id: "cversio1", project: "cccccccc", day: 1, games: "26.2"},
-		release{id: "dversio2", project: "dddddddd", day: 2}, release{id: "dversio1", project: "dddddddd", day: 1},
-		release{id: "eversio1", project: "eeeeeeee", day: 1}, release{id: "eversio2", project: "eeeeeeee", day: 2, channel: "beta"},
-		release{id: "fversio2", project: "ffffffff", day: 2, channel: "beta"}, release{id: "fversio1", project: "ffffffff", day: 1},
+		siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1}, siteVersion{id: "aversio2", project: "aaaaaaaa", day: 2},
+		siteVersion{id: "aversio3", project: "aaaaaaaa", day: 3, channel: "beta"},
+		siteVersion{id: "bversio2", project: "bbbbbbbb", day: 2, channel: "beta"}, siteVersion{id: "bversio1", project: "bbbbbbbb", day: 1},
+		siteVersion{id: "bversio3", project: "bbbbbbbb", day: 3, channel: "beta"},
+		siteVersion{id: "cversio1", project: "cccccccc", day: 1, games: "26.2"},
+		siteVersion{id: "dversio2", project: "dddddddd", day: 2}, siteVersion{id: "dversio1", project: "dddddddd", day: 1},
+		siteVersion{id: "eversio1", project: "eeeeeeee", day: 1}, siteVersion{id: "eversio2", project: "eeeeeeee", day: 2, channel: "beta"},
+		siteVersion{id: "fversio2", project: "ffffffff", day: 2, channel: "beta"}, siteVersion{id: "fversio1", project: "ffffffff", day: 1},
 	)
 	list, err := f.svc.Content(t.Context(), accessActors["owner"], 1, modrinth.Mod)
 	if err != nil || list.Offline {
@@ -354,12 +354,12 @@ func TestFindContentWithoutCategories(t *testing.T) {
 
 func TestOfferContent(t *testing.T) {
 	f, _ := withContent(t, map[string]string{"mods/a.jar": "aversio1", "mods/c.jar": "cversio1"},
-		release{id: "aversio1", project: "aaaaaaaa", day: 1},
-		release{id: "aversio2", project: "aaaaaaaa", day: 2, needs: "bbbbbbbb", conflicts: "cccccccc"},
-		release{id: "aversio3", project: "aaaaaaaa", day: 3, channel: "beta", needs: "eeeeeeee"},
-		release{id: "bversio1", project: "bbbbbbbb", day: 1},
-		release{id: "cversio1", project: "cccccccc", day: 1},
-		release{id: "eversio1", project: "eeeeeeee", day: 1, channel: "alpha"},
+		siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1},
+		siteVersion{id: "aversio2", project: "aaaaaaaa", day: 2, needs: "bbbbbbbb", conflicts: "cccccccc"},
+		siteVersion{id: "aversio3", project: "aaaaaaaa", day: 3, channel: "beta", needs: "eeeeeeee"},
+		siteVersion{id: "bversio1", project: "bbbbbbbb", day: 1},
+		siteVersion{id: "cversio1", project: "cccccccc", day: 1},
+		siteVersion{id: "eversio1", project: "eeeeeeee", day: 1, channel: "alpha"},
 	)
 	ctx, owner := t.Context(), accessActors["owner"]
 	got, err := f.svc.OfferContent(ctx, owner, 1, modrinth.Mod, projA, "")
@@ -399,7 +399,7 @@ func TestOfferContent(t *testing.T) {
 }
 
 func TestInstallContent(t *testing.T) {
-	releases := []release{
+	releases := []siteVersion{
 		{id: "aversio1", project: "aaaaaaaa", day: 1},
 		{id: "aversio2", project: "aaaaaaaa", day: 2, needs: "bbbbbbbb"},
 		{id: "bversio1", project: "bbbbbbbb", day: 1},
@@ -438,7 +438,7 @@ func TestInstallContent(t *testing.T) {
 }
 
 func TestInstallContentRefuses(t *testing.T) {
-	f, s := withContent(t, nil, release{id: "aversio1", project: "aaaaaaaa", day: 1})
+	f, s := withContent(t, nil, siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1})
 	ctx := t.Context()
 	err := f.svc.InstallContent(ctx, CLI, 1, modrinth.Mod, "gonegone", "aversio1")
 	if message, _ := Refusal(err); message != modrinth.ErrNotFound.Error() {
@@ -463,7 +463,7 @@ func TestInstallContentRefuses(t *testing.T) {
 
 func TestUpdateContent(t *testing.T) {
 	files := map[string]string{"mods/a.jar": "aversio1", "mods/b.jar": "bversio1", "mods/c.jar": "cversio1", "mods/own.jar": "own"}
-	releases := []release{
+	releases := []siteVersion{
 		{id: "aversio1", project: "aaaaaaaa", day: 1}, {id: "aversio2", project: "aaaaaaaa", day: 2, needs: "eeeeeeee"},
 		{id: "bversio1", project: "bbbbbbbb", day: 1}, {id: "bversio2", project: "bbbbbbbb", day: 2, needs: "eeeeeeee", file: "b.jar"},
 		{id: "cversio1", project: "cccccccc", day: 1}, {id: "eversio1", project: "eeeeeeee", day: 1},
@@ -535,7 +535,7 @@ func anImage(t *testing.T, path string) modrinth.Image {
 }
 
 func TestAboutContent(t *testing.T) {
-	f, s := withContent(t, nil, release{id: "aversio1", project: "aaaaaaaa", day: 1})
+	f, s := withContent(t, nil, siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1})
 	got, err := f.svc.AboutContent(t.Context(), CLI, 1, modrinth.Mod, projA)
 	if err != nil || got.Title != "AAAAAAAA" || !slices.Equal(got.Authors, []string{"ann"}) {
 		t.Errorf("AboutContent = %+v, %v", got, err)
@@ -561,7 +561,7 @@ func TestAboutContent(t *testing.T) {
 }
 
 func TestContentHistory(t *testing.T) {
-	f, s := withContent(t, nil, release{id: "aversio1", project: "aaaaaaaa", day: 1}, release{id: "aversio2", project: "aaaaaaaa", day: 2})
+	f, s := withContent(t, nil, siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1}, siteVersion{id: "aversio2", project: "aaaaaaaa", day: 2})
 	got, err := f.svc.ContentHistory(t.Context(), CLI, 1, modrinth.Mod, projA)
 	if err != nil || len(got) != 2 || got[0].ID != "aversio2" {
 		t.Errorf("ContentHistory = %+v, %v; want both, the newest first", got, err)
@@ -592,7 +592,7 @@ func TestContentImage(t *testing.T) {
 }
 
 func TestContentIsForOwners(t *testing.T) {
-	f, s := withContent(t, map[string]string{"mods/a.jar": "aversio1"}, release{id: "aversio1", project: "aaaaaaaa", day: 1})
+	f, s := withContent(t, map[string]string{"mods/a.jar": "aversio1"}, siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1})
 	ctx := t.Context()
 	calls := map[string]func(Actor, int64) error{
 		"Content": func(by Actor, id int64) error { _, err := f.svc.Content(ctx, by, id, modrinth.Mod); return err },

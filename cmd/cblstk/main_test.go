@@ -4,10 +4,15 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/node"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/release"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/web"
 )
 
@@ -268,5 +273,90 @@ func TestParseAllTakesABackupCapFromOneMBToOneTiB(t *testing.T) {
 		if !ok || cfg.backupMaxMB != mb {
 			t.Errorf("parseAll(-backup-max-mb %d) = %d MB, exit %d, ok %t; want it taken", mb, cfg.backupMaxMB, code, ok)
 		}
+	}
+}
+
+func TestParseAllChecksForUpdatesUnlessToldNotTo(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want bool
+	}{
+		{want: true},
+		{args: []string{"-update-check=true"}, want: true},
+		{args: []string{"-update-check=false"}},
+	} {
+		if cfg, _, ok := parseAll(tt.args, io.Discard); !ok || cfg.updateCheck != tt.want {
+			t.Errorf("parseAll(%q) checks for updates: %t (ok %t), want %t", tt.args, cfg.updateCheck, ok, tt.want)
+		}
+	}
+	// Neither an empty CBLSTK_UPDATE_CHECK= nor a typo is taken for a yes.
+	for _, arg := range []string{"-update-check=", "-update-check=flase"} {
+		if _, code, ok := parseAll([]string{arg}, io.Discard); ok || code != exitUsage {
+			t.Errorf("parseAll(%s) = exit %d, ok %t; want it refused", arg, code, ok)
+		}
+	}
+}
+
+func TestReleaseCheck(t *testing.T) {
+	tests := []struct {
+		name       string
+		on         bool
+		build      string
+		kind       runnerKind
+		wantAsks   bool
+		wantSystem bool
+	}{
+		{name: "a release under systemd", on: true, build: "v0.7.3", kind: runSystemd, wantAsks: true, wantSystem: true},
+		{name: "a release under systemd --user", on: true, build: "v0.7.3", kind: runSystemdUser, wantAsks: true},
+		{name: "a release with plain children", on: true, build: "v0.7.3", kind: runProcess, wantAsks: true},
+		{name: "switched off", build: "v0.7.3", kind: runSystemd},
+		{name: "go run", on: true, build: "dev", kind: runSystemd},
+		{name: "after a release", on: true, build: "v0.7.4-0.20261225143730-8e0fcf083873", kind: runSystemd},
+		{name: "uncommitted changes", on: true, build: "v0.7.3+dirty", kind: runSystemd},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := releaseCheck(tt.on, tt.build, tt.kind)
+			if asks := got.Source != nil; asks != tt.wantAsks || got.SystemInstall != tt.wantSystem {
+				t.Errorf("asks: %t, system install: %t; want %t, %t", asks, got.SystemInstall, tt.wantAsks, tt.wantSystem)
+			}
+			if tt.wantAsks && got.Running.String() != tt.build {
+				t.Errorf("running %s, want %s", got.Running, tt.build)
+			}
+		})
+	}
+}
+
+// askedOnce is a panel.ReleaseSource that has v0.7.4, and calls done when
+// it is asked.
+type askedOnce struct{ done func() }
+
+func (a askedOnce) Latest(context.Context) (release.Version, error) {
+	defer a.done()
+	return release.Parse("v0.7.4")
+}
+
+func TestServeAllWatchesReleases(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	running, err := release.Parse("v0.7.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	cfg := allConfig{data: t.TempDir(), kind: runProcess, backupMaxMB: node.DefaultBackupMaxMB}
+	st, err := openStack(ctx, cfg, panel.ReleaseCheck{Source: askedOnce{done: cancel}, Running: running}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := listen("127.0.0.1:0", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := serveAll(ctx, ln, st, cfg, io.Discard, io.Discard, log); code != exitOK {
+		t.Errorf("serveAll = %d", code)
+	}
+	if got, ok := st.panel.NewRelease(panel.CLI); !ok || got.Latest.String() != "v0.7.4" {
+		t.Errorf("NewRelease = %v, %v; want v0.7.4", got, ok)
 	}
 }
