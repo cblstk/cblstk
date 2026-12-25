@@ -3,6 +3,7 @@ package panel
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,6 +71,7 @@ func (r siteVersion) json() map[string]any {
 		}
 	}
 	return map[string]any{
+		"loaders": []string{cmp.Or(r.loader, "fabric")}, "game_versions": strings.Fields(cmp.Or(r.games, "26.3")),
 		"id": r.id, "project_id": r.project, "version_number": "v" + r.id, "version_type": channel,
 		"date_published": fmt.Sprintf("2026-12-%02dT00:00:00Z", r.day), "dependencies": needs,
 		"files": []map[string]any{{

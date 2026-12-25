@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
@@ -31,8 +32,12 @@ type Service struct {
 	releases   *releaseWatch
 	locks      serverLocks
 	log        *slog.Logger
+	background context.Context // ends when the service does; for what outlives a request
+	tasks      sync.WaitGroup  // what goes on in background
+	awaited    sync.Map        // the ids of servers whose modpack awaitPack waits for
 	done       chan struct{}
 	now        func() time.Time // the clock, for this month's hours
+	packPoll   time.Duration    // how often it asks if a modpack is updated
 }
 
 // Options are what a Service needs besides its database and node.
@@ -57,7 +62,7 @@ func New(ctx context.Context, db *sql.DB, node nodeapi.API, opts Options) (*Serv
 	s := &Service{
 		Store: NewStore(db), db: db, node: node, serversDir: opts.Servers, loaders: opts.Loaders, modrinth: modrinth.NewClient(),
 		releases: newReleaseWatch(opts.Releases, checkReleases, opts.Log),
-		log:      opts.Log, done: make(chan struct{}), now: time.Now,
+		log:      opts.Log, background: ctx, done: make(chan struct{}), now: time.Now, packPoll: time.Second,
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	events := node.Watch(watchCtx)
@@ -67,12 +72,15 @@ func New(ctx context.Context, db *sql.DB, node nodeapi.API, opts Options) (*Serv
 	}
 	go func() {
 		defer cancel()
+		defer close(s.done)
 		s.consume(ctx, events)
+		s.tasks.Wait()
 	}()
 	return s, nil
 }
 
-// Done closes once the service has stopped recording state changes.
+// Done closes once the service has stopped recording state changes, and what
+// it does in the background.
 func (s *Service) Done() <-chan struct{} { return s.done }
 
 // reconcile makes the stored state match what the node runs. A server the
@@ -208,7 +216,6 @@ func activeServers(list []nodeapi.Status) map[int64]nodeapi.State {
 
 // consume records state changes one at a time, in order.
 func (s *Service) consume(ctx context.Context, events <-chan nodeapi.StateEvent) {
-	defer close(s.done)
 	for {
 		select {
 		case <-ctx.Done():
@@ -309,6 +316,9 @@ func (s *Service) liveStates(ctx context.Context) map[int64]nodeapi.State {
 // operator or better.
 func (s *Service) Start(ctx context.Context, by Actor, id int64) error {
 	return s.alone(ctx, by, id, RoleOperator, func(srv Server) error {
+		if err := s.settled(ctx, srv); err != nil {
+			return fmt.Errorf("start server %d: %w", id, err)
+		}
 		if err := s.node.StartServer(ctx, srv.spec()); err != nil {
 			return fmt.Errorf("start server %d: %w", id, err)
 		}

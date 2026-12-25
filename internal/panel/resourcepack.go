@@ -133,20 +133,25 @@ func (s *Service) CheckUpgrade(ctx context.Context, by Actor, id int64, game str
 	if srv.Software.Loader == "" {
 		return UpgradeCheck{}, ErrOwnJar
 	}
+	return s.misfits(ctx, srv, game, func(Item) bool { return false })
+}
+
+// misfits is CheckUpgrade for srv, but for the items that skip picks.
+func (s *Service) misfits(ctx context.Context, srv Server, game string, skip func(Item) bool) (UpgradeCheck, error) {
 	var c UpgradeCheck
 	for _, k := range modrinth.Kinds(srv.Software.Loader) {
 		if k == modrinth.ResourcePack { // Minecraft takes older ones
 			continue
 		}
-		if err := s.checkUpgrade(ctx, srv, k, game, &c); err != nil {
+		if err := s.checkUpgrade(ctx, srv, k, game, skip, &c); err != nil {
 			return UpgradeCheck{}, err
 		}
 	}
 	return c, nil
 }
 
-// checkUpgrade adds srv's content of kind k to c.
-func (s *Service) checkUpgrade(ctx context.Context, srv Server, k modrinth.Kind, game string, c *UpgradeCheck) error {
+// checkUpgrade adds srv's content of kind k to c, but for what skip picks.
+func (s *Service) checkUpgrade(ctx context.Context, srv Server, k modrinth.Kind, game string, skip func(Item) bool, c *UpgradeCheck) error {
 	sh, err := s.shelf(ctx, srv, k)
 	if err != nil {
 		return err
@@ -157,7 +162,7 @@ func (s *Service) checkUpgrade(ctx context.Context, srv Server, k modrinth.Kind,
 	}
 	for _, i := range sh.items {
 		switch {
-		case i.Off: // it keeps no server from starting
+		case i.Off || skip(i): // what is off keeps no server from starting
 		case i.Version.ID == "":
 			c.Unknown = append(c.Unknown, i.File)
 		case !i.Fits:

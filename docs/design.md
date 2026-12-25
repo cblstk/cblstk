@@ -32,8 +32,8 @@
 	pending_pack, pack, next_pack, created_at)  -- AUTOINCREMENT ids (M4): an id is never reused, so a new server never
 	inherits another's world or backups. loader is '' for a CLI server with its own jar (M5).
 	pending_pack is the Modrinth version of the modpack a server is made of until it has run,
-	then '' (M7). pack is the version it was made of or last updated to, and next_pack the one
-	being installed over it, '' if there is none (v0.7.4).
+	then '' (M7). pack is the version it was made of, which stays, and next_pack the one it is
+	being updated to, '' if there is none (v0.7.4).
 	Deleting a server deletes its row and every row about it, usage and audit_log included,
 	once its usage is copied to deleted_usage
 - server_roles(user_id, server_id, role)  -- owner | operator | viewer
@@ -221,8 +221,10 @@
 	removed stays away. `server.properties`, the player lists and worlds are never touched, but for
 	a world's data packs
 - Mods are matched by their project on Modrinth, not by file name, so there are never two of one
-- `.cblstk-modpack`, in the server's world, says which version it has. It is written last and goes
-	into backups, so a restored one is known for what it is. The database alone would be wrong then
+- `.cblstk-modpack`, in the server's world, says which version it has. While files are being changed
+	it says from which to which, so that a crash among them is known too: the server doesn't start
+	until the update is finished. The new version alone is written last. The file goes into backups, so a restored one is known for what it is. The database alone would be wrong then.
+	Without that file the version is the one the server was made of: it was never updated
 - One task on the node: a backup if asked for, the downloads, the loader's jar, then all files in one
 	request to the world. The panel stores the new loader build only once that has succeeded, so a
 	backup or a download that fails leaves a server that starts as before

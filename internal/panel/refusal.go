@@ -24,7 +24,7 @@ var refusals = []struct {
 	{err: nodeapi.ErrNotFolder}, {err: nodeapi.ErrFileExists}, {err: nodeapi.ErrFileChanged},
 	{err: nodeapi.ErrFileTooBig}, {err: nodeapi.ErrNoSpace}, {err: ErrNotText},
 	{err: ErrModrinth}, {err: modrinth.ErrNotFound}, {err: modrinth.ErrTooMuch}, {err: modrinth.ErrUnknownKind},
-	{err: modrinth.ErrInvalidPack, detail: true}, {err: ErrPackPending},
+	{err: modrinth.ErrInvalidPack, detail: true}, {err: ErrPackPending}, {err: ErrNoPack}, {err: ErrPackGone}, {err: ErrPackUnfinished},
 	{err: ErrInstalled}, {err: ErrNothingChosen}, {err: ErrInvalidProperties, detail: true},
 }
 

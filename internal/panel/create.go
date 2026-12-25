@@ -128,7 +128,7 @@ func (s *Service) newServer(ctx context.Context, by Actor, cs CreateServer) (Ser
 	if !cs.AcceptEULA {
 		return Server{}, software{}, ErrEULA
 	}
-	srv := Server{Name: cs.Name, JavaPath: cs.JavaPath, JavaArgs: cs.JavaArgs, Port: cs.Port, MemLimitMB: cs.MemLimitMB, PendingPack: cs.Pack}
+	srv := Server{Name: cs.Name, JavaPath: cs.JavaPath, JavaArgs: cs.JavaArgs, Port: cs.Port, MemLimitMB: cs.MemLimitMB, PendingPack: cs.Pack, Pack: cs.Pack}
 	if err := invalid(srv.checks()); err != nil {
 		return Server{}, software{}, err
 	}

@@ -73,18 +73,24 @@ func (s *Service) updatePack(ctx context.Context, by Actor, srv Server, v modrin
 }
 
 // outdated is what is newer than srv's content of every kind, with what
-// that needs.
+// that needs. The mods of its modpack are left out: they are tested together,
+// and the pack's next version brings theirs.
 func (s *Service) outdated(ctx context.Context, srv Server) ([]Change, error) {
 	if srv.Software.Loader == "" {
 		return nil, ErrOwnJar
 	}
+	ofPack, err := s.packItems(ctx, srv)
+	if err != nil {
+		return nil, err
+	}
 	var all []Change
 	for _, k := range modrinth.Kinds(srv.Software.Loader) {
-		look := s.outdatedFiles
+		var list []Change
 		if k == modrinth.ResourcePack {
-			look = s.outdatedPack
+			list, err = s.outdatedPack(ctx, srv, k)
+		} else {
+			list, err = s.outdatedFiles(ctx, srv, k, ofPack)
 		}
-		list, err := look(ctx, srv, k)
 		if err != nil {
 			return nil, err
 		}
@@ -93,7 +99,9 @@ func (s *Service) outdated(ctx context.Context, srv Server) ([]Change, error) {
 	return all, nil
 }
 
-func (s *Service) outdatedFiles(ctx context.Context, srv Server, k modrinth.Kind) ([]Change, error) {
+// outdatedFiles is outdated for content that is kept in files, but for the
+// items that skip picks.
+func (s *Service) outdatedFiles(ctx context.Context, srv Server, k modrinth.Kind, skip func(Item) bool) ([]Change, error) {
 	sh, err := s.shelf(ctx, srv, k)
 	if err != nil {
 		return nil, err
@@ -101,7 +109,7 @@ func (s *Service) outdatedFiles(ctx context.Context, srv Server, k modrinth.Kind
 	if err := s.identify(ctx, &sh); err != nil {
 		return nil, err
 	}
-	return s.updating(ctx, sh, func(Item) bool { return true })
+	return s.updating(ctx, sh, func(i Item) bool { return !skip(i) })
 }
 
 // outdatedPack is outdatedFiles for srv's resource pack, a setting. One that
@@ -130,13 +138,18 @@ func (s *Service) outdatedPack(ctx context.Context, srv Server, k modrinth.Kind)
 	if err != nil || len(list) == 0 {
 		return nil, modrinthError(err)
 	}
-	best, _ := modrinth.Newest(list) // a release, unless there is none
-	if best.Channel != modrinth.Release {
-		best = modrinth.Version{}
-	}
-	to := newer(have, best, list[0])
+	to := follows(have, list)
 	if to.ID == "" {
 		return nil, nil
 	}
 	return []Change{{Kind: k, Project: modrinth.Project{ID: have.Project}, From: have, To: to}}, nil
+}
+
+// follows is newer for list, versions with the newest first.
+func follows(have modrinth.Version, list []modrinth.Version) modrinth.Version {
+	best, _ := modrinth.Newest(list) // a release, unless there is none
+	if best.Channel != modrinth.Release {
+		best = modrinth.Version{}
+	}
+	return newer(have, best, list[0])
 }
