@@ -527,7 +527,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | done, released as v0.6.0 |
 | [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then fuller project pages (v0.7.1) and modpacks (v0.7.2) | done, released as v0.7.0, v0.7.1 and v0.7.2 |
 | [v0.7.3](docs/plans/v0.7.3.md) | Sorting Modrinth's search (most downloads, newest and so on), and a notice for admins when a new cblstk is out, with the commands that update it and a button to turn it off | done, released as v0.7.3 |
-| v0.7.4 | Mods: switch one off without removing it, update all at once, update a server's modpack | later |
+| [v0.7.4](docs/plans/v0.7.4.md) | Mods: switch one off without removing it, update everything at once (mods or plugins, data packs and the resource pack), update a server's modpack | in progress |
 | M8 | Logging in: OIDC (Forgejo), passkeys and recovery codes | later |
 | M9 | A Docker image | later |
 | M10 | Off-site backups, and alerts such as a crashed server | later |
