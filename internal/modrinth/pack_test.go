@@ -19,28 +19,13 @@ import (
 
 const packURL = "https://cdn.modrinth.com/data/5FFgwNNP/versions/YQpPe5Iu/A%20Pack%20%5BFabric%5D.mrpack"
 
-// cdn has what c reads from Modrinth's files come from h.
+// cdn has what c reads of Modrinth's files come from h.
 func cdn(t *testing.T, c *Client, h http.HandlerFunc) {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	to, err := url.Parse(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.site.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Scheme != "https" || r.URL.Host != "cdn.modrinth.com" {
-			t.Errorf("asked %s, want only Modrinth's files", r.URL)
-		}
-		r = r.Clone(r.Context())
-		r.URL.Scheme, r.URL.Host = to.Scheme, to.Host
-		return http.DefaultTransport.RoundTrip(r)
-	})
+	c.Files = srv.URL
 }
-
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // anArchive is a zip of files, given as name and content in turn.
 func anArchive(t testing.TB, files ...string) []byte {
@@ -84,6 +69,11 @@ const (
 	aMod     = "https://cdn.modrinth.com/data/gvQqBUqZ/versions/1/a.jar"
 )
 
+// packVersion is a version of a modpack whose archive is at url.
+func packVersion(url string, size int64) Version {
+	return Version{ID: "YQpPe5Iu", archive: archive{url: url, sha512: aHash, size: size}}
+}
+
 func TestPack(t *testing.T) {
 	archive := anArchive(t, "overrides/config/big", strings.Repeat("filler", 1000), "modrinth.index.json", testdata(t, "pack-index.json"))
 	c, _ := newTestClient(t, nil)
@@ -93,12 +83,15 @@ func TestPack(t *testing.T) {
 		}
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(archive))
 	})
-	got, err := c.Pack(t.Context(), packURL, int64(len(archive)))
+	got, err := c.Pack(t.Context(), packVersion(packURL, int64(len(archive))))
 	if err != nil {
 		t.Fatalf("Pack: %v", err)
 	}
 	if got.Loader != loaders.Fabric || got.Game != "1.21.1" || got.Build != "0.20.1" {
 		t.Errorf("Pack is for %s %s %s, want fabric 1.21.1 0.20.1", got.Loader, got.Game, got.Build)
+	}
+	if m := got.Pack; m.URL() != packURL || m.SHA512() != aHash || len(m.Files()) != 2 {
+		t.Errorf("a node installs %s, hash %s, and %d files", m.URL(), m.SHA512(), len(m.Files()))
 	}
 	// particlerain is for players only.
 	if want := "mods/Cobblemon-fabric-1.8.0+1.21.1.jar mods/fabric-api-0.116.14+1.21.1.jar"; paths(t, got) != want {
@@ -254,6 +247,7 @@ func TestPackRefuses(t *testing.T) {
 		{name: "no URL", url: "https://a b/", give: good, want: ErrInvalidPack},
 		{name: "too big", size: nodeapi.MaxPackArchive + 1, give: good, want: ErrInvalidPack},
 		{name: "empty", size: -1, give: good, want: ErrInvalidPack},
+		{name: "no pack at all", url: " ", give: good, want: ErrInvalidPack},
 		{name: "gone", size: 100, want: ErrNotFound},
 	}
 	for _, tt := range tests {
@@ -273,7 +267,7 @@ func TestPackRefuses(t *testing.T) {
 			if size == 0 {
 				size = int64(len(tt.give))
 			}
-			if got, err := c.Pack(t.Context(), at, size); !errors.Is(err, tt.want) || got.Loader != "" {
+			if got, err := c.Pack(t.Context(), packVersion(at, size)); !errors.Is(err, tt.want) || got.Loader != "" {
 				t.Errorf("Pack = %+v, %v; want %v", got, err, tt.want)
 			}
 		})
@@ -304,7 +298,7 @@ func TestParsePackOfMillions(t *testing.T) {
 func TestPackModrinthDown(t *testing.T) {
 	c, _ := newTestClient(t, nil)
 	cdn(t, c, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
-	if _, err := c.Pack(t.Context(), packURL, 100); err == nil || errors.Is(err, ErrInvalidPack) || errors.Is(err, ErrNotFound) {
+	if _, err := c.Pack(t.Context(), packVersion(packURL, 100)); err == nil || errors.Is(err, ErrInvalidPack) || errors.Is(err, ErrNotFound) {
 		t.Errorf("Pack = %v; want an error that is not the pack's", err)
 	}
 }
@@ -336,4 +330,65 @@ func FuzzParsePack(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestModpacks: a modpack is looked for without a loader or a Minecraft
+// version, and is its .mrpack file.
+func TestModpacks(t *testing.T) {
+	mrpack := func(name string, primary bool) string {
+		return fmt.Sprintf(`{"hashes": {"sha1": "x", "sha512": %q}, "url": "https://cdn.modrinth.com/data/a/%s", "filename": %q, "primary": %v, "size": 7}`, aHash, name, name, primary)
+	}
+	pack := strings.Replace(aVersion("YQpPe5Iu", "5FFgwNNP", "release", 2, "", mrpack("extra.mrpack", false), mrpack("main.mrpack", true), aFile("sign.zip", false, "")),
+		`{`, `{"loaders": ["fabric"], "game_versions": ["1.21.1"],`, 1)
+	c, s := newTestClient(t, map[string]string{
+		"/search":                   `{"hits": [], "total_hits": 0}`,
+		"/project/5FFgwNNP/version": "[" + pack + "," + aVersion("nopackxx", "5FFgwNNP", "release", 1, "") + "]",
+		"/version/YQpPe5Iu":         pack,
+		"/version/strangex":         `{"id": "../.."}`,
+		"/tag/category":             `[{"name": "quests", "project_type": "modpack", "header": "categories"}, {"name": "worldgen", "project_type": "mod", "header": "categories"}]`,
+	})
+	target := Target{Kind: Modpack}
+	if _, err := c.Search(t.Context(), target, Search{}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := url.ParseQuery(s.queries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[["project_type:modpack"],["categories:fabric","categories:forge","categories:neoforge"],["server_side!=unsupported"]]`; q.Get("facets") != want {
+		t.Errorf("searched for %s, want %s", q.Get("facets"), want)
+	}
+	list, err := c.Versions(t.Context(), "5FFgwNNP", target)
+	if err != nil || len(list) != 1 || list[0].ID != "YQpPe5Iu" {
+		t.Fatalf("Versions = %v, %v; want only the one with a pack", ids(list), err)
+	}
+	if q, _ := url.ParseQuery(s.queries[1]); q.Has("game_versions") || q.Get("loaders") != `["fabric","forge","neoforge"]` {
+		t.Errorf("asked for versions with %s", s.queries[1])
+	}
+	v, err := c.Version(t.Context(), "YQpPe5Iu")
+	if err != nil || v.archive.url != "https://cdn.modrinth.com/data/a/main.mrpack" || v.archive.size != 7 || v.archive.sha512 != aHash {
+		t.Errorf("Version = %+v, %v", v, err)
+	}
+	if strings.Join(v.Loaders, " ") != "fabric" || strings.Join(v.Games, " ") != "1.21.1" {
+		t.Errorf("it is for %q, %q", v.Loaders, v.Games)
+	}
+	if _, err := c.Version(t.Context(), "unknownx"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown version: %v, want ErrNotFound", err)
+	}
+	if v, err := c.Version(t.Context(), "strangex"); err == nil || v.ID != "" {
+		t.Errorf("a version with a strange ID = %+v, %v", v, err)
+	}
+	groups, err := c.Categories(t.Context(), Modpack)
+	if err != nil || len(groups) != 1 || len(groups[0].Categories) != 1 || groups[0].Categories[0] != "quests" {
+		t.Errorf("Categories = %v, %v; want only those of modpacks", groups, err)
+	}
+}
+
+// TestNoServerTakesAModpack: a pack is for a new server.
+func TestNoServerTakesAModpack(t *testing.T) {
+	for _, l := range loaders.All() {
+		if _, err := ParseKind(l, string(Modpack)); !errors.Is(err, ErrUnknownKind) {
+			t.Errorf("%s: %v, want ErrUnknownKind", l, err)
+		}
+	}
 }

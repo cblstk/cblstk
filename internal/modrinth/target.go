@@ -38,6 +38,11 @@ const (
 	ResourcePack Kind = "resourcepack"
 )
 
+// Modpack is a kind of content that a new server is made from, and that no
+// server takes later. Its Target has no loader and no Minecraft version: a
+// pack brings its own.
+const Modpack Kind = "modpack"
+
 // ErrUnknownKind is ParseKind's error, also for a kind that a loader does
 // not take.
 var ErrUnknownKind = errors.New("unknown kind of content")
@@ -82,7 +87,8 @@ type Target struct {
 	Game   string
 }
 
-// loaders are what Modrinth calls the loaders whose files t can use.
+// loaders are what Modrinth calls the loaders whose files t can use, or for
+// modpacks the ones that cblstk can install.
 func (t Target) loaders() []string {
 	switch t.Kind {
 	case Mod:
@@ -93,6 +99,8 @@ func (t Target) loaders() []string {
 		return []string{"datapack"}
 	case ResourcePack:
 		return []string{"minecraft"}
+	case Modpack: // all but Quilt
+		return []string{string(loaders.Fabric), string(loaders.Forge), string(loaders.NeoForge)}
 	}
 	return nil
 }

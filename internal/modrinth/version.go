@@ -94,8 +94,27 @@ type Version struct {
 	Channel   Channel
 	Published time.Time
 	Needs     []Dependency
-	Changelog string // its author's Markdown, in a History only
+	Changelog string   // its author's Markdown, in a History only
+	Loaders   []string // what it is for, as Modrinth names them
+	Games     []string // the Minecraft versions it is for
 	files     []file
+	archive   archive // if it is a modpack's
+}
+
+// archive is a modpack's .mrpack file. Pack checks where it is.
+type archive struct {
+	url    string
+	sha512 string
+	size   int64
+}
+
+// has reports whether v has a file for content of kind k.
+func (v Version) has(k Kind) bool {
+	if k == Modpack {
+		return v.archive != archive{}
+	}
+	_, ok := v.File(k)
+	return ok
 }
 
 // Dependency is what a version says about another project.

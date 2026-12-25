@@ -39,7 +39,8 @@ type Pack struct {
 	Game   string
 	Build  string // as loaders.Client.Pin takes it
 	Files  []nodeapi.FileInstall
-	Size   int64 // of Files, in bytes, as the index says
+	Size   int64           // of Files, in bytes, as the index says
+	Pack   nodeapi.Modpack // what a node installs: Files, and those in the archive
 }
 
 // packLoaders are what an index calls the loaders. Modrinth has no packs for
@@ -50,24 +51,32 @@ var packLoaders = map[string]loaders.Loader{
 	"neoforge":      loaders.NeoForge,
 }
 
-// Pack reads the index of the modpack at rawURL, an archive of size bytes,
-// without the rest of it.
-func (c *Client) Pack(ctx context.Context, rawURL string, size int64) (Pack, error) {
+// Pack reads the index of v, a version of a modpack, without the rest of its
+// archive. A v that is something else is ErrInvalidPack.
+func (c *Client) Pack(ctx context.Context, v Version) (Pack, error) {
+	rawURL, size := v.archive.url, v.archive.size
 	u, err := url.Parse(rawURL)
 	if err != nil || !nodeapi.ContentDownloadable(u) {
-		return Pack{}, fmt.Errorf("%w: %q is not on Modrinth", ErrInvalidPack, rawURL)
+		return Pack{}, fmt.Errorf("%w: its archive, %q, is not on Modrinth", ErrInvalidPack, rawURL)
 	}
 	if size < 1 || size > nodeapi.MaxPackArchive {
 		return Pack{}, fmt.Errorf("%w: its archive has %d bytes, not 1 to %d", ErrInvalidPack, size, nodeapi.MaxPackArchive)
 	}
-	index, err := readIndex(c.site.Ranged(ctx, rawURL, size), size)
+	index, err := readIndex(c.site.Ranged(ctx, c.Files+u.EscapedPath(), size), size)
 	if errors.Is(err, metadata.ErrNotFound) {
 		return Pack{}, fmt.Errorf("modpack: %w: %w", ErrNotFound, err)
 	}
 	if err != nil {
 		return Pack{}, fmt.Errorf("modpack: %w", err)
 	}
-	return parsePack(index)
+	p, err := parsePack(index)
+	if err != nil {
+		return Pack{}, err
+	}
+	if p.Pack, err = nodeapi.ParseModpack(rawURL, v.archive.sha512, p.Files); err != nil {
+		return Pack{}, fmt.Errorf("%w: %w", ErrInvalidPack, err)
+	}
+	return p, nil
 }
 
 // readIndex returns the index in a pack's archive. An error that is not
