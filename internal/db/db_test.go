@@ -43,8 +43,8 @@ func TestOpenSettings(t *testing.T) {
 		{query: "PRAGMA foreign_keys", want: "1"},
 		{query: "PRAGMA journal_mode", want: "wal"},
 		{query: "PRAGMA busy_timeout", want: "5000"},
-		{query: "PRAGMA user_version", want: "5"},
-		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,server_roles,servers,sessions,sqlite_sequence,usage,users"},
+		{query: "PRAGMA user_version", want: "6"},
+		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
 		{query: "SELECT group_concat(name, ',') FROM nodes", want: "local"},
 	}
 	for _, tt := range tests {
@@ -526,5 +526,25 @@ func TestMigration0005(t *testing.T) {
 	}
 	if got := queryString(t, db, "SELECT '[' || pending_pack || ']' FROM servers"); got != "[]" {
 		t.Errorf("pending pack = %s, want none for a server from before", got)
+	}
+}
+
+func TestMigration0006(t *testing.T) {
+	db := memDB(t)
+	if err := migrate(context.Background(), db, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryString(t, db, "SELECT group_concat(id || ':' || release_check) FROM settings"); got != "1:1" {
+		t.Errorf("settings = %s, want one row with the check on", got)
+	}
+	for name, give := range map[string]string{
+		"a second row":        `INSERT INTO settings (id) VALUES (2)`,
+		"neither on nor off":  `UPDATE settings SET release_check = 2`,
+		"nothing at all":      `UPDATE settings SET release_check = NULL`,
+		"the same row, again": `INSERT INTO settings (id) VALUES (1)`,
+	} {
+		if _, err := db.ExecContext(context.Background(), give); err == nil {
+			t.Errorf("%s: %s worked", name, give)
+		}
 	}
 }

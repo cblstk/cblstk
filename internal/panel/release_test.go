@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -11,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/release"
 )
 
@@ -54,7 +56,7 @@ func watching(t *testing.T, source ReleaseSource, system bool) (*Service, *bytes
 	t.Helper()
 	var logs bytes.Buffer
 	check := ReleaseCheck{Source: source, Running: version(t, "v0.7.3"), SystemInstall: system}
-	s := &Service{releases: releaseWatch{ReleaseCheck: check, log: slog.New(slog.NewTextHandler(&logs, nil))}}
+	s := &Service{releases: newReleaseWatch(check, true, slog.New(slog.NewTextHandler(&logs, nil)))}
 	go s.WatchReleases(t.Context())
 	synctest.Wait()
 	return s, &logs
@@ -185,9 +187,8 @@ func TestWatchReleasesEnds(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var logs bytes.Buffer
 				source := &fakeReleases{answers: []releaseAnswer{{latest: "v0.7.4", takes: takes}}}
-				s := &Service{releases: releaseWatch{
-					ReleaseCheck: ReleaseCheck{Source: source, Running: version(t, "v0.7.3")}, log: slog.New(slog.NewTextHandler(&logs, nil)),
-				}}
+				check := ReleaseCheck{Source: source, Running: version(t, "v0.7.3")}
+				s := &Service{releases: newReleaseWatch(check, true, slog.New(slog.NewTextHandler(&logs, nil)))}
 				ctx, cancel := context.WithCancel(t.Context())
 				ended := false
 				go func() { s.WatchReleases(ctx); ended = true }()
@@ -202,10 +203,122 @@ func TestWatchReleasesEnds(t *testing.T) {
 	}
 }
 
-func TestWatchReleasesOff(t *testing.T) {
-	var s Service
+func TestWatchReleasesWithoutASource(t *testing.T) {
+	s := &Service{releases: newReleaseWatch(ReleaseCheck{}, true, slog.New(slog.DiscardHandler))}
 	s.WatchReleases(t.Context()) // returns at once
+	if _, ok := s.ChecksReleases(CLI); ok {
+		t.Error("a build that never asks has a check to turn off")
+	}
 	if got, ok := s.NewRelease(CLI); ok {
 		t.Errorf("NewRelease = %v without a source", got)
+	}
+}
+
+// turn is a change that needs no database.
+func turn(t *testing.T, s *Service, on bool) {
+	t.Helper()
+	if err := s.releases.turn(on, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Wait()
+}
+
+func TestWatchReleasesTurnedOffAndOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := &fakeReleases{answers: []releaseAnswer{{latest: "v0.7.4"}, {latest: "v0.7.5"}}}
+		s, logs := watching(t, source, false)
+		turn(t, s, true) // as it is: nothing to do
+		if got := source.asked.Load(); got != 1 {
+			t.Errorf("asked %d times, want once", got)
+		}
+		turn(t, s, false)
+		if got, ok := s.NewRelease(CLI); ok {
+			t.Errorf("turned off, NewRelease = %v", got)
+		}
+		after(100 * 24 * time.Hour)
+		if got := source.asked.Load(); got != 1 {
+			t.Errorf("turned off, asked %d times, want no more than before", got)
+		}
+		turn(t, s, true)
+		if got, _ := s.NewRelease(CLI); source.asked.Load() != 2 || got.Latest != version(t, "v0.7.5") {
+			t.Errorf("turned on, asked %d times, NewRelease = %v; want it at once", source.asked.Load(), got)
+		}
+		after(24 * time.Hour)
+		if got := source.asked.Load(); got != 3 {
+			t.Errorf("a day after it was turned on, asked %d times, want 3", got)
+		}
+		if logs.Len() != 0 {
+			t.Errorf("logs: %s", logs)
+		}
+	})
+}
+
+// The answer to a question that was asked before is not shown either.
+func TestWatchReleasesTurnedOffWhileAsking(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := &fakeReleases{answers: []releaseAnswer{{latest: "v0.7.4", takes: time.Minute}}}
+		s, _ := watching(t, source, false)
+		turn(t, s, false)
+		after(48 * time.Hour)
+		if got, ok := s.NewRelease(CLI); ok || source.asked.Load() != 1 {
+			t.Errorf("asked %d times, NewRelease = %v, %v; want one question and no news", source.asked.Load(), got, ok)
+		}
+	})
+}
+
+func TestTurnReleaseCheckNotStored(t *testing.T) {
+	s := &Service{releases: newReleaseWatch(ReleaseCheck{Source: &fakeReleases{}}, true, slog.New(slog.DiscardHandler))}
+	failure := errors.New("the disk is full")
+	if err := s.releases.turn(false, func() error { return failure }); !errors.Is(err, failure) {
+		t.Errorf("turn = %v, want why it was not stored", err)
+	}
+	if on, _ := s.ChecksReleases(CLI); !on {
+		t.Error("the check is off, but that was not stored")
+	}
+}
+
+func TestSetReleaseCheck(t *testing.T) {
+	f := newAccessFixture(t)
+	admin, owner := accessActors["admin"], accessActors["owner"]
+	check := ReleaseCheck{Source: &fakeReleases{answers: []releaseAnswer{{}}}, Running: version(t, "v0.7.3")}
+	// open is the service as it starts on the fixture's database.
+	open := func() *Service {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		s, err := New(ctx, f.db, &fakeNode{events: make(chan nodeapi.StateEvent)}, Options{Servers: serversDir, Loaders: f.source, Releases: check, Log: slog.New(slog.DiscardHandler)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cancel(); <-s.Done() })
+		return s
+	}
+	want := func(s *Service, want bool) {
+		t.Helper()
+		if on, ok := s.ChecksReleases(admin); !ok || on != want {
+			t.Errorf("ChecksReleases = %v, %v; want %v", on, ok, want)
+		}
+	}
+	s := open()
+	want(s, true) // by default
+	if on, ok := s.ChecksReleases(owner); on || ok {
+		t.Errorf("a user who is no admin is told: %v, %v", on, ok)
+	}
+	if err := s.SetReleaseCheck(t.Context(), owner, false); !errors.Is(err, ErrForbidden) {
+		t.Errorf("SetReleaseCheck by a user who is no admin = %v, want ErrForbidden", err)
+	}
+	want(s, true)
+	for range 2 { // the second time changes nothing
+		if err := s.SetReleaseCheck(t.Context(), admin, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want(s, false)
+	want(open(), false) // after a restart
+	if err := s.SetReleaseCheck(t.Context(), admin, true); err != nil {
+		t.Fatal(err)
+	}
+	want(open(), true)
+	if got := f.query(t, `SELECT group_concat(user_id || ' ' || detail, ', ') FROM audit_log WHERE action = 'release_check'`); got != fmt.Sprintf("%d off, %d on", admin.UserID, admin.UserID) {
+		t.Errorf("audit log: %q", got)
 	}
 }
