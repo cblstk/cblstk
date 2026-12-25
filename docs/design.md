@@ -25,8 +25,10 @@
 - sessions(token_hash, user_id, created_at, last_seen_at, expires_at)  -- SHA-256 of the token
 - servers(id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb,
 	state, sleep_after_min, backup_every_h, backup_keep, loader, game_version, build,
-	created_at)  -- AUTOINCREMENT ids (M4): an id is never reused, so a new server never
+	pending_pack, created_at)  -- AUTOINCREMENT ids (M4): an id is never reused, so a new server never
 	inherits another's world or backups. loader is '' for a CLI server with its own jar (M5).
+	pending_pack is the Modrinth version of the modpack a server is made of until it has run,
+	then '' (M7).
 	Deleting a server deletes its row and every row about it, usage and audit_log included,
 	once its usage is copied to deleted_usage
 - server_roles(user_id, server_id, role)  -- owner | operator | viewer
@@ -194,6 +196,11 @@
 	its SHA-512 before anything in the server changes. Adding works while the server runs;
 	replacing and removing need it stopped
 - A mod is code, as an uploaded jar is: it runs in the server's sandbox
+- A new server can be made of a modpack (v0.7.2), by an admin. The panel reads the index in the
+	pack's archive by range requests, for the loader's exact build and the files; the node
+	downloads those, unpacks the archive's overrides over them and installs the jar last, so a
+	server with half a pack can't start. The panel remembers the pack's version until the server
+	has run, so that a failed install can be tried again
 
 ## Stats (M4)
 - The node samples every server with a process every 10 s: memory (cgroup memory.current, or

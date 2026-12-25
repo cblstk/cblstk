@@ -19,7 +19,7 @@ What works today:
 - **Files:** browse, edit, upload and download a server's files, and set `server.properties` in
 	a form
 - **Mods and packs:** find, install, update and remove mods, plugins and data packs from
-	[Modrinth](https://modrinth.com), and choose a resource pack
+	[Modrinth](https://modrinth.com), choose a resource pack, and create a server from a modpack
 - **Users:** local accounts, two-factor login and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
@@ -27,7 +27,7 @@ What works today:
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
 	on loopback or on a Unix socket, behind a TLS reverse proxy
 
-Not there yet: Modrinth modpacks, OIDC login and a Docker image.
+Not there yet: OIDC login and a Docker image.
 
 ## Targets
 
@@ -248,6 +248,19 @@ from [Modrinth](https://modrinth.com).
 	It warns; it does not stop you, and it does not update the mods: do that after the upgrade
 - **The resource pack** is a setting in `server.properties`. Players download it from Modrinth
 	when they join, and you choose whether they may refuse it
+
+**A modpack** makes a new server: on the New server page an admin follows Make it from a modpack,
+searches, picks a version on the pack's page and fills in the usual form. The pack decides the
+loader and the Minecraft version. cblstk downloads its mods, checks each against its hash, and
+adds the settings the pack brings; what only players need is left out.
+
+- **Players need the pack too**, in most cases: they install the same version in their launcher
+- **Memory:** packs want more than a plain server. Their pages often say how much
+- **If the install fails**, Retry on the server's page installs the same version again. The first
+	start ends that: from then on the server is like any other, and so its files are yours to change
+- **Not every pack works.** One with files from outside Modrinth is refused, and so is one for a
+	loader cblstk doesn't install, such as Quilt. A pack is at most 1 GiB, and 4 GiB with
+	all its files. cblstk doesn't update a server to a newer version of its pack
 
 Two things to know:
 
