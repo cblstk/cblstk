@@ -316,10 +316,7 @@ func (a *applier) finish(version string) error {
 		return err
 	}
 	for _, p := range a.parts {
-		if err := a.keep(p); err != nil {
-			return err
-		}
-		if err := a.world.Rename(p.at.String()+PartSuffix, p.at.String()); err != nil {
+		if err := a.place(p); err != nil {
 			return err
 		}
 	}
@@ -327,14 +324,25 @@ func (a *applier) finish(version string) error {
 		if a.put[p.at.String()] {
 			continue
 		}
-		if err := a.keep(p); err != nil {
-			return err
-		}
-		if err := a.world.Remove(p.at.String()); err != nil {
+		if err := a.drop(p); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (a *applier) place(p part) error {
+	if err := a.keep(p); err != nil {
+		return err
+	}
+	return a.world.Rename(p.at.String()+PartSuffix, p.at.String())
+}
+
+func (a *applier) drop(p part) error {
+	if err := a.keep(p); err != nil {
+		return err
+	}
+	return a.world.Remove(p.at.String())
 }
 
 // keep gives the file at p's place another name beside it, if p says so. It

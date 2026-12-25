@@ -126,6 +126,60 @@ func TestApplyFinishesWhatWasCutShort(t *testing.T) {
 	}
 }
 
+// atEnd reads r, and calls do once that ends: what is prepared is about to
+// take its place.
+type atEnd struct {
+	r  io.Reader
+	do func()
+}
+
+func (a *atEnd) Read(b []byte) (int, error) {
+	n, err := a.r.Read(b)
+	if errors.Is(err, io.EOF) && a.do != nil {
+		a.do()
+		a.do = nil
+	}
+	return n, err
+}
+
+// TestApplyFailsAmongTheFiles is a file that can't take its place, or go: the
+// world says that it is half done, and the same again does the rest.
+func TestApplyFailsAmongTheFiles(t *testing.T) {
+	for _, name := range []string{"mods/n-2.jar", "gone"} {
+		have, content, want := anUpdate(t)
+		have[ModpackMarker] = "oldversi"
+		root, dir := testRoot(t)
+		put(t, dir, have)
+		inTheWay := func() { // a mod makes a folder there
+			if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+				t.Error(err)
+			}
+			put(t, dir, map[string]string{name + "/x": "x"})
+		}
+		if err := do(root, Request{Op: OpApply}, &atEnd{r: content(), do: inTheWay}, nil, requestLimits); err == nil {
+			t.Errorf("%s: the update works with a folder in its place", name)
+		}
+		now := got(t, dir)
+		if mark := now[ModpackMarker]; mark != "oldversi newversi" {
+			t.Errorf("%s: the world says %q, want that it is being changed", name, mark)
+		}
+		for file := range now {
+			if strings.HasSuffix(file, PartSuffix) {
+				t.Errorf("%s: %s is left", name, file)
+			}
+		}
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+		if err := do(root, Request{Op: OpApply}, content(), nil, requestLimits); err != nil {
+			t.Fatal(err)
+		}
+		if now := got(t, dir); !maps.Equal(now, want) {
+			t.Errorf("%s, once it is out of the way: the world has %q, want %q", name, now, want)
+		}
+	}
+}
+
 // TestApplyChangesNothingOnAFullDisk also when it fills up on the way.
 func TestApplyChangesNothingOnAFullDisk(t *testing.T) {
 	for _, enough := range []int{0, 1, 3} {

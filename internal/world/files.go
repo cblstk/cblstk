@@ -91,15 +91,10 @@ func do(world *os.Root, req Request, content io.Reader, open nodeapi.FileSink, l
 	if err := w.allowed(req); err != nil {
 		return err
 	}
+	if req.Reads() {
+		return w.look(req, open)
+	}
 	switch req.Op {
-	case OpList:
-		l, err := w.list(req.Path)
-		return sendJSON(open, l, err)
-	case OpSums:
-		l, err := w.sums(req.Path)
-		return sendJSON(open, l, err)
-	case OpRead:
-		return w.read(req.Path, open)
 	case OpWrite:
 		return w.write(req.Path, req.Rule, content)
 	case OpMakeDir:
@@ -120,6 +115,20 @@ type files struct {
 	lim   fileLimits
 }
 
+// look does what req asks, one that Reads.
+func (w files) look(req Request, open nodeapi.FileSink) error {
+	switch req.Op {
+	case OpList:
+		l, err := w.list(req.Path)
+		return sendJSON(open, l, err)
+	case OpSums:
+		l, err := w.sums(req.Path)
+		return sendJSON(open, l, err)
+	default:
+		return w.read(req.Path, open)
+	}
+}
+
 // allowed refuses req for the names in it, and for what a running server
 // uses.
 func (w files) allowed(req Request) error {
@@ -131,7 +140,7 @@ func (w files) allowed(req Request) error {
 	if !req.Running || req.Reads() {
 		return nil
 	}
-	if req.Op == OpMove || req.Op == OpRemove || req.Op == OpApply || slices.Contains(serverLists, req.Path.String()) {
+	if slices.Contains([]Op{OpMove, OpRemove, OpApply}, req.Op) || slices.Contains(serverLists, req.Path.String()) {
 		return nodeapi.ErrRunning
 	}
 	return w.outsideWorlds(req.Path)
