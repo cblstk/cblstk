@@ -10,7 +10,7 @@ import (
 	"strconv"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
-	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 )
 
 // ErrEULA means a server was asked for without accepting Minecraft's EULA,
@@ -33,6 +33,7 @@ const firstPort = 25565
 type Loaders interface {
 	Versions(ctx context.Context, l loaders.Loader) ([]string, error)
 	Resolve(ctx context.Context, l loaders.Loader, game string) (loaders.Resolved, error)
+	Pin(ctx context.Context, l loaders.Loader, game, build string) (loaders.Resolved, error)
 	Newer(ctx context.Context, from, to loaders.Pinned) (bool, error)
 	Java(ctx context.Context, game string) (int, error)
 }
@@ -62,7 +63,10 @@ func acceptable(r loaders.Resolved, accepted bool) error {
 
 // CreateServer is a server to create, its software downloaded for it.
 type CreateServer struct {
-	Name       string
+	Name string
+	// Pack is the version of a modpack to make it of, "" for none. Loader
+	// and Game are then the pack's own, whatever they say.
+	Pack       modrinth.ID
 	Loader     loaders.Loader
 	Game       string // the Minecraft version
 	JavaPath   string
@@ -78,10 +82,11 @@ type CreateServer struct {
 
 // Create stores a new, stopped server with a directory of its own, named
 // after its id, and has the node install its software there: the loader's
-// current build for the version. Admins only. If the node refuses the
-// install, the server exists all the same, and is returned with the error.
+// current build for the version, or a modpack with the build it names. Admins
+// only. If the node refuses the install, the server exists all the same, and
+// is returned with the error.
 func (s *Service) Create(ctx context.Context, by Actor, cs CreateServer) (Server, error) {
-	srv, d, err := s.newServer(ctx, by, cs)
+	srv, in, err := s.newServer(ctx, by, cs)
 	if err != nil {
 		return Server{}, fmt.Errorf("create server %q: %w", cs.Name, err)
 	}
@@ -93,7 +98,7 @@ func (s *Service) Create(ctx context.Context, by Actor, cs CreateServer) (Server
 		if err := insert(ctx, tx, srv); err != nil {
 			return err
 		}
-		if err := auditOn(ctx, tx, by, srv.ID, "server_create", srv.Software.String()); err != nil {
+		if err := auditOn(ctx, tx, by, srv.ID, "server_create", in.String()); err != nil {
 			return err
 		}
 		if cs.Owner == "" {
@@ -107,7 +112,7 @@ func (s *Service) Create(ctx context.Context, by Actor, cs CreateServer) (Server
 	if srv, err = s.server(ctx, by, srv.ID); err != nil {
 		return Server{}, err
 	}
-	if err := s.node.InstallServer(ctx, srv.spec(), d); err != nil {
+	if err := s.install(ctx, srv, in); err != nil {
 		return srv, fmt.Errorf("server %d is created, but not installed: %w", srv.ID, err)
 	}
 	return srv, nil
@@ -116,26 +121,36 @@ func (s *Service) Create(ctx context.Context, by Actor, cs CreateServer) (Server
 // newServer checks that by may create cs and that its values are valid, and
 // only then looks up its software. The server it returns has no id and no
 // directory yet.
-func (s *Service) newServer(ctx context.Context, by Actor, cs CreateServer) (Server, nodeapi.Download, error) {
+func (s *Service) newServer(ctx context.Context, by Actor, cs CreateServer) (Server, software, error) {
 	if !by.Admin {
-		return Server{}, nodeapi.Download{}, ErrForbidden
+		return Server{}, software{}, ErrForbidden
 	}
 	if !cs.AcceptEULA {
-		return Server{}, nodeapi.Download{}, ErrEULA
+		return Server{}, software{}, ErrEULA
 	}
-	srv := Server{Name: cs.Name, JavaPath: cs.JavaPath, JavaArgs: cs.JavaArgs, Port: cs.Port, MemLimitMB: cs.MemLimitMB}
+	srv := Server{Name: cs.Name, JavaPath: cs.JavaPath, JavaArgs: cs.JavaArgs, Port: cs.Port, MemLimitMB: cs.MemLimitMB, PendingPack: cs.Pack}
 	if err := invalid(srv.checks()); err != nil {
-		return Server{}, nodeapi.Download{}, err
+		return Server{}, software{}, err
+	}
+	in, err := s.softwareFor(ctx, cs)
+	if err != nil {
+		return Server{}, software{}, err
+	}
+	srv.Software, srv.Jar = in.Pinned, in.Download.File()
+	return srv, in, nil
+}
+
+// softwareFor looks up what cs asks for.
+func (s *Service) softwareFor(ctx context.Context, cs CreateServer) (software, error) {
+	if cs.Pack != "" {
+		_, in, err := s.pack(ctx, cs.Pack, "")
+		return in, err
 	}
 	r, err := s.loaders.Resolve(ctx, cs.Loader, cs.Game)
 	if err != nil {
-		return Server{}, nodeapi.Download{}, sourceError(err)
+		return software{}, sourceError(err)
 	}
-	if err := acceptable(r, cs.AcceptUnstable); err != nil {
-		return Server{}, nodeapi.Download{}, err
-	}
-	srv.Software, srv.Jar = r.Pinned, r.Download.File()
-	return srv, r.Download, nil
+	return software{Resolved: r}, acceptable(r, cs.AcceptUnstable)
 }
 
 // Versions returns the Minecraft versions a server can be created with on

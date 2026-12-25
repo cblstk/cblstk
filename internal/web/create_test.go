@@ -206,7 +206,7 @@ func TestCreateServer(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/servers/3" {
 		t.Errorf("status %d to %q, want the new server's page", rec.Code, rec.Header().Get("Location"))
 	}
-	want := "[{Name:smp2 Loader:forge Game:26.3 JavaPath:/opt/java25/bin/java JavaArgs:[-Xss1M -Dx=y] Port:25567 MemLimitMB:4096 Owner:bob AcceptEULA:true AcceptUnstable:false}]"
+	want := "[{Name:smp2 Pack: Loader:forge Game:26.3 JavaPath:/opt/java25/bin/java JavaArgs:[-Xss1M -Dx=y] Port:25567 MemLimitMB:4096 Owner:bob AcceptEULA:true AcceptUnstable:false}]"
 	if got := fmt.Sprintf("%+v", p.created); got != want {
 		t.Errorf("created %s, want %s", got, want)
 	}
