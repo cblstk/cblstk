@@ -72,7 +72,7 @@ func override(f *zip.File, dir, jar string) (o Override, ok bool, err error) {
 	switch {
 	case err != nil:
 		return Override{}, false, err
-	case ReservedPath(p) || p.String() == jar:
+	case TakenPath(p, jar):
 		return Override{}, false, fmt.Errorf("%w: %q is cblstk's own", nodeapi.ErrInvalidFilePath, p)
 	case f.Mode().IsDir() || p.String() == "eula.txt":
 		return Override{}, false, nil
@@ -86,6 +86,12 @@ func override(f *zip.File, dir, jar string) (o Override, ok bool, err error) {
 // name.
 func ReservedPath(p nodeapi.FilePath) bool {
 	return slices.ContainsFunc(strings.Split(p.String(), "/"), Reserved)
+}
+
+// TakenPath reports whether a modpack can't have p in a server with this jar:
+// p is, or is in, something of cblstk's own or the jar.
+func TakenPath(p nodeapi.FilePath, jar string) bool {
+	return ReservedPath(p) || p.String() == jar || strings.HasPrefix(p.String(), jar+"/")
 }
 
 // directoryReader reads left bytes of r in all, or as many as asked for if

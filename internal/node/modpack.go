@@ -55,6 +55,9 @@ func (n *Local) placePack(dir, jar string, p nodeapi.Modpack) (err error) {
 	if err != nil {
 		return err
 	}
+	if err := checkPlaces(p.Files(), overrides, jar); err != nil {
+		return err
+	}
 	place := packPlacer{ctx: ctx, root: root, disk: n.cap(io.Discard, n.cfg.packMax, n.cfg.servers)}
 	for _, f := range p.Files() {
 		if err := n.placeDownload(place, f); err != nil {
@@ -65,6 +68,42 @@ func (n *Local) placePack(dir, jar string, p nodeapi.Modpack) (err error) {
 		if err := place.override(o); err != nil {
 			return fmt.Errorf("unpack %s: %w", o.Path, err)
 		}
+	}
+	return nil
+}
+
+// checkPlaces refuses downloads that a server with this jar can't have, which
+// world.Overrides does for the rest, and more folders than there can be
+// files: each takes a block of the disk, which nothing else counts.
+func checkPlaces(downloads []nodeapi.FileInstall, overrides []world.Override, jar string) error {
+	folders := map[string]bool{}
+	for _, f := range downloads {
+		path, err := f.Path()
+		if err != nil {
+			return err
+		}
+		if world.TakenPath(path, jar) {
+			return fmt.Errorf("%w: %q is cblstk's own", nodeapi.ErrInvalidFilePath, path)
+		}
+		if err := addFolders(folders, path); err != nil {
+			return err
+		}
+	}
+	for _, o := range overrides {
+		if err := addFolders(folders, o.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addFolders adds the folders that path is in to folders.
+func addFolders(folders map[string]bool, path nodeapi.FilePath) error {
+	for dir := path.Dir(); !dir.IsRoot() && !folders[dir.String()]; dir = dir.Dir() {
+		if len(folders) == nodeapi.MaxPackFiles {
+			return fmt.Errorf("the modpack has more than %d folders", nodeapi.MaxPackFiles)
+		}
+		folders[dir.String()] = true
 	}
 	return nil
 }
@@ -104,9 +143,6 @@ func (p packPlacer) override(o world.Override) error {
 func (p packPlacer) file(path nodeapi.FilePath, content io.Reader) error {
 	if err := p.ctx.Err(); err != nil {
 		return err
-	}
-	if world.ReservedPath(path) {
-		return fmt.Errorf("%w: %q is cblstk's own", nodeapi.ErrInvalidFilePath, path)
 	}
 	if dir := path.Dir(); !dir.IsRoot() {
 		if err := p.root.MkdirAll(dir.String(), 0o700); err != nil {

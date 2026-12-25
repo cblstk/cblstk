@@ -87,6 +87,7 @@ func TestOverridesRefuses(t *testing.T) {
 		{name: "no archive", give: []byte("not a zip"), want: "zip"},
 		{name: "one cut short", give: good[:len(good)-5], want: "zip"},
 		{name: "a file outside", give: aPack(t, "overrides/../a"), want: "../a"},
+		{name: "a file in a folder of the jar's name", give: aPack(t, "overrides/server.jar/a", "a"), want: "server.jar"},
 		{name: "a file of the server's jar", give: aPack(t, "overrides/a", "server-overrides/server.jar"), want: "server.jar"},
 		{name: "a file further outside", give: aPack(t, "server-overrides/config/../../../a"), want: "../a"},
 		{name: "an absolute path", give: aPack(t, "overrides//etc/a"), want: "/etc/a"},
@@ -170,7 +171,7 @@ func FuzzOverrides(f *testing.F) {
 			return
 		}
 		for _, o := range list {
-			if again, err := nodeapi.ParseFilePath(o.Path.String()); err != nil || again != o.Path || o.Path.IsRoot() || ReservedPath(o.Path) || o.Path.String() == "server.jar" {
+			if again, err := nodeapi.ParseFilePath(o.Path.String()); err != nil || again != o.Path || o.Path.IsRoot() || TakenPath(o.Path, "server.jar") {
 				t.Errorf("a file at %q", o.Path)
 			}
 		}

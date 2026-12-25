@@ -71,11 +71,18 @@ func newPackFixture(t *testing.T, cfg config, archive string) *packFixture {
 		serve(body)(w, r)
 	})
 	f.jar = download(t, jarURL, "server.jar", "")
-	mod, err := nodeapi.ParseContent("https://cdn.modrinth.com"+modPath, "a.jar", sumOf("a mod"))
+	f.modAt(t, archive, "mods/more", "a.jar")
+	return f
+}
+
+// modAt makes f's pack one of archive that has its mod in dir, called name.
+func (f *packFixture) modAt(t *testing.T, archive, dir, name string) {
+	t.Helper()
+	mod, err := nodeapi.ParseContent("https://cdn.modrinth.com"+modPath, name, sumOf("a mod"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	mods, err := nodeapi.ParseFilePath("mods/more")
+	mods, err := nodeapi.ParseFilePath(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +90,6 @@ func newPackFixture(t *testing.T, cfg config, archive string) *packFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f
 }
 
 // installPack runs an install of f's pack to its end and returns how it
@@ -178,6 +184,10 @@ func TestInstallPackFails(t *testing.T) {
 		{name: "a file outside the server", archive: zipOf(t, "overrides/a", "a", "overrides/../../out", "out"), clean: true},
 		{name: "a file in place of the jar", archive: zipOf(t, "overrides/server.jar", "a"), clean: true},
 		{name: "a folder in cblstk's name", archive: zipOf(t, "overrides/"+world.InstalledMarker, "a"), clean: true},
+		{name: "a mod in place of the jar", break_: func(f *packFixture) { f.modAt(t, good, "", "server.jar") }, clean: true},
+		{name: "a mod in a folder of the jar's name", break_: func(f *packFixture) { f.modAt(t, good, "server.jar", "a.jar") }, clean: true},
+		{name: "a mod in cblstk's name", break_: func(f *packFixture) { f.modAt(t, good, world.InstalledMarker, "a.jar") }, clean: true},
+		{name: "too many folders", archive: zipOf(t, deepFiles(11)...), clean: true},            // 11 x 2,000
 		{name: "too big", cfg: config{packMax: 10}, archive: zipOf(t, "overrides/a", "123456")}, // the mod has 5
 		{name: "a full disk", cfg: config{minFree: 100, free: func(string) (uint64, error) { return 99, nil }}, clean: true},
 	}
@@ -215,6 +225,15 @@ func TestInstallPackFails(t *testing.T) {
 			wantFile(t, filepath.Join(f.srv.Dir, "server.jar"), "a jar")
 		})
 	}
+}
+
+// deepFiles are n overrides, for zipOf, each in 2,000 folders of its own.
+func deepFiles(n int) []string {
+	var files []string
+	for i := range n {
+		files = append(files, fmt.Sprintf("overrides/%d%s/a", i, strings.Repeat("/a", 1999)), "")
+	}
+	return files
 }
 
 // TestInstallPackAsBigAsAllowed: the limit is for all the files together.
