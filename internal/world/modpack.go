@@ -82,10 +82,9 @@ func override(f *zip.File, dir, jar string) (o Override, ok bool, err error) {
 	return Override{Path: p, file: f}, true, nil
 }
 
-// ReservedPath reports whether p is, or is in, something with a Reserved
-// name.
+// ReservedPath reports whether p is, or is in, something of cblstk's own.
 func ReservedPath(p nodeapi.FilePath) bool {
-	return slices.ContainsFunc(strings.Split(p.String(), "/"), Reserved)
+	return slices.ContainsFunc(strings.Split(p.String(), "/"), own)
 }
 
 // TakenPath reports whether a modpack can't have p in a server with this jar:

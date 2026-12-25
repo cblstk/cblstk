@@ -34,6 +34,7 @@ const (
 	OpMakeDir Op = "mkdir"  // the folder Path
 	OpMove    Op = "move"   // Path to To, which must be free
 	OpRemove  Op = "remove" // Path, with all a folder holds
+	OpApply   Op = "apply"  // the Update in the content, all of it or, until its files are there, nothing
 )
 
 // Request is one thing to do with the files of a world.
@@ -46,6 +47,9 @@ type Request struct {
 	// itself, is then not changed.
 	Running bool `json:",omitzero"`
 }
+
+// Writes reports whether r takes content.
+func (r Request) Writes() bool { return r.Op == OpWrite || r.Op == OpApply }
 
 // Reads reports whether r only looks at the world.
 func (r Request) Reads() bool { return r.Op == OpList || r.Op == OpSums || r.Op == OpRead }
@@ -70,9 +74,9 @@ const (
 	dataPacks = "datapacks" // the one folder in it that a server only reads
 )
 
-// Do does what req asks in world. content is what a write writes, of which
-// nothing is read before the write is known to be allowed; open gets the
-// size of what a list or a read returns, and says where it goes.
+// Do does what req asks in world. content is what a write writes, or an
+// Update, of which nothing is read before that is known to be allowed; open
+// gets the size of what a list or a read returns, and says where it goes.
 //
 // No link is followed and nothing but folders and regular files is opened:
 // a link can only be moved or removed. The names cblstk itself uses are
@@ -104,6 +108,8 @@ func do(world *os.Root, req Request, content io.Reader, open nodeapi.FileSink, l
 		return w.move(req.Path, req.To)
 	case OpRemove:
 		return w.remove(req.Path)
+	case OpApply:
+		return w.apply(content)
 	}
 	return fmt.Errorf("unknown file request %q", req.Op)
 }
@@ -118,14 +124,14 @@ type files struct {
 // uses.
 func (w files) allowed(req Request) error {
 	for _, p := range []nodeapi.FilePath{req.Path, req.To} {
-		if ReservedPath(p) {
+		if ReservedPath(p) && (req.Op != OpRead || p.String() != ModpackMarker) {
 			return fmt.Errorf("%w: %q is cblstk's own", nodeapi.ErrInvalidFilePath, p)
 		}
 	}
 	if !req.Running || req.Reads() {
 		return nil
 	}
-	if req.Op == OpMove || req.Op == OpRemove || slices.Contains(serverLists, req.Path.String()) {
+	if req.Op == OpMove || req.Op == OpRemove || req.Op == OpApply || slices.Contains(serverLists, req.Path.String()) {
 		return nodeapi.ErrRunning
 	}
 	return w.outsideWorlds(req.Path)
@@ -134,17 +140,23 @@ func (w files) allowed(req Request) error {
 // outsideWorlds refuses a path in a Minecraft world, unless it is in the
 // world's data packs.
 func (w files) outsideWorlds(p nodeapi.FilePath) error {
+	if w.inWorld(p) {
+		return nodeapi.ErrRunning
+	}
+	return nil
+}
+
+// inWorld reports whether p is in a Minecraft world, one of the folders worlds
+// included, but not in its data packs.
+func (w files) inWorld(p nodeapi.FilePath, worlds ...string) bool {
 	dir := "."
 	for name := range strings.SplitSeq(p.String(), "/") {
-		if _, err := w.world.Lstat(path.Join(dir, levelFile)); err == nil {
-			if name == dataPacks {
-				return nil
-			}
-			return nodeapi.ErrRunning
+		if _, err := w.world.Lstat(path.Join(dir, levelFile)); err == nil || slices.Contains(worlds, dir) {
+			return name != dataPacks
 		}
 		dir = path.Join(dir, name)
 	}
-	return nil
+	return false
 }
 
 // rootName is p as an os.Root names it.
@@ -222,7 +234,7 @@ func (w files) list(p nodeapi.FilePath) (nodeapi.FileList, error) {
 	}
 	var l nodeapi.FileList
 	for _, e := range entries {
-		if Reserved(e.Name()) {
+		if own(e.Name()) {
 			continue
 		}
 		if info, err := e.Info(); err == nil { // else it has just been removed

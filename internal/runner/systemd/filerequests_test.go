@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha512"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http/httputil"
@@ -92,6 +94,41 @@ func TestRunnerChangesFiles(t *testing.T) {
 		}
 	}
 	wantTree(t, f.world(3), map[string]string{"plugins/<b>.jar": "a", "mods/big.jar": big, "mods/empty": ""})
+}
+
+// TestRunnerAppliesAnUpdate, whose content is far more than a request line
+// holds, and gets why one is refused.
+func TestRunnerAppliesAnUpdate(t *testing.T) {
+	f := newFakeSystemd(t)
+	writeFiles(t, f.world(3), map[string]string{"dir/b": "b"})
+	want := map[string]string{"dir/b": "b", world.ModpackMarker: "newversi"}
+	var u world.Update
+	var contents strings.Builder
+	for i := range 500 {
+		name, content := fmt.Sprintf("config/a-rather-long-name-%d.toml", i), fmt.Sprintf("content %d", i)
+		u.Changes = append(u.Changes, world.Change{Path: filePath(t, name), Sum: fmt.Sprintf("%x", sha512.Sum512([]byte(content))), Size: int64(len(content))})
+		contents.WriteString(content)
+		want[name] = content
+	}
+	u.Version = "newversi"
+	apply := func(u world.Update, contents string) error {
+		content, err := u.Content(strings.NewReader(contents))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.runner().File(t.Context(), runner.Spec{ID: 3}, world.Request{Op: world.OpApply}, content, nil)
+	}
+
+	if err := apply(u, contents.String()); err != nil {
+		t.Fatalf("File: %v", err)
+	}
+	wantTree(t, f.world(3), want)
+
+	folder := world.Update{Version: "other", Changes: []world.Change{{Path: filePath(t, "dir"), Sum: fmt.Sprintf("%x", sha512.Sum512(nil))}}}
+	if err := apply(folder, ""); !errors.Is(err, nodeapi.ErrNotFile) {
+		t.Errorf("a folder in the way: %v, want ErrNotFile", err)
+	}
+	wantTree(t, f.world(3), want)
 }
 
 // TestRunnerFileRefusals is every answer a files unit gives: the node gets

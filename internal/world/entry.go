@@ -19,6 +19,10 @@ const (
 	// InstalledMarker, in a world directory, names the installer that last
 	// ran there: a start runs any other one first.
 	InstalledMarker = ".cblstk-installed"
+	// ModpackMarker, in a world directory, names the version of the modpack
+	// that the world was last updated to. A backup has it too, so that a
+	// restored world is known for what it is. A server's owner can read it.
+	ModpackMarker = ".cblstk-modpack"
 	// PartSuffix marks a file still being written. It is renamed into place
 	// once complete, so a write cut short never leaves half a file.
 	PartSuffix = ".cblstk-part"
@@ -30,6 +34,10 @@ func Reserved(name string) bool {
 	base := path.Base(name)
 	return base == TemplateMarker || base == InstalledMarker || strings.HasSuffix(base, PartSuffix)
 }
+
+// own reports whether base is a name that only cblstk gives to anything in a
+// world.
+func own(base string) bool { return Reserved(base) || base == ModpackMarker }
 
 // MarkTemplateCopied writes the template marker into world.
 func MarkTemplateCopied(world *os.Root) error {

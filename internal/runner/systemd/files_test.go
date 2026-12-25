@@ -265,7 +265,8 @@ func TestFilesClientRefusesAnotherVersion(t *testing.T) {
 		name     string
 		greeting string
 	}{
-		{name: "a newer version", greeting: "cblstk-files 3\n"},
+		{name: "an older version", greeting: "cblstk-files 3\n"},
+		{name: "a newer version", greeting: "cblstk-files 5\n"},
 		{name: "no greeting", greeting: ""},
 		{name: "a long line", greeting: strings.Repeat("x", 100)},
 	}
