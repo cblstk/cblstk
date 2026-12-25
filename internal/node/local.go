@@ -60,6 +60,7 @@ type config struct {
 
 	servers        string            // the directory every server's directory is in
 	installMax     int64             // bytes one jar may take; 0: installMaxBytes
+	packMax        int64             // bytes a modpack's files may take together; 0: nodeapi.MaxPackSize
 	installTimeout time.Duration     // 0: installTimeout
 	transport      http.RoundTripper // what downloads go through; nil: http.DefaultTransport
 
@@ -134,6 +135,7 @@ func open(ctx context.Context, r runner.Runner, cfg config) (*Local, error) {
 	cfg.backupMax = cmp.Or(cfg.backupMax, DefaultBackupMaxMB<<20)
 	cfg.saveTimeout = cmp.Or(cfg.saveTimeout, saveTimeout)
 	cfg.installMax = cmp.Or(cfg.installMax, installMaxBytes)
+	cfg.packMax = cmp.Or(cfg.packMax, nodeapi.MaxPackSize)
 	cfg.installTimeout = cmp.Or(cfg.installTimeout, installTimeout)
 	if cfg.free == nil {
 		cfg.free = freeSpace

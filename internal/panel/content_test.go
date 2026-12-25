@@ -1,6 +1,8 @@
 package panel
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -23,11 +26,15 @@ type release struct {
 	loader      string // "" for fabric
 	games       string // "" for 26.3, which the fixture's server has
 	file        string // "" for <project>-<day>.jar
+	pack        string // the index of the modpack it is, "" for none
 	needs       string // a project it requires
 	conflicts   string // a project it doesn't go with
 }
 
 func (r release) fileName() string {
+	if r.pack != "" {
+		return r.project + ".mrpack"
+	}
 	if r.file != "" {
 		return r.file
 	}
@@ -38,7 +45,21 @@ func (r release) url() string {
 	return "https://cdn.modrinth.com/data/" + r.project + "/versions/" + r.id + "/" + r.fileName()
 }
 
+// archive is the modpack's file: an archive with only its index.
+func (r release) archive() string {
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	f, _ := w.Create("modrinth.index.json") // a buffer never fails
+	_, _ = f.Write([]byte(r.pack))
+	_ = w.Close()
+	return b.String()
+}
+
 func (r release) json() map[string]any {
+	size := len(r.id)
+	if r.pack != "" {
+		size = len(r.archive())
+	}
 	channel, needs := r.channel, []map[string]any{}
 	if channel == "" {
 		channel = "release"
@@ -52,7 +73,7 @@ func (r release) json() map[string]any {
 		"id": r.id, "project_id": r.project, "version_number": "v" + r.id, "version_type": channel,
 		"date_published": fmt.Sprintf("2026-12-%02dT00:00:00Z", r.day), "dependencies": needs,
 		"files": []map[string]any{{
-			"url": r.url(), "filename": r.fileName(), "primary": true, "size": len(r.id),
+			"url": r.url(), "filename": r.fileName(), "primary": true, "size": size,
 			"hashes": map[string]string{"sha1": "5a1" + r.id, "sha512": sum512(r.id)},
 		}},
 	}
@@ -137,6 +158,17 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer = []any{map[string]any{"accepted": true, "user": map[string]any{"username": "ann"}}}
+	case strings.HasPrefix(path, "/version/"):
+		i := slices.IndexFunc(s.releases, func(v release) bool { return path == "/version/"+v.id })
+		if i < 0 {
+			http.NotFound(w, r)
+			return
+		}
+		answer = s.releases[i].json()
+	case strings.HasSuffix(path, ".mrpack"):
+		i := slices.IndexFunc(s.releases, func(v release) bool { return strings.HasSuffix(v.url(), path) })
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(s.releases[i].archive()))
+		return
 	case strings.HasPrefix(path, "/project/"):
 		if !slices.ContainsFunc(s.releases, func(v release) bool { return strings.Contains(path, v.project) }) {
 			http.NotFound(w, r)

@@ -54,8 +54,8 @@ func (c *Client) Categories(ctx context.Context, k Kind) ([]CategoryGroup, error
 		return nil, fmt.Errorf("categories on Modrinth: %w", err)
 	}
 	projectType := string(Mod) // plugins and data packs share those of mods
-	if k == ResourcePack {
-		projectType = string(ResourcePack)
+	if k == ResourcePack || k == Modpack {
+		projectType = string(k)
 	}
 	var groups []CategoryGroup
 	for _, raw := range all {

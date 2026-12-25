@@ -166,7 +166,7 @@ func stopTheRest(ctx context.Context, tx *sql.Tx, live map[int64]nodeapi.State, 
 // open from now if it has none.
 func keepLive(ctx context.Context, tx *sql.Tx, live map[int64]nodeapi.State, now string) error {
 	for id, state := range live {
-		if _, err := tx.ExecContext(ctx, `UPDATE servers SET state = ? WHERE id = ?`, state, id); err != nil {
+		if err := setState(ctx, tx, id, state); err != nil {
 			return fmt.Errorf("reconcile server %d: %w", id, err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO usage (server_id, started_at, mem_limit_mb)
@@ -177,6 +177,14 @@ func keepLive(ctx context.Context, tx *sql.Tx, live map[int64]nodeapi.State, now
 		}
 	}
 	return nil
+}
+
+// setState stores that server id is in state. One that runs has its modpack,
+// so it waits for none.
+func setState(ctx context.Context, tx *sql.Tx, id int64, state nodeapi.State) error {
+	_, err := tx.ExecContext(ctx, `UPDATE servers SET state = ?, pending_pack = iif(?, '', pending_pack) WHERE id = ?`,
+		state, state == nodeapi.StateRunning, id)
+	return err
 }
 
 // activeServers returns the state of every server in list that has a
@@ -218,7 +226,7 @@ func (s *Service) record(ctx context.Context, ev nodeapi.StateEvent) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }() // a no-op after Commit
-	if _, err := tx.ExecContext(ctx, `UPDATE servers SET state = ? WHERE id = ?`, ev.To, ev.ServerID); err != nil {
+	if err := setState(ctx, tx, ev.ServerID, ev.To); err != nil {
 		return err
 	}
 	at := ev.At.UTC().Format(timeFormat)

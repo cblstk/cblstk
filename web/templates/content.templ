@@ -30,27 +30,49 @@ templ Content(page ContentPage) {
 		@contentList(page.List)
 		<section class="settings">
 			<h2>Add from Modrinth</h2>
-			<form
-				id="content-search"
-				method="get"
-				action={ templ.URL(page.URL) }
-				role="search"
-				data-testid="content-search"
-				hx-get={ templ.URL(page.ResultsURL) }
-				hx-target="#content-results"
-				hx-swap="outerHTML"
-				hx-sync="this:replace"
-			>
-				<input type="hidden" name="kind" value={ page.Kind }/>
-				<label>
-					Search
-					<input type="search" name="q" value={ page.Query } maxlength="100" autocomplete="off"/>
-				</label>
-				<button type="submit">Search</button>
-			</form>
+			@contentSearch(page)
 		</section>
 		@Results(*page.Results)
 	}
+}
+
+// Modpacks finds the modpack that a new server is made of.
+templ Modpacks(page ContentPage) {
+	@Layout(page.Title+" - Cobblestack", nil) {
+		<p><a href="/servers/new">New server</a></p>
+		<h1>{ page.Title }</h1>
+		<p class="hint">
+			A modpack from Modrinth brings its mods, their settings, and the loader and Minecraft version they are made for.
+		</p>
+		if page.Error != "" {
+			<p class="error" role="alert" data-testid="content-error">{ page.Error }</p>
+		}
+		<section class="settings">
+			@contentSearch(page)
+		</section>
+		@Results(*page.Results)
+	}
+}
+
+templ contentSearch(page ContentPage) {
+	<form
+		id="content-search"
+		method="get"
+		action={ templ.URL(page.URL) }
+		role="search"
+		data-testid="content-search"
+		hx-get={ templ.URL(page.ResultsURL) }
+		hx-target="#content-results"
+		hx-swap="outerHTML"
+		hx-sync="this:replace"
+	>
+		<input type="hidden" name="kind" value={ page.Kind }/>
+		<label>
+			Search
+			<input type="search" name="q" value={ page.Query } maxlength="100" autocomplete="off"/>
+		</label>
+		<button type="submit">Search</button>
+	</form>
 }
 
 // ContentTask says what the node is doing with the server's files. It asks
@@ -227,7 +249,7 @@ templ filterChoices(v ResultsView) {
 templ resultRows(v ResultsView) {
 	<h3 data-testid="results-title">{ v.Title }</h3>
 	if len(v.Rows) == 0 {
-		<p data-testid="no-results">Nothing here for this server.</p>
+		<p data-testid="no-results">{ v.Nothing }</p>
 	}
 	<ul class="results">
 		for _, r := range v.Rows {
@@ -326,12 +348,25 @@ templ Offer(page OfferPage) {
 			if page.Install != nil {
 				@installOffer(page, *page.Install)
 			}
+			if page.Pack != nil {
+				@packOffer(*page.Pack)
+			}
 		</section>
 		@projectTabs(page.Tabs)
 		if page.About != nil {
 			@projectPart(*page.About)
 		}
 	}
+}
+
+templ packOffer(v PackOffer) {
+	if v.Unfinished != "" {
+		<p class="notice" role="status" data-testid="offer-unfinished">{ v.Unfinished }</p>
+	}
+	<form id="offer-install" method="get" action={ templ.URL(v.URL) } data-testid="offer-install">
+		<input type="hidden" name="pack" value={ v.Version }/>
+		<button type="submit">{ v.Button }</button>
+	</form>
 }
 
 templ installOffer(page OfferPage, v InstallOffer) {

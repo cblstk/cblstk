@@ -64,7 +64,7 @@ func (n *Local) installFiles(p placer, files []nodeapi.FileInstall) error {
 		}
 	}()
 	for _, f := range files {
-		file, err := n.stage(ctx, f.Content)
+		file, err := n.stage(ctx, f.Content.URL(), f.Content.SHA512(), n.cfg.installMax)
 		if err != nil {
 			return fmt.Errorf("download %s: %w", f.Content.URL(), err)
 		}
@@ -78,10 +78,11 @@ func (n *Local) installFiles(p placer, files []nodeapi.FileInstall) error {
 	return nil
 }
 
-// stage downloads c, checked, into a file without a name: it is gone once
-// it is closed, also by a crash.
-func (n *Local) stage(ctx context.Context, c nodeapi.Content) (file *os.File, err error) {
-	body, err := n.fetch(ctx, c.URL(), nodeapi.ContentDownloadable)
+// stage downloads the content at url, which hashes to sha512 and has at most
+// max bytes, into a file without a name: it is gone once it is closed, also
+// by a crash.
+func (n *Local) stage(ctx context.Context, url, sha512 string, max int64) (file *os.File, err error) {
+	body, err := n.fetch(ctx, url, nodeapi.ContentDownloadable)
 	if err != nil {
 		return nil, err
 	}
@@ -98,9 +99,13 @@ func (n *Local) stage(ctx context.Context, c nodeapi.Content) (file *os.File, er
 	if err := os.Remove(file.Name()); err != nil {
 		return nil, err
 	}
-	out := &capWriter{w: file, max: n.cfg.installMax, minFree: n.cfg.minFree, free: func() (uint64, error) { return n.cfg.free(n.cfg.backups) }}
-	_, err = io.Copy(out, n.checked(ctx, body, "sha512:"+c.SHA512()))
+	_, err = io.Copy(n.cap(file, max, n.cfg.backups), checked(ctx, body, "sha512:"+sha512, max))
 	return file, err
+}
+
+// cap is w for at most max bytes, as long as dir's filesystem has room.
+func (n *Local) cap(w io.Writer, max int64, dir string) io.Writer {
+	return &capWriter{w: w, max: max, minFree: n.cfg.minFree, free: func() (uint64, error) { return n.cfg.free(dir) }}
 }
 
 // placer puts downloaded files into a server's folders.

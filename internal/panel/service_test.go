@@ -114,6 +114,10 @@ func (f *fakeNode) InstallServer(_ context.Context, s nodeapi.Server, d nodeapi.
 	return f.task("install %d %s", s.ID, d.File())
 }
 
+func (f *fakeNode) InstallPack(_ context.Context, s nodeapi.Server, d nodeapi.Download, p nodeapi.Modpack) error {
+	return f.task("install %d %s and %d files of %s", s.ID, d.File(), len(p.Files()), p.URL())
+}
+
 func (f *fakeNode) DeleteServer(_ context.Context, s nodeapi.Server) error {
 	if f.onDelete != nil {
 		f.onDelete()

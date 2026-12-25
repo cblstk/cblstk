@@ -25,6 +25,10 @@ var (
 // defaultWorld is the world folder of a server that does not name one.
 const defaultWorld = "world"
 
+// NoServer stands for the server that is yet to be made in the methods that
+// look for content: they look for modpacks, and for admins only.
+const NoServer int64 = 0
+
 // Every method here needs owner or better, as those of files do: a mod is
 // code that runs on the server. Nothing about content is stored. What a
 // server has is what is in its folders, which Modrinth knows by its hashes.
@@ -209,7 +213,7 @@ func (sh shelf) install(v modrinth.Version, replaces string) (nodeapi.FileInstal
 // modrinthError is err, from a lookup, as an ErrModrinth unless it is an
 // answer.
 func modrinthError(err error) error {
-	return lookupError(err, ErrModrinth, modrinth.ErrNotFound, modrinth.ErrTooMuch, modrinth.ErrNoImage)
+	return lookupError(err, ErrModrinth, modrinth.ErrNotFound, modrinth.ErrTooMuch, modrinth.ErrNoImage, modrinth.ErrInvalidPack)
 }
 
 // Content returns server id's content of kind k, which is kept in files.
@@ -320,15 +324,26 @@ func (s *Service) ContentHistory(ctx context.Context, by Actor, id int64, k modr
 // ContentImage opens an image of Modrinth's, for whoever may see server id's
 // content. The caller closes it.
 func (s *Service) ContentImage(ctx context.Context, by Actor, id int64, i modrinth.Image) (modrinth.Picture, error) {
-	if _, err := s.targetOf(ctx, by, id, modrinth.ResourcePack); err != nil { // every server that has content takes one
+	k := modrinth.ResourcePack // every server that has content takes one
+	if id == NoServer {
+		k = modrinth.Modpack
+	}
+	if _, err := s.targetOf(ctx, by, id, k); err != nil {
 		return modrinth.Picture{}, err
 	}
 	p, err := s.modrinth.Image(ctx, i)
 	return p, modrinthError(err)
 }
 
-// targetOf is contentTarget for server id. by needs owner or better.
+// targetOf is contentTarget for server id. by needs owner or better, and
+// admin for modpacks, which are for NoServer alone.
 func (s *Service) targetOf(ctx context.Context, by Actor, id int64, k modrinth.Kind) (modrinth.Target, error) {
+	if id == NoServer && k == modrinth.Modpack {
+		if !by.Admin {
+			return modrinth.Target{}, ErrForbidden
+		}
+		return modrinth.Target{Kind: k}, nil
+	}
 	srv, err := s.allowed(ctx, by, id, RoleOwner)
 	if err != nil {
 		return modrinth.Target{}, err
@@ -340,6 +355,13 @@ func (s *Service) targetOf(ctx context.Context, by Actor, id int64, k modrinth.K
 // the newest release if that is "", or without a release the newest. Nothing
 // is changed.
 func (s *Service) OfferContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, project, version modrinth.ID) (Offer, error) {
+	if id == NoServer {
+		target, err := s.targetOf(ctx, by, id, k)
+		if err != nil {
+			return Offer{}, err
+		}
+		return s.offer(ctx, shelf{target: target}, project, version)
+	}
 	srv, err := s.allowed(ctx, by, id, RoleOwner)
 	if err != nil {
 		return Offer{}, err
@@ -374,7 +396,8 @@ func (s *Service) offer(ctx context.Context, sh shelf, project, version modrinth
 	have := sh.of(project)
 	o.Installed, o.Replaces = have.Version, have.File
 	var plan modrinth.Plan
-	if o.Version.ID != "" && sh.target.Kind != modrinth.ResourcePack {
+	alone := sh.target.Kind == modrinth.ResourcePack || sh.target.Kind == modrinth.Modpack
+	if o.Version.ID != "" && !alone {
 		if plan, err = s.modrinth.Plan(ctx, sh.target, o.Version, sh.versions()); err != nil {
 			return Offer{}, modrinthError(err)
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -93,7 +94,10 @@ func (c *Client) Search(ctx context.Context, t Target, s Search) (Found, error) 
 // facets is t and categories as a search filter: every group must match, by
 // any of its members.
 func facets(t Target, categories []Category) string {
-	groups := [][]string{{"versions:" + t.Game}}
+	var groups [][]string
+	if t.Game != "" {
+		groups = append(groups, []string{"versions:" + t.Game})
+	}
 	switch t.Kind {
 	case DataPack: // most are listed as mods too
 		groups = append(groups, []string{"categories:datapack"})
@@ -124,8 +128,9 @@ func (c *Client) History(ctx context.Context, project ID, t Target) ([]Version, 
 }
 
 func (c *Client) versions(ctx context.Context, project ID, t Target, changelogs bool) ([]Version, error) {
-	q := url.Values{
-		"loaders": {asJSON(t.loaders())}, "game_versions": {asJSON([]string{t.Game})}, "include_changelog": {strconv.FormatBool(changelogs)},
+	q := url.Values{"loaders": {asJSON(t.loaders())}, "include_changelog": {strconv.FormatBool(changelogs)}}
+	if t.Game != "" {
+		q.Set("game_versions", asJSON([]string{t.Game}))
 	}
 	var raw []rawVersion
 	if err := c.get(ctx, "/project/"+string(project)+"/version", q, &raw); err != nil {
@@ -133,13 +138,25 @@ func (c *Client) versions(ctx context.Context, project ID, t Target, changelogs 
 	}
 	var list []Version
 	for _, r := range raw {
-		v, ok := r.version()
-		if _, has := v.File(t.Kind); ok && has {
+		if v, ok := r.version(); ok && v.has(t.Kind) {
 			list = append(list, v)
 		}
 	}
 	slices.SortStableFunc(list, func(a, b Version) int { return b.Published.Compare(a.Published) })
 	return list, nil
+}
+
+// Version returns the version with this ID, or ErrNotFound.
+func (c *Client) Version(ctx context.Context, id ID) (Version, error) {
+	var raw rawVersion
+	if err := c.get(ctx, "/version/"+string(id), nil, &raw); err != nil {
+		return Version{}, fmt.Errorf("version %s on Modrinth: %w", id, err)
+	}
+	v, ok := raw.version()
+	if !ok {
+		return Version{}, fmt.Errorf("version %s on Modrinth: %w: %q", id, ErrInvalidID, raw.ID)
+	}
+	return v, nil
 }
 
 // Projects returns the projects with these IDs, by ID. One Modrinth does
@@ -184,7 +201,7 @@ func (c *Client) Latest(ctx context.Context, t Target, sums []string, releases b
 		return nil, fmt.Errorf("look up updates on Modrinth: %w", err)
 	}
 	for sum, v := range versions {
-		if _, ok := v.File(t.Kind); !ok {
+		if !v.has(t.Kind) {
 			delete(versions, sum)
 		}
 	}
@@ -268,6 +285,8 @@ type rawVersion struct {
 	Channel   Channel         `json:"version_type"`
 	Published time.Time       `json:"date_published"`
 	Changelog string          `json:"changelog"`
+	Loaders   []string        `json:"loaders"`
+	Games     []string        `json:"game_versions"`
 	Files     []rawFile       `json:"files"`
 	Needs     []rawDependency `json:"dependencies"`
 }
@@ -280,7 +299,8 @@ func (r rawVersion) version() (v Version, ok bool) {
 	if err != nil || projectErr != nil {
 		return Version{}, false
 	}
-	v = Version{ID: id, Project: project, Number: r.Number, Channel: r.Channel, Published: r.Published, Changelog: r.Changelog}
+	v = Version{ID: id, Project: project, Number: r.Number, Channel: r.Channel, Published: r.Published, Changelog: r.Changelog,
+		Loaders: r.Loaders, Games: r.Games, archive: r.archive()}
 	for _, raw := range r.Files {
 		if f, ok := raw.file(); ok {
 			v.files = append(v.files, f)
@@ -292,6 +312,17 @@ func (r rawVersion) version() (v Version, ok bool) {
 		}
 	}
 	return v, true
+}
+
+// archive is r's modpack: its main one, or else the first; zero if it has
+// none.
+func (r rawVersion) archive() archive {
+	packs := slices.DeleteFunc(slices.Clone(r.Files), func(f rawFile) bool { return path.Ext(f.Name) != ".mrpack" })
+	if len(packs) == 0 {
+		return archive{}
+	}
+	f := packs[max(0, slices.IndexFunc(packs, func(f rawFile) bool { return f.Primary }))]
+	return archive{url: f.URL, sha512: f.Hashes.SHA512, size: f.Size}
 }
 
 type rawFile struct {

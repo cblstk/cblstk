@@ -76,6 +76,7 @@ type ResultsView struct {
 	Pending string // GET: the ResultsView to show, not looked up yet; then the rest is empty
 	Error   string // why there is nothing; then the rest is empty
 	Title   string
+	Nothing string // what to say without rows
 	URL     string // GET kind, q and category: a fresh ResultsView
 	Filters []Filter
 	Rows    []ResultRow
@@ -122,6 +123,7 @@ type OfferPage struct {
 	Problem     string   // why there is nothing to install, if so
 	ProblemID   string   // which problem, for tests
 	Install     *InstallOffer
+	Pack        *PackOffer // in place of Install, for a modpack
 	Tabs        []Tab
 	Tab         string // the one that is shown, for the form
 	About       *AboutView
@@ -177,6 +179,14 @@ type InstallOffer struct {
 	// Unfinished says what of it is no finished release, "" if all is.
 	Unfinished string
 	Pack       bool // ask whether players may refuse it
+}
+
+// PackOffer leads to the form for a new server made of a modpack.
+type PackOffer struct {
+	URL        string // GET pack: the form
+	Version    string
+	Button     string
+	Unfinished string // that it is no finished release, "" if it is
 }
 
 // Need is a project that is installed along, in Version.

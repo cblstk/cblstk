@@ -206,7 +206,7 @@ func TestCreateServer(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/servers/3" {
 		t.Errorf("status %d to %q, want the new server's page", rec.Code, rec.Header().Get("Location"))
 	}
-	want := "[{Name:smp2 Loader:forge Game:26.3 JavaPath:/opt/java25/bin/java JavaArgs:[-Xss1M -Dx=y] Port:25567 MemLimitMB:4096 Owner:bob AcceptEULA:true AcceptUnstable:false}]"
+	want := "[{Name:smp2 Pack: Loader:forge Game:26.3 JavaPath:/opt/java25/bin/java JavaArgs:[-Xss1M -Dx=y] Port:25567 MemLimitMB:4096 Owner:bob AcceptEULA:true AcceptUnstable:false}]"
 	if got := fmt.Sprintf("%+v", p.created); got != want {
 		t.Errorf("created %s, want %s", got, want)
 	}
@@ -282,6 +282,9 @@ func TestCreateServer_Bare(t *testing.T) {
 		{name: "page by a user", method: "GET", path: "/servers/new", token: bobToken, wantCode: http.StatusForbidden},
 		{name: "versions by a user", method: "GET", path: "/servers/new/versions?loader=forge", token: bobToken, wantCode: http.StatusForbidden},
 		{name: "create by a user", token: bobToken, err: panel.ErrForbidden, wantCode: http.StatusForbidden},
+		{name: "no modpack", token: goodToken, give: url.Values{"pack": {"../x"}}, wantCode: http.StatusBadRequest},
+		{name: "page of no modpack", method: "GET", path: "/servers/new?pack=..%2Fx", token: goodToken, wantCode: http.StatusBadRequest},
+		{name: "page of a modpack by a user", method: "GET", path: "/servers/new?pack=pversio1", token: bobToken, wantCode: http.StatusForbidden},
 		{name: "unknown loader", token: goodToken, give: url.Values{"loader": {"quilt"}}, wantCode: http.StatusBadRequest},
 		{name: "oversized", token: goodToken, give: url.Values{"java_args": {strings.Repeat("x", maxForm)}}, wantCode: http.StatusBadRequest},
 		{name: "database down", token: goodToken, err: errors.New("disk on fire"), wantCode: http.StatusInternalServerError, wantLogs: "disk on fire"},

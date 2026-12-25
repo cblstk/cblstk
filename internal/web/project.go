@@ -206,15 +206,15 @@ func (a contentAsk) gallery(shots []modrinth.Shot) []templates.ShotView {
 func (a contentAsk) history(v *templates.AboutView, project modrinth.ID, versions []modrinth.Version) {
 	switch {
 	case len(versions) == 0:
-		v.Nothing = "It has no version for this server."
+		v.Nothing = "It has no version " + a.fitting() + "."
 	case len(versions) > shownVersions:
-		v.More = fmt.Sprintf("These are the newest %d of %d for this server. The others are in the list above.", shownVersions, len(versions))
+		v.More = fmt.Sprintf("These are the newest %d of %d %s. The others are in the list above.", shownVersions, len(versions), a.fitting())
 		versions = versions[:shownVersions]
 	}
 	left := shownNotes
 	for _, version := range versions {
 		view := templates.VersionView{
-			Pick:      templates.Link{Label: versionLabel(version), URL: a.projectURL(project, url.Values{fieldVersion: {string(version.ID)}, fieldTab: {tabVersions}})},
+			Pick:      templates.Link{Label: a.versionLabel(version), URL: a.projectURL(project, url.Values{fieldVersion: {string(version.ID)}, fieldTab: {tabVersions}})},
 			Published: version.Published.UTC().Format(dayLabel),
 		}
 		if left -= len(version.Changelog); left < 0 {
@@ -231,7 +231,7 @@ func (a contentAsk) imageURL(i modrinth.Image) string {
 	if i.Path() == "" {
 		return ""
 	}
-	return serverURL(a.srv.ID) + "/content/image?" + url.Values{fieldPath: {i.Path()}}.Encode()
+	return contentBase(a.srv.ID) + "/image?" + url.Values{fieldPath: {i.Path()}}.Encode()
 }
 
 // contentImage passes on an image of Modrinth's, so that a browser asks

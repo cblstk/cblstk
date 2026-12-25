@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
@@ -22,6 +21,9 @@ var (
 	// ErrOwnJar means a server was added with a jar of its own, which
 	// cblstk can't install or upgrade.
 	ErrOwnJar = errors.New("the server has a jar of its own")
+	// ErrPackPending means an upgrade of a server that is made of a modpack
+	// and has not run yet: there may be no more than half the pack.
+	ErrPackPending = errors.New("the server has to run once with its modpack first")
 )
 
 // Edit is a change to a server: nil leaves a value as it is.
@@ -114,10 +116,17 @@ func (s *Service) Edit(ctx context.Context, by Actor, id int64, e Edit) error {
 // install that. It must be newer than what from has, and stable unless e
 // accepts what is not.
 func (s *Service) upgrade(ctx context.Context, by Actor, from, to Server, e Edit) error {
-	to, r, err := s.lookUp(ctx, to, *e.Game)
-	if err != nil {
+	if err := s.installable(ctx, to); err != nil {
 		return err
 	}
+	if from.PendingPack != "" {
+		return ErrPackPending
+	}
+	r, err := s.loaders.Resolve(ctx, to.Software.Loader, *e.Game)
+	if err != nil {
+		return sourceError(err)
+	}
+	to.Software, to.Jar = r.Pinned, r.Download.File()
 	newer, err := s.loaders.Newer(ctx, from.Software, to.Software)
 	if err != nil {
 		return sourceError(err)
@@ -131,27 +140,33 @@ func (s *Service) upgrade(ctx context.Context, by Actor, from, to Server, e Edit
 	if err := s.storeEdit(ctx, by, from, to); err != nil {
 		return err
 	}
-	return s.node.InstallServer(ctx, to.spec(), r.Download)
+	return s.install(ctx, to, software{Resolved: r})
 }
 
 // RetryInstall installs server id's software again, stopped or crashed: the
 // loader's current build for the Minecraft version it has, stable or not:
-// whoever chose the version accepted that. by needs owner or better.
+// whoever chose the version accepted that. A server that waits for its
+// modpack gets that, with the very build it was to have. by needs owner or
+// better.
 func (s *Service) RetryInstall(ctx context.Context, by Actor, id int64) error {
 	err := s.alone(ctx, by, id, RoleOwner, func(srv Server) error {
-		srv, r, err := s.lookUp(ctx, srv, srv.Software.Game)
+		if err := s.installable(ctx, srv); err != nil {
+			return err
+		}
+		in, err := s.again(ctx, srv)
 		if err != nil {
 			return err
 		}
+		srv.Software, srv.Jar = in.Pinned, in.Download.File()
 		if err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 			if err := update(ctx, tx, srv); err != nil {
 				return err
 			}
-			return auditOn(ctx, tx, by, id, "server_install", srv.Software.String())
+			return auditOn(ctx, tx, by, id, "server_install", in.String())
 		}); err != nil {
 			return err
 		}
-		return s.node.InstallServer(ctx, srv.spec(), r.Download)
+		return s.install(ctx, srv, in)
 	})
 	if err != nil {
 		return fmt.Errorf("install server %d: %w", id, err)
@@ -159,29 +174,33 @@ func (s *Service) RetryInstall(ctx context.Context, by Actor, id int64) error {
 	return nil
 }
 
-// lookUp returns srv with its loader's current build for game, and what to
-// download for it, once srv can be installed: it has a loader, is stopped,
-// and has no task.
-func (s *Service) lookUp(ctx context.Context, srv Server, game string) (Server, loaders.Resolved, error) {
+// again looks up what to install on srv another time.
+func (s *Service) again(ctx context.Context, srv Server) (software, error) {
+	if srv.PendingPack == "" {
+		r, err := s.loaders.Resolve(ctx, srv.Software.Loader, srv.Software.Game)
+		return software{Resolved: r}, sourceError(err)
+	}
+	_, in, err := s.pack(ctx, srv.PendingPack, srv.Software.Build)
+	return in, err
+}
+
+// installable returns why srv can't be installed now, if so: it needs a
+// loader, to be stopped, and no task.
+func (s *Service) installable(ctx context.Context, srv Server) error {
 	if srv.Software.Loader == "" {
-		return Server{}, loaders.Resolved{}, ErrOwnJar
+		return ErrOwnJar
 	}
 	if !editable(srv.State) {
-		return Server{}, loaders.Resolved{}, ErrNotStopped
+		return ErrNotStopped
 	}
 	b, err := s.node.Backups(ctx, srv.ID)
 	if err != nil {
-		return Server{}, loaders.Resolved{}, err
+		return err
 	}
 	if b.Task != nodeapi.TaskNone {
-		return Server{}, loaders.Resolved{}, nodeapi.ErrBusy
+		return nodeapi.ErrBusy
 	}
-	r, err := s.loaders.Resolve(ctx, srv.Software.Loader, game)
-	if err != nil {
-		return Server{}, loaders.Resolved{}, sourceError(err)
-	}
-	srv.Software, srv.Jar = r.Pinned, r.Download.File()
-	return srv, r, nil
+	return nil
 }
 
 // editable reports whether a server in state st can be changed: it has no

@@ -7,10 +7,10 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> **Status:** early development, before 1.0. Milestones M0 to M6 are done, M6 checked on a
-> Raspberry Pi 5; the latest release is v0.7.1, with the first two parts of M7: mods and packs
-> from Modrinth, and pages about each. Update if yours is older than v0.5.3, a
-> [security fix](#updating). Next are modpacks. See the [roadmap](#roadmap).
+> **Status:** early development, before 1.0. Milestones M0 to M7 are done, M7 checked on a
+> Raspberry Pi 5; the latest release is v0.7.2, which completes M7: mods, packs and modpacks
+> from Modrinth. Update if yours is older than v0.5.3, a [security fix](#updating). See the
+> [roadmap](#roadmap).
 
 What works today:
 
@@ -19,7 +19,7 @@ What works today:
 - **Files:** browse, edit, upload and download a server's files, and set `server.properties` in
 	a form
 - **Mods and packs:** find, install, update and remove mods, plugins and data packs from
-	[Modrinth](https://modrinth.com), and choose a resource pack
+	[Modrinth](https://modrinth.com), choose a resource pack, and create a server from a modpack
 - **Users:** local accounts, two-factor login and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
@@ -27,7 +27,7 @@ What works today:
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
 	on loopback or on a Unix socket, behind a TLS reverse proxy
 
-Not there yet: Modrinth modpacks, OIDC login and a Docker image.
+Not there yet: OIDC login and a Docker image.
 
 ## Targets
 
@@ -249,6 +249,19 @@ from [Modrinth](https://modrinth.com).
 - **The resource pack** is a setting in `server.properties`. Players download it from Modrinth
 	when they join, and you choose whether they may refuse it
 
+**A modpack** makes a new server: on the New server page an admin follows Make it from a modpack,
+searches, picks a version on the pack's page and fills in the usual form. The pack decides the
+loader and the Minecraft version. cblstk downloads its mods, checks each against its hash, and
+adds the settings the pack brings; what only players need is left out.
+
+- **Players need the pack too**, in most cases: they install the same version in their launcher
+- **Memory:** packs want more than a plain server. Their pages often say how much
+- **If the install fails**, Retry on the server's page installs the same version again. The first
+	start ends that: from then on the server is like any other, and so its files are yours to change
+- **Not every pack works.** One with files from outside Modrinth is refused, and so is one for a
+	loader cblstk doesn't install, such as Quilt. A pack is at most 1 GiB, and 4 GiB with
+	all its files. cblstk doesn't update a server to a newer version of its pack
+
 Two things to know:
 
 - **Modrinth sees your files' hashes.** cblstk keeps no list of what it installed: it asks
@@ -382,8 +395,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless   # or the version your servers need
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.1/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.1/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.2/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.2/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -451,7 +464,7 @@ why one failed.
 ### Updating
 
 ```sh
-sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.7.1
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.7.2
 ```
 
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
@@ -502,7 +515,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M4](docs/plans/M4.md) | Backups, server stats, servers that sleep when empty and wake on join | done, released as v0.4.0; v0.4.1 and v0.4.2 fix live backups and the backup buttons |
 | [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | done, released as v0.5.0; v0.5.2 fixes deleting servers on a system install; v0.5.3 is a security fix |
 | [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | done, released as v0.6.0 |
-| [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then fuller project pages (v0.7.1) and modpacks (v0.7.2) | in progress: the first two parts are released as v0.7.0 and v0.7.1 |
+| [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then fuller project pages (v0.7.1) and modpacks (v0.7.2) | done, released as v0.7.0, v0.7.1 and v0.7.2 |
 | M8 | OIDC login (Forgejo) | later |
 | M9 | A Docker image | later |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |

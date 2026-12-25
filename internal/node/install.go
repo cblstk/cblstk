@@ -37,13 +37,18 @@ const (
 // one of the same name only once it is whole and its hash is right. Backups
 // reports how it went.
 func (n *Local) InstallServer(_ context.Context, s nodeapi.Server, d nodeapi.Download) error {
+	return n.startInstall(s, func() error { return n.install(s.Dir, d) })
+}
+
+// startInstall starts work, an install, on s.
+func (n *Local) startInstall(s nodeapi.Server, work func() error) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	srv, err := n.idleServer(s.ID)
 	if err != nil {
 		return fmt.Errorf("install server %d: %w", s.ID, err)
 	}
-	n.startTask(srv, nodeapi.TaskInstall, nodeapi.BackupName{}, func() error { return n.install(s.Dir, d) })
+	n.startTask(srv, nodeapi.TaskInstall, nodeapi.BackupName{}, work)
 	return nil
 }
 
@@ -62,7 +67,7 @@ func (n *Local) install(dir string, d nodeapi.Download) (err error) {
 		return err
 	}
 	defer func() { _ = body.Close() }()
-	if err := world.CopyFile(root, d.File(), 0o600, time.Now(), n.checked(ctx, body, d.Hash())); err != nil {
+	if err := world.CopyFile(root, d.File(), 0o600, time.Now(), checked(ctx, body, d.Hash(), n.cfg.installMax)); err != nil {
 		return fmt.Errorf("download %s: %w", d.URL(), err)
 	}
 	return acceptEULA(root)
@@ -132,10 +137,10 @@ func checkRedirect(allowed func(*url.URL) bool) func(*http.Request, []*http.Requ
 	}
 }
 
-// checked is body, a download until ctx ends, as long as it is within the
-// cap and hashes to want.
-func (n *Local) checked(ctx context.Context, body io.Reader, want string) io.Reader {
-	return &checkedReader{r: body, cut: ctx.Err, left: n.cfg.installMax, want: want, sum: newHash(want)}
+// checked is body, a download until ctx ends, as long as it has at most max
+// bytes and hashes to want.
+func checked(ctx context.Context, body io.Reader, want string, max int64) io.Reader {
+	return &checkedReader{r: body, cut: ctx.Err, left: max, want: want, sum: newHash(want)}
 }
 
 // newHash is the hash want is of: SHA-1, SHA-512, or else SHA-256.

@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/metadata"
 )
 
 // Where Forge and NeoForge publish their installers.
@@ -120,9 +122,28 @@ func (c *Client) pinForge(ctx context.Context, game string) (build, error) {
 	if err != nil {
 		return build{}, err
 	}
-	b := builds[game]
+	return c.forgeDownload(ctx, game, builds[game])
+}
+
+// exactForge is Forge's build id for game. It is stable if Forge recommends
+// it, which it does for one build of a version at most.
+func (c *Client) exactForge(ctx context.Context, game, id string) (build, error) {
+	builds, err := c.forgeBuilds(ctx)
+	if err != nil {
+		return build{}, err
+	}
+	b := build{id: id, channel: Unrecommended}
+	if builds[game] == (build{id: id, channel: Stable}) {
+		b.channel = Stable
+	}
+	return c.forgeDownload(ctx, game, b)
+}
+
+// forgeDownload is b with the URL and hash of its installer for game.
+func (c *Client) forgeDownload(ctx context.Context, game string, b build) (build, error) {
 	path := forgeDir + game + "-" + b.id + "/" + forgeInstaller(game, b.id)
 	b.url = forgeMaven + path
+	var err error
 	b.hash, err = c.sha1(ctx, c.ForgeMaven+path)
 	return b, err
 }
@@ -132,9 +153,27 @@ func (c *Client) pinNeoForge(ctx context.Context, game string) (build, error) {
 	if err != nil {
 		return build{}, err
 	}
-	b := builds[game]
+	return c.neoForgeDownload(ctx, builds[game])
+}
+
+// exactNeoForge is NeoForge's build id, if it is one for game.
+func (c *Client) exactNeoForge(ctx context.Context, game, id string) (build, error) {
+	of, beta, ok := neoForgeGame(id)
+	if !ok || of != game {
+		return build{}, fmt.Errorf("neoforge %q is not for Minecraft %q: %w", id, game, ErrNoBuild)
+	}
+	b := build{id: id, channel: Stable}
+	if beta {
+		b.channel = Beta
+	}
+	return c.neoForgeDownload(ctx, b)
+}
+
+// neoForgeDownload is b with the URL and hash of its installer.
+func (c *Client) neoForgeDownload(ctx context.Context, b build) (build, error) {
 	path := neoForgeDir + b.id + "/" + neoForgeInstaller(b.id)
 	b.url = neoForgeMaven + path
+	var err error
 	b.hash, err = c.sha1(ctx, c.NeoForgeMaven+path)
 	return b, err
 }
@@ -156,6 +195,9 @@ func neoForgeInstaller(build string) string { return "neoforge-" + build + "-ins
 // nodeapi.ParseDownload takes it.
 func (c *Client) sha1(ctx context.Context, url string) (string, error) {
 	data, err := c.site.Get(ctx, url+".sha1")
+	if errors.Is(err, metadata.ErrNotFound) {
+		return "", fmt.Errorf("the maven has no such build: %w: %w", ErrNoBuild, err)
+	}
 	if err != nil {
 		return "", err
 	}

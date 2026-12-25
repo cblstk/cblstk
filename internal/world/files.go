@@ -118,7 +118,7 @@ type files struct {
 // uses.
 func (w files) allowed(req Request) error {
 	for _, p := range []nodeapi.FilePath{req.Path, req.To} {
-		if slices.ContainsFunc(strings.Split(p.String(), "/"), Reserved) {
+		if ReservedPath(p) {
 			return fmt.Errorf("%w: %q is cblstk's own", nodeapi.ErrInvalidFilePath, p)
 		}
 	}

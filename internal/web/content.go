@@ -45,6 +45,7 @@ const (
 // kindLabels name the kinds of content, as a server's page of it does.
 var kindLabels = map[modrinth.Kind]string{
 	modrinth.Mod: "Mods", modrinth.Plugin: "Plugins", modrinth.DataPack: "Data packs", modrinth.ResourcePack: "Resource pack",
+	modrinth.Modpack: "Modpacks",
 }
 
 // noContent says that a server has nothing of a kind.
@@ -59,26 +60,48 @@ var sideLabels = map[modrinth.Side]string{
 	modrinth.SidePlayers: "mostly for players", modrinth.SideBoth: "players need it too",
 }
 
+// packsURL is where a modpack is found for a new server. Its pages are those
+// of a server's content, without a server.
+const packsURL = "/servers/new/modpacks"
+
+// contentBase is where the pages about server id's content are, or about
+// modpacks for panel.NoServer.
+func contentBase(id int64) string {
+	if id == panel.NoServer {
+		return packsURL
+	}
+	return serverURL(id) + "/content"
+}
+
 // contentURL is the address of a page about server id's content of kind k.
 func contentURL(id int64, page string, k modrinth.Kind, more url.Values) string {
 	q := url.Values{fieldKind: {string(k)}}
 	for name, v := range more {
 		q[name] = v
 	}
-	return serverURL(id) + "/content" + page + "?" + q.Encode()
+	return contentBase(id) + page + "?" + q.Encode()
 }
 
-// contentAsk is a request about a server's content, from its owner.
+// contentAsk is a request about a server's content, from its owner, or about
+// modpacks, from an admin.
 type contentAsk struct {
-	srv  panel.Server
+	srv  panel.Server // zero for modpacks, as panel.NoServer is
 	kind modrinth.Kind
 	form url.Values // the form, or the query of a page
 }
 
 // askContent reads a request about the content of the server in the path. A
 // page that names no kind is about the first. It answers itself, with ok
-// false, whoever may not ask, and a kind the server does not take.
+// false, whoever may not ask, and a kind the server does not take. A path
+// without a server is about modpacks.
 func (p *pages) askContent(w http.ResponseWriter, r *http.Request) (a contentAsk, ok bool) {
+	if r.PathValue("id") == "" {
+		if !actor(r).Admin { // the page alone asks the panel nothing
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return a, false
+		}
+		return contentAsk{kind: modrinth.Modpack, form: r.URL.Query()}, true
+	}
 	if a.srv, ok = p.owned(w, r); !ok {
 		return a, false
 	}
@@ -225,7 +248,7 @@ func searchURL(a contentAsk, sub string, n int) string {
 }
 
 // resultsURL is where a page about server id's content gets results from.
-func resultsURL(id int64) string { return serverURL(id) + "/content/results" }
+func resultsURL(id int64) string { return contentBase(id) + "/results" }
 
 // resultPage is the page of results that form asks for, from 1.
 func resultPage(form url.Values) int {
@@ -237,7 +260,7 @@ func resultPage(form url.Values) int {
 }
 
 func resultsView(a contentAsk, found panel.ContentFound) *templates.ResultsView {
-	v := &templates.ResultsView{Title: "Most popular", URL: resultsURL(a.srv.ID), Filters: filters(found.Groups, a.form[fieldCategory])}
+	v := &templates.ResultsView{Title: "Most popular", Nothing: "Nothing here " + a.fitting() + ".", URL: resultsURL(a.srv.ID), Filters: filters(found.Groups, a.form[fieldCategory])}
 	if a.form.Get(fieldQuery) != "" {
 		v.Title = "Results"
 	}
@@ -322,12 +345,15 @@ func count(n int) string {
 // renderContent writes the page of a's kind of content with status, and
 // what page says already: of the last change, or of a search.
 func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int, a contentAsk, page templates.ContentPage) {
-	page.Server = templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}
-	page.Title, page.Kind, page.URL = kindLabels[a.kind], string(a.kind), serverURL(a.srv.ID)+"/content"
-	page.Running, page.ResultsURL = a.srv.State.Active(), resultsURL(a.srv.ID)
+	page.Title, page.Kind, page.URL, page.ResultsURL = kindLabels[a.kind], string(a.kind), contentBase(a.srv.ID), resultsURL(a.srv.ID)
 	if page.Results == nil { // Modrinth can take a while: the page asks for them
 		page.Results = &templates.ResultsView{Pending: contentURL(a.srv.ID, "/results", a.kind, nil)}
 	}
+	if a.kind == modrinth.Modpack {
+		render(w, r, p.log, status, templates.Modpacks(page))
+		return
+	}
+	page.Server, page.Running = templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, a.srv.State.Active()
 	for _, k := range modrinth.Kinds(a.srv.Software.Loader) {
 		page.Kinds = append(page.Kinds, templates.Tab{Link: templates.Link{Label: kindLabels[k], URL: contentURL(a.srv.ID, "", k, nil)}, Current: k == a.kind})
 	}
@@ -422,6 +448,33 @@ func versionLabel(v modrinth.Version) string {
 	return fmt.Sprintf("%s (%s)", v.Number, v.Channel)
 }
 
+// versionLabel is versionLabel, for a modpack with what it runs on: a server
+// has that already.
+func (a contentAsk) versionLabel(v modrinth.Version) string {
+	if a.kind != modrinth.Modpack || len(v.Games) == 0 {
+		return versionLabel(v)
+	}
+	var names []string
+	for _, l := range loaders.All() {
+		if slices.Contains(v.Loaders, string(l)) {
+			names = append(names, loaderLabels[l])
+		}
+	}
+	games := v.Games[0]
+	if last := v.Games[len(v.Games)-1]; last != games {
+		games += " to " + last
+	}
+	return versionLabel(v) + " - " + strings.Join(append(names, games), " ")
+}
+
+// fitting says what content a looks for, after "nothing" or the like.
+func (a contentAsk) fitting() string {
+	if a.kind == modrinth.Modpack {
+		return "that cblstk can install"
+	}
+	return "for this server"
+}
+
 // contentTask reads what the node is doing with the files of a's server.
 func (p *pages) contentTask(r *http.Request, a contentAsk) templates.ContentTaskView {
 	b, err := p.panel.Backups(r.Context(), actor(r), a.srv.ID)
@@ -450,19 +503,26 @@ func (p *pages) contentStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func offerPage(a contentAsk, o panel.Offer) templates.OfferPage {
-	software := loaderLabels[a.srv.Software.Loader] + " " + a.srv.Software.Game
 	page := templates.OfferPage{
 		Server: templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, Back: templates.Link{Label: kindLabels[a.kind], URL: contentURL(a.srv.ID, "", a.kind, nil)},
 		Project: projectLink(o.Project), Icon: a.imageURL(o.Project.Icon), Description: o.Project.Description, Side: sideLabels[o.Project.Side],
 		Tabs: projectTabs(a, o.Project.ID), Tab: a.form.Get(fieldTab),
-		Kind: string(a.kind), ID: string(o.Project.ID), URL: serverURL(a.srv.ID) + "/content/offer",
+		Kind: string(a.kind), ID: string(o.Project.ID), URL: contentBase(a.srv.ID) + "/offer",
+	}
+	if a.kind == modrinth.Modpack {
+		page.Server = templates.Link{Label: "New server", URL: newServerURL}
 	}
 	for _, v := range o.Versions {
-		page.Versions = append(page.Versions, templates.Option{Value: string(v.ID), Label: versionLabel(v), Selected: v.ID == o.Version.ID})
+		page.Versions = append(page.Versions, templates.Option{Value: string(v.ID), Label: a.versionLabel(v), Selected: v.ID == o.Version.ID})
 	}
+	software := loaderLabels[a.srv.Software.Loader] + " " + a.srv.Software.Game
 	switch {
+	case len(o.Versions) == 0 && a.kind == modrinth.Modpack:
+		page.ProblemID, page.Problem = "offer-nothing", "It has nothing "+a.fitting()+"."
 	case len(o.Versions) == 0:
 		page.ProblemID, page.Problem = "offer-nothing", "It has nothing for "+software+"."
+	case a.kind == modrinth.Modpack:
+		page.Pack = packOffer(o.Version)
 	case o.Version.ID == o.Installed.ID:
 		page.ProblemID, page.Problem = "offer-installed", "The server has this version."
 	default:
@@ -470,6 +530,15 @@ func offerPage(a contentAsk, o panel.Offer) templates.OfferPage {
 		page.Install.Unfinished = unfinished(o, software)
 	}
 	return page
+}
+
+// packOffer leads to the form for a new server made of v.
+func packOffer(v modrinth.Version) *templates.PackOffer {
+	offer := &templates.PackOffer{URL: newServerURL, Version: string(v.ID), Button: "Make a server of " + versionLabel(v)}
+	if v.Channel != modrinth.Release {
+		offer.Unfinished = "Its author calls this version " + aChannel(v.Channel) + ". It may have serious bugs."
+	}
+	return offer
 }
 
 // unfinished says what of o its authors do not call finished, "" if they do.

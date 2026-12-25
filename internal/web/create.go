@@ -9,13 +9,18 @@ import (
 	"strings"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
+// newServerURL is the form for a new server.
+const newServerURL = "/servers/new"
+
 // The new server form's fields.
 const (
+	fieldPack     = "pack" // the version of a modpack, in place of a loader and a version
 	fieldName     = "name"
 	fieldLoader   = "loader"
 	fieldVersion  = "version"
@@ -37,23 +42,46 @@ var loaderLabels = map[loaders.Loader]string{
 	loaders.Forge: "Forge", loaders.NeoForge: "NeoForge",
 }
 
-// newServer writes the form for a new server, for the loader in the query,
-// or Vanilla. Like the panel, it answers admins only.
-func (p *pages) newServer(w http.ResponseWriter, r *http.Request) {
-	loader := loaders.Vanilla
-	if raw := r.URL.Query().Get(fieldLoader); raw != "" {
-		var err error
-		if loader, err = loaders.ParseLoader(raw); err != nil {
-			http.Error(w, "unknown loader", http.StatusBadRequest)
-			return
+// base is what a new server is made of: a version of a modpack, or without
+// one a loader.
+type base struct {
+	pack   modrinth.ID
+	loader loaders.Loader
+}
+
+// readBase reads the base in form. It answers one that can't be itself, with
+// ok false.
+func readBase(w http.ResponseWriter, form url.Values) (b base, ok bool) {
+	var err error
+	if raw := form.Get(fieldPack); raw != "" {
+		if b.pack, err = modrinth.ParseID(raw); err != nil {
+			http.Error(w, "not a modpack", http.StatusBadRequest)
 		}
+		return b, err == nil
+	}
+	if b.loader, err = loaders.ParseLoader(form.Get(fieldLoader)); err != nil {
+		http.Error(w, "unknown loader", http.StatusBadRequest)
+	}
+	return b, err == nil
+}
+
+// newServer writes the form for a new server, of the modpack or for the
+// loader in the query, or Vanilla. Like the panel, it answers admins only.
+func (p *pages) newServer(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if q.Get(fieldLoader) == "" {
+		q.Set(fieldLoader, string(loaders.Vanilla))
+	}
+	b, ok := readBase(w, q)
+	if !ok {
+		return
 	}
 	port, err := p.panel.FreePort(r.Context(), actor(r))
 	if err != nil {
 		fail(w, r, p.log, err)
 		return
 	}
-	p.renderNewServer(w, r, http.StatusOK, loader, url.Values{
+	p.renderNewServer(w, r, http.StatusOK, b, url.Values{
 		fieldMemory: {strconv.Itoa(defaultMemMB)}, fieldPort: {strconv.Itoa(port)}, fieldJava: {"java"},
 	}, nil)
 }
@@ -79,13 +107,12 @@ func (p *pages) createServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := r.PostForm
-	loader, err := loaders.ParseLoader(form.Get(fieldLoader))
-	if err != nil {
-		http.Error(w, "unknown loader", http.StatusBadRequest)
+	b, ok := readBase(w, form)
+	if !ok {
 		return
 	}
 	srv, err := p.panel.Create(r.Context(), actor(r), panel.CreateServer{
-		Name: form.Get(fieldName), Loader: loader, Game: form.Get(fieldVersion),
+		Name: form.Get(fieldName), Pack: b.pack, Loader: b.loader, Game: form.Get(fieldVersion),
 		JavaPath: strings.TrimSpace(form.Get(fieldJava)), JavaArgs: strings.Fields(form.Get(fieldJavaArgs)),
 		Port: formInt(form, fieldPort), MemLimitMB: formInt(form, fieldMemory),
 		Owner: strings.TrimSpace(form.Get(fieldOwner)), AcceptEULA: form.Get(fieldEULA) == "yes",
@@ -104,7 +131,7 @@ func (p *pages) createServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.log.Warn("create a server", "err", err)
-	p.renderNewServer(w, r, status, loader, form, problems)
+	p.renderNewServer(w, r, status, b, form, problems)
 }
 
 // formInt reads a whole number from form, or -1, which the panel refuses
@@ -126,6 +153,10 @@ var serverErrors = []struct {
 }{
 	{panel.ErrEULA, http.StatusBadRequest, "Accept the Minecraft EULA to create a server."},
 	{loaders.ErrNoBuild, http.StatusBadRequest, "The loader has no build for that Minecraft version. Pick another version."},
+	{modrinth.ErrInvalidPack, http.StatusBadRequest, ""},
+	{modrinth.ErrNotFound, http.StatusBadRequest, "Modrinth doesn't have that modpack any more."},
+	{panel.ErrModrinth, http.StatusBadGateway, "Modrinth can't be read right now. Try again in a few minutes."},
+	{panel.ErrPackPending, http.StatusConflict, "Start the server once before you upgrade it: only then all of its modpack is there."},
 	{panel.ErrUnstable, http.StatusBadRequest, "That version has no stable build yet. Tick the box under it to install an unstable one, or pick another version."},
 	{panel.ErrUserNotFound, http.StatusBadRequest, "No user has that name."},
 	{panel.ErrNameTaken, http.StatusConflict, ""},
@@ -159,22 +190,59 @@ func serverError(err error) (int, []string) {
 	return 0, nil
 }
 
-// renderNewServer writes the form with the values in form.
-func (p *pages) renderNewServer(w http.ResponseWriter, r *http.Request, status int, loader loaders.Loader, form url.Values, problems []string) {
-	software, ok := p.software(w, r, loader, form.Get(fieldVersion))
+// renderNewServer writes the form for a server made of b, with the values in
+// form.
+func (p *pages) renderNewServer(w http.ResponseWriter, r *http.Request, status int, b base, form url.Values, problems []string) {
+	page := templates.NewServerPage{
+		PacksURL: packsURL, Problems: problems,
+		Name: form.Get(fieldName), Owner: form.Get(fieldOwner), EULA: form.Get(fieldEULA) == "yes",
+		Machine: machineView(form.Get),
+	}
+	if b.pack != "" {
+		pack, packStatus, problems, err := p.packView(r, b.pack)
+		if err != nil {
+			fail(w, r, p.log, err)
+			return
+		}
+		page.Pack = pack
+		if len(page.Problems) == 0 && len(problems) > 0 {
+			status, page.Problems = packStatus, problems
+		}
+		render(w, r, p.log, status, templates.NewServer(page))
+		return
+	}
+	software, ok := p.software(w, r, b.loader, form.Get(fieldVersion))
 	if !ok {
 		return
 	}
 	software.Accepted = form.Get(fieldUnstable) == "yes"
-	page := templates.NewServerPage{
-		Software: software, Problems: problems,
-		Name: form.Get(fieldName), Owner: form.Get(fieldOwner), EULA: form.Get(fieldEULA) == "yes",
-		Machine: machineView(form.Get),
-	}
+	page.Software = software
 	for _, l := range loaders.All() {
-		page.Loaders = append(page.Loaders, templates.Option{Value: string(l), Label: loaderLabels[l], Selected: l == loader})
+		page.Loaders = append(page.Loaders, templates.Option{Value: string(l), Label: loaderLabels[l], Selected: l == b.loader})
 	}
 	render(w, r, p.log, status, templates.NewServer(page))
+}
+
+// packView says what a server made of version runs. If that can't be, the
+// view has only the version, and problems say why, with the status that
+// calls for. err is any other failure.
+func (p *pages) packView(r *http.Request, version modrinth.ID) (v *templates.NewPackView, status int, problems []string, err error) {
+	v = &templates.NewPackView{Version: string(version)}
+	o, err := p.panel.OfferPack(r.Context(), actor(r), version)
+	if err != nil {
+		if status, problems = serverError(err); status == 0 {
+			return nil, 0, nil, err
+		}
+		p.log.Warn("look up a modpack", "version", version, "err", err)
+		return v, status, problems, nil
+	}
+	a := contentAsk{kind: modrinth.Modpack}
+	v.Pack = templates.Link{
+		Label: o.Project.Title + " " + versionLabel(o.Version), URL: a.projectURL(o.Project.ID, url.Values{fieldVersion: {string(version)}}),
+	}
+	v.Icon, v.Software = a.imageURL(o.Project.Icon), softwareLabel(o.Software)
+	v.Java = p.needsJava(r, o.Software.Game)
+	return v, 0, nil, nil
 }
 
 // software is the versions of loader to choose from, with version chosen if

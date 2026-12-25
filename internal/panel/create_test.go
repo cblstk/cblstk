@@ -48,6 +48,18 @@ func (f *fakeLoaders) Resolve(_ context.Context, l loaders.Loader, game string) 
 	return loaders.Resolved{Pinned: p, Download: d, Channel: cmp.Or(f.channel, loaders.Stable)}, err
 }
 
+// Pin has every build of the games, and none that starts with "no".
+func (f *fakeLoaders) Pin(ctx context.Context, l loaders.Loader, game, build string) (loaders.Resolved, error) {
+	if strings.HasPrefix(build, "no") {
+		return loaders.Resolved{}, loaders.ErrNoBuild
+	}
+	exact := *f
+	exact.build, exact.channel = build, loaders.Beta // as Create takes from a pack
+	r, err := exact.Resolve(ctx, l, game)
+	f.asked = exact.asked
+	return r, err
+}
+
 // Newer goes by the order of games, then by the build.
 func (f *fakeLoaders) Newer(_ context.Context, from, to loaders.Pinned) (bool, error) {
 	older, newer := slices.Index(f.games, from.Game), slices.Index(f.games, to.Game)

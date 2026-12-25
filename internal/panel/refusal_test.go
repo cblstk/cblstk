@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
@@ -27,6 +28,7 @@ func TestRefusal(t *testing.T) {
 		{name: "busy", give: fmt.Errorf("delete server 1: %w", nodeapi.ErrBusy), want: nodeapi.ErrBusy.Error()},
 		{name: "not newer", give: fmt.Errorf("edit: %w", fmt.Errorf("%w: fabric 26.4 7", ErrNotNewer)), want: ErrNotNewer.Error() + ": fabric 26.4 7"},
 		{name: "not found", give: fmt.Errorf("server 9: %w", ErrNotFound), want: "server not found"},
+		{name: "why not a pack", give: fmt.Errorf("create: %w", fmt.Errorf("%w: file %q", modrinth.ErrInvalidPack, "a")), want: modrinth.ErrInvalidPack.Error() + `: file "a"`},
 		{name: "forbidden", give: ErrOwnerRole, want: ErrForbidden.Error()},
 	}
 	for _, tt := range tests {
@@ -37,7 +39,7 @@ func TestRefusal(t *testing.T) {
 			}
 		})
 	}
-	for _, err := range []error{ErrEULA, ErrUserNotFound, ErrNameTaken, ErrPortTaken, ErrDirTaken, ErrNotConfirmed, ErrOwnJar, ErrNotText,
+	for _, err := range []error{ErrEULA, ErrUserNotFound, ErrNameTaken, ErrPortTaken, ErrDirTaken, ErrNotConfirmed, ErrOwnJar, ErrPackPending, ErrNotText,
 		nodeapi.ErrRunning, nodeapi.ErrInvalidFilePath, nodeapi.ErrNoFile, nodeapi.ErrNotFile, nodeapi.ErrNotFolder,
 		nodeapi.ErrFileExists, nodeapi.ErrFileChanged, nodeapi.ErrFileTooBig, nodeapi.ErrNoSpace} {
 		if got, ok := Refusal(fmt.Errorf("x: %w", err)); !ok || got != err.Error() {

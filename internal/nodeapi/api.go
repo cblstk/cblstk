@@ -44,6 +44,11 @@ type API interface {
 	// installed. Backups says how it went.
 	InstallServer(ctx context.Context, s Server, d Download) error
 
+	// InstallPack is InstallServer for a new server made from the modpack
+	// p. The jar comes last: without it the server can't start, and with it
+	// nothing of p is installed again.
+	InstallPack(ctx context.Context, s Server, d Download, p Modpack) error
+
 	// InstallFiles starts downloading files into s's folders, and returns.
 	// Nothing in s changes until every download is whole and has its hash.
 	// A running server gets new files, but none is replaced: ErrRunning.

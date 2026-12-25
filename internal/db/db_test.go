@@ -43,7 +43,7 @@ func TestOpenSettings(t *testing.T) {
 		{query: "PRAGMA foreign_keys", want: "1"},
 		{query: "PRAGMA journal_mode", want: "wal"},
 		{query: "PRAGMA busy_timeout", want: "5000"},
-		{query: "PRAGMA user_version", want: "4"},
+		{query: "PRAGMA user_version", want: "5"},
 		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,server_roles,servers,sessions,sqlite_sequence,usage,users"},
 		{query: "SELECT group_concat(name, ',') FROM nodes", want: "local"},
 	}
@@ -504,5 +504,27 @@ func TestMigration0004(t *testing.T) {
 				t.Errorf("%s: %v, want error %t", tt.give, err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestMigration0005(t *testing.T) {
+	db := keysDB(t)
+	before := []string{"0001_init.sql", "0002_auth.sql", "0003_m4.sql", "0004_m5.sql"}
+	migrateWith(t, db, before...)
+	mustExecAll(t, db,
+		`INSERT INTO users (id, username, password_hash) VALUES (1, 'ana', 'x')`,
+		`INSERT INTO servers (id, name, node_id, dir, jar, java_path, port, mem_limit_mb, state, loader, game_version, build)
+			VALUES (1, 'a', 1, '/srv/a', 'a.jar', 'java', 25565, 1024, 'stopped', 'fabric', '26.4', '7')`,
+		`INSERT INTO server_roles VALUES (1, 1, 'owner')`,
+		`INSERT INTO usage VALUES (1, '2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z', 1024)`,
+		`INSERT INTO audit_log (user_id, server_id, action) VALUES (1, 1, 'start')`,
+	)
+	want := dump(t, db)
+	migrateWith(t, db, append(before, "0005_packs.sql")...)
+	if got := dump(t, db); got != want {
+		t.Errorf("rows after 0005:\n%s\nwant\n%s", got, want)
+	}
+	if got := queryString(t, db, "SELECT '[' || pending_pack || ']' FROM servers"); got != "[]" {
+		t.Errorf("pending pack = %s, want none for a server from before", got)
 	}
 }
