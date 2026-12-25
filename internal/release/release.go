@@ -67,10 +67,11 @@ func (v Version) Page() string {
 }
 
 // UpdateCommands are the shell commands, one a line, that update a system
-// install to v. They fetch its scripts too, since a release can need its own.
+// install to v. They fetch its scripts too, since a release can need its own,
+// and stop if one can't be fetched: an older one may be there already.
 func (v Version) UpdateCommands() string {
 	scripts := "curl -fsSLO https://raw.githubusercontent.com/" + repository + "/" + v.String() + "/deploy/"
-	return scripts + "install.sh\n" + scripts + "update.sh\nsudo sh update.sh " + v.String()
+	return scripts + "install.sh &&\n" + scripts + "update.sh &&\nsudo sh update.sh " + v.String()
 }
 
 // Client asks GitHub about cblstk's releases.

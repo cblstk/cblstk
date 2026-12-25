@@ -129,8 +129,8 @@ func TestPage(t *testing.T) {
 }
 
 func TestUpdateCommands(t *testing.T) {
-	want := `curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/update.sh
+	want := `curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/install.sh &&
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/update.sh &&
 sudo sh update.sh v0.7.4`
 	if got := mustParse(t, "v0.7.4").UpdateCommands(); got != want {
 		t.Errorf("UpdateCommands =\n%s\nwant\n%s", got, want)
