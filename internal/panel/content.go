@@ -157,8 +157,7 @@ func (s *Service) identify(ctx context.Context, sh *shelf) error {
 	return modrinthError(err)
 }
 
-// updates looks up what is newer than sh's files. A release is followed by
-// releases; a beta by the next release, or until there is one by betas.
+// updates looks up what is newer than sh's files.
 func (s *Service) updates(ctx context.Context, sh *shelf) error {
 	latest, err := s.modrinth.Latest(ctx, sh.target, sh.sums, false)
 	if err != nil {
@@ -170,15 +169,22 @@ func (s *Service) updates(ctx context.Context, sh *shelf) error {
 	}
 	for i, sum := range sh.sums {
 		item := &sh.items[i]
-		newest, fits := latest[sum]
-		item.Fits = fits
-		if v := releases[sum]; v.Published.After(item.Version.Published) {
-			item.Update = v
-		} else if item.Version.Channel != modrinth.Release && newest.Published.After(item.Version.Published) {
-			item.Update = newest
-		}
+		_, item.Fits = latest[sum]
+		item.Update = newer(item.Version, releases[sum], latest[sum])
 	}
 	return nil
+}
+
+// newer is what follows have, if anything: a later release, or if have is
+// none itself, what is newest of any channel.
+func newer(have, release, newest modrinth.Version) modrinth.Version {
+	switch {
+	case release.Published.After(have.Published):
+		return release
+	case have.Channel != modrinth.Release && newest.Published.After(have.Published):
+		return newest
+	}
+	return modrinth.Version{}
 }
 
 // versions are the versions Modrinth knows in sh.
@@ -478,7 +484,7 @@ func (s *Service) name(ctx context.Context, o *Offer, sh shelf, project modrinth
 // the version it has, with everything that needs. It is installed once the
 // node's task has ended.
 func (s *Service) InstallContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, project, version modrinth.ID) error {
-	return s.changeContent(ctx, by, id, k, func(sh shelf) ([]nodeapi.FileInstall, error) {
+	return s.changeContent(ctx, by, id, k, func(sh shelf) ([]Change, error) {
 		if version == "" {
 			return nil, fmt.Errorf("no version: %w", modrinth.ErrNotFound)
 		}
@@ -494,7 +500,7 @@ func (s *Service) InstallContent(ctx context.Context, by Actor, id int64, k modr
 			return nil, err
 		}
 		have := sh.versions()
-		return s.installs(ctx, sh, v, sh.of(project).File, &have)
+		return s.installs(ctx, sh, v, sh.of(project), &have)
 	})
 }
 
@@ -502,52 +508,68 @@ func (s *Service) InstallContent(ctx context.Context, by Actor, id int64, k modr
 // names of server id's content of kind k. Those that are the newest already
 // are left as they are.
 func (s *Service) UpdateContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, files []string) error {
-	return s.changeContent(ctx, by, id, k, func(sh shelf) ([]nodeapi.FileInstall, error) {
+	return s.changeContent(ctx, by, id, k, func(sh shelf) ([]Change, error) {
 		if len(files) == 0 {
 			return nil, ErrNothingChosen
 		}
-		if err := s.updates(ctx, &sh); err != nil {
-			return nil, err
-		}
-		have := sh.versions()
-		var all []nodeapi.FileInstall
-		for _, item := range sh.items {
-			if item.Update.ID == "" || !slices.Contains(files, item.File) {
-				continue
-			}
-			list, err := s.installs(ctx, sh, item.Update, item.File, &have)
-			if err != nil {
-				return nil, err
-			}
-			all = append(all, list...)
-		}
-		return all, nil
+		return s.updating(ctx, sh, func(i Item) bool { return slices.Contains(files, i.File) })
 	})
 }
 
-// installs is what installing v over the file replaces takes on a server
-// that has have, to which it adds what it installs.
-func (s *Service) installs(ctx context.Context, sh shelf, v modrinth.Version, replaces string, have *[]modrinth.Version) ([]nodeapi.FileInstall, error) {
+// updating is what updating the items of sh that chosen picks takes.
+func (s *Service) updating(ctx context.Context, sh shelf, chosen func(Item) bool) ([]Change, error) {
+	if err := s.updates(ctx, &sh); err != nil {
+		return nil, err
+	}
+	have := sh.versions()
+	var all []Change
+	for _, item := range sh.items {
+		if item.Update.ID == "" || !chosen(item) {
+			continue
+		}
+		list, err := s.installs(ctx, sh, item.Update, item, &have)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, list...)
+	}
+	return all, nil
+}
+
+// Change is a version of content to install, in place of the one that the
+// server has of it, if any.
+type Change struct {
+	Kind    modrinth.Kind
+	File    string           // what it replaces, "" for nothing or a resource pack
+	Project modrinth.Project // only its ID, but in what Updates returns
+	From    modrinth.Version // zero for what the others need, and the server lacks
+	To      modrinth.Version
+	install nodeapi.FileInstall // zero for a resource pack
+}
+
+// installs is what installing v over old, unless that is zero, takes on a
+// server that has have, to which it adds what it installs.
+func (s *Service) installs(ctx context.Context, sh shelf, v modrinth.Version, old Item, have *[]modrinth.Version) ([]Change, error) {
 	plan, err := s.modrinth.Plan(ctx, sh.target, v, *have)
 	if err != nil {
 		return nil, modrinthError(err)
 	}
 	*have = append(*have, plan.Add...)
-	var list []nodeapi.FileInstall
+	var list []Change
 	for _, add := range plan.Add {
-		i, err := sh.install(add, replaces)
-		if err != nil {
+		c := Change{Kind: sh.target.Kind, File: old.File, Project: modrinth.Project{ID: add.Project}, From: old.Version, To: add}
+		if c.install, err = sh.install(add, old.File); err != nil {
 			return nil, err
 		}
-		list = append(list, i)
-		replaces = "" // only v replaces something
+		list = append(list, c)
+		old = Item{} // only v replaces something
 	}
 	return list, nil
 }
 
 // changeContent has the node install what choose returns for server id's
 // content of kind k, for by, and audits it.
-func (s *Service) changeContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, choose func(shelf) ([]nodeapi.FileInstall, error)) error {
+func (s *Service) changeContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, choose func(shelf) ([]Change, error)) error {
 	// Alone, so that no upgrade changes the Minecraft version meanwhile.
 	return s.alone(ctx, by, id, RoleOwner, func(srv Server) error {
 		sh, err := s.shelf(ctx, srv, k)
@@ -564,16 +586,25 @@ func (s *Service) changeContent(ctx context.Context, by Actor, id int64, k modri
 		if len(list) == 0 {
 			return ErrInstalled
 		}
-		what, err := describeInstalls(list)
-		if err != nil {
-			return err
-		}
-		if err := s.node.InstallFiles(ctx, srv.spec(), list); err != nil {
-			return err
-		}
-		s.audit(ctx, by, id, "content_install", what)
-		return nil
+		return s.installAll(ctx, by, srv, list)
 	})
+}
+
+// installAll has the node install the files of list on srv, and audits it.
+func (s *Service) installAll(ctx context.Context, by Actor, srv Server, list []Change) error {
+	files := make([]nodeapi.FileInstall, 0, len(list))
+	for _, c := range list {
+		files = append(files, c.install)
+	}
+	what, err := describeInstalls(files)
+	if err != nil {
+		return err
+	}
+	if err := s.node.InstallFiles(ctx, srv.spec(), files); err != nil {
+		return err
+	}
+	s.audit(ctx, by, srv.ID, "content_install", what)
+	return nil
 }
 
 // describeInstalls says, for the audit log, which files list installs.

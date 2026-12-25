@@ -407,6 +407,7 @@ func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int
 	for _, k := range modrinth.Kinds(a.srv.Software.Loader) {
 		page.Kinds = append(page.Kinds, templates.Tab{Link: templates.Link{Label: kindLabels[k], URL: contentURL(a.srv.ID, "", k, nil)}, Current: k == a.kind})
 	}
+	page.UpdatesURL = contentURL(a.srv.ID, "/updates", a.kind, nil)
 	page.Task = p.contentTask(r, a)
 	list, err := p.contentList(r, a)
 	if refused(w, r, err) {

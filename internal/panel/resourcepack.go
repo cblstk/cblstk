@@ -31,6 +31,22 @@ func (s *Service) ResourcePack(ctx context.Context, by Actor, id int64) (Resourc
 	if _, err := contentTarget(srv, modrinth.ResourcePack); err != nil {
 		return ResourcePack{}, err
 	}
+	p, err := s.readPack(ctx, srv)
+	if err != nil {
+		return ResourcePack{}, err
+	}
+	if project, ok := modrinth.ProjectOfFile(p.URL); ok {
+		projects, err := s.projects(ctx, []modrinth.ID{project})
+		if err != nil {
+			s.log.Warn("look up a server's resource pack", "server_id", id, "err", err)
+		}
+		p.Project = projects[project]
+	}
+	return p, nil
+}
+
+// readPack is srv's resource pack, as its properties have it.
+func (s *Service) readPack(ctx context.Context, srv Server) (ResourcePack, error) {
 	f, _, err := s.readProperties(ctx, srv)
 	if err != nil {
 		return ResourcePack{}, err
@@ -40,15 +56,7 @@ func (s *Service) ResourcePack(ctx context.Context, by Actor, id int64) (Resourc
 		return ResourcePack{}, nil
 	}
 	require, _ := f.Get(packRequire)
-	p := ResourcePack{URL: url, Require: require == "true"}
-	if project, ok := modrinth.ProjectOfFile(url); ok {
-		projects, err := s.projects(ctx, []modrinth.ID{project})
-		if err != nil {
-			s.log.Warn("look up a server's resource pack", "server_id", id, "err", err)
-		}
-		p.Project = projects[project]
-	}
-	return p, nil
+	return ResourcePack{URL: url, Require: require == "true"}, nil
 }
 
 // SetResourcePack makes version of project server id's resource pack, from
@@ -68,13 +76,18 @@ func (s *Service) SetResourcePack(ctx context.Context, by Actor, id int64, proje
 		if err != nil {
 			return err
 		}
-		file, _ := v.File(modrinth.ResourcePack) // the client returns no version without one
-		what := file.URL()
-		if require {
-			what += " (required)"
-		}
-		return s.writePack(ctx, by, srv, file.URL(), file.SHA1, require, what)
+		return s.setPack(ctx, by, srv, v, require)
 	})
+}
+
+// setPack makes v srv's resource pack.
+func (s *Service) setPack(ctx context.Context, by Actor, srv Server, v modrinth.Version, require bool) error {
+	file, _ := v.File(modrinth.ResourcePack) // the client returns no version without one
+	what := file.URL()
+	if require {
+		what += " (required)"
+	}
+	return s.writePack(ctx, by, srv, file.URL(), file.SHA1, require, what)
 }
 
 // RemoveResourcePack leaves server id without a resource pack, from its

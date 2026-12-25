@@ -68,6 +68,8 @@ type Panel interface {
 	ContentImage(ctx context.Context, by panel.Actor, id int64, i modrinth.Image) (modrinth.Picture, error)
 	InstallContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) error
 	UpdateContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error
+	Updates(ctx context.Context, by panel.Actor, id int64) ([]panel.Change, error)
+	UpdateEverything(ctx context.Context, by panel.Actor, id int64) error
 	SwitchContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string, on bool) error
 	RemoveContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error
 	ResourcePack(ctx context.Context, by panel.Actor, id int64) (panel.ResourcePack, error)
@@ -138,6 +140,8 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/content/image", p.contentImage)
 	mux.HandleFunc("POST /servers/{id}/content/install", p.installContent)
 	mux.HandleFunc("POST /servers/{id}/content/update", p.updateContent)
+	mux.HandleFunc("GET /servers/{id}/content/updates", p.contentUpdates)
+	mux.HandleFunc("POST /servers/{id}/content/updates", p.updateEverything)
 	mux.HandleFunc("POST /servers/{id}/content/switch", p.switchContent)
 	mux.HandleFunc("POST /servers/{id}/content/remove", p.removeContent)
 }

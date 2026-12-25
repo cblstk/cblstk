@@ -5,20 +5,46 @@ import "git.h0stb3rry.org/cblstk/cblstk/internal/markup"
 // ContentPage is a server's content of one kind, and a search for more, for
 // its owners and admins.
 type ContentPage struct {
-	Server  Link
-	Title   string
-	Kinds   []Tab
-	Kind    string // for the forms
-	URL     string // GET kind, q and page
-	Running bool   // the server has a process: say what that means
-	Notice  string // what the last change did
-	Error   string // why the last change, or a lookup, failed
-	Task    ContentTaskView
-	List    ContentListView
-	Query   string
-	Results *ResultsView
+	Server Link
+	Title  string
+	Kinds  []Tab
+	Kind   string // for the forms
+	URL    string // GET kind, q and page
+	// UpdatesURL is the page that updates all kinds at once.
+	UpdatesURL string
+	Running    bool   // the server has a process: say what that means
+	Notice     string // what the last change did
+	Error      string // why the last change, or a lookup, failed
+	Task       ContentTaskView
+	List       ContentListView
+	Query      string
+	Results    *ResultsView
 	// ResultsURL answers GET kind, q, category and sort with a fresh ResultsView.
 	ResultsURL string
+}
+
+// UpdatesPage is all that is newer for a server, and the button that installs
+// it.
+type UpdatesPage struct {
+	Server  Link
+	Back    Link   // the content it was opened from
+	Kind    string // of Back, for the form
+	URL     string // POST kind
+	Running bool   // the server has a process: say what that means
+	Error   string // why that can't be known
+	Empty   string // what to say without rows; "" if that is not known
+	Rows    []UpdateRow
+	Button  string
+}
+
+// UpdateRow is a version of a project to install.
+type UpdateRow struct {
+	Kind    string
+	Project Link
+	Icon    string
+	File    string // the one it replaces, "" for none
+	From    string // the version there is, or why there is none
+	To      string
 }
 
 // Tab is a link to one of several pages, one of which is shown.

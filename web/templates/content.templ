@@ -26,6 +26,7 @@ templ Content(page ContentPage) {
 				The server is running. What you add takes effect at its next start. Updating, switching off or on, and removing have to wait until it is stopped.
 			</p>
 		}
+		<p><a href={ templ.URL(page.UpdatesURL) } data-testid="updates-link">Update everything</a></p>
 		@ContentTask(page.Task)
 		@contentList(page.List)
 		<section class="settings">
@@ -34,6 +35,58 @@ templ Content(page ContentPage) {
 		</section>
 		@Results(*page.Results)
 	}
+}
+
+// Updates is all that is newer for a server, of every kind, to install at
+// once.
+templ Updates(page UpdatesPage) {
+	@Layout("Updates of "+page.Server.Label+" - Cobblestack", nil) {
+		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
+		<h1>Update everything</h1>
+		if page.Error != "" {
+			<p class="error" role="alert" data-testid="updates-error">{ page.Error }</p>
+		} else if len(page.Rows) == 0 {
+			<p data-testid="no-updates">{ page.Empty }</p>
+		} else {
+			if page.Running {
+				<p class="hint" data-testid="updates-running">The server is running. Stop it before you update.</p>
+			}
+			<table class="users">
+				<thead>
+					<tr><th>Name</th><th>What it is</th><th>Now</th><th>Newer</th></tr>
+				</thead>
+				<tbody>
+					for _, u := range page.Rows {
+						@updateRow(u)
+					}
+				</tbody>
+			</table>
+			<form method="post" action={ templ.URL(page.URL) }>
+				<input type="hidden" name="kind" value={ page.Kind }/>
+				<button type="submit">{ page.Button }</button>
+			</form>
+		}
+	}
+}
+
+templ updateRow(u UpdateRow) {
+	<tr data-testid="update-item">
+		<td>
+			<div class="project">
+				@icon(u.Icon, "32")
+				<div>
+					@outside(u.Project)
+					if u.File != "" {
+						<br/>
+						<span class="hint">{ u.File }</span>
+					}
+				</div>
+			</div>
+		</td>
+		<td>{ u.Kind }</td>
+		<td>{ u.From }</td>
+		<td>{ u.To }</td>
+	</tr>
 }
 
 // Modpacks finds the modpack that a new server is made of.

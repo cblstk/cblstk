@@ -673,3 +673,17 @@ func TestProjectOfFile(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionOfFile(t *testing.T) {
+	for give, want := range map[string]ID{
+		"https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/pack.zip": "8yeb3Imo",
+		"https://cdn.modrinth.com/data/gvQqBUqZ/versions/1.0/pack.zip":      "", // as older files have it
+		"https://cdn.modrinth.com/data/gvQqBUqZ/images/8yeb3Imo/pack.zip":   "",
+		"https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo":          "",
+		"https://example.com/data/gvQqBUqZ/versions/8yeb3Imo/pack.zip":      "",
+	} {
+		if got, ok := VersionOfFile(give); got != want || ok != (want != "") {
+			t.Errorf("VersionOfFile(%q) = %q, %v; want %q", give, got, ok, want)
+		}
+	}
+}

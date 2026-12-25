@@ -66,16 +66,24 @@ func (p Project) URL() string { return "https://modrinth.com/project/" + string(
 
 // ProjectOfFile returns the project that the file at rawURL, on Modrinth's
 // own host, is of.
-func ProjectOfFile(rawURL string) (ID, bool) {
+func ProjectOfFile(rawURL string) (ID, bool) { return idInPath(rawURL, 2) }
+
+// VersionOfFile returns the version that the file at rawURL, on Modrinth's
+// own host, is of. The addresses of older files don't say it.
+func VersionOfFile(rawURL string) (ID, bool) { return idInPath(rawURL, 4) }
+
+// idInPath returns the ID at place i of the path of a file at rawURL: "",
+// data, the project, versions, the version, the file.
+func idInPath(rawURL string, i int) (ID, bool) {
 	u, err := url.Parse(rawURL)
 	if err != nil || !nodeapi.ContentDownloadable(u) {
 		return "", false
 	}
-	parts := strings.Split(u.Path, "/") // "", data, the project, versions, the version, the file
-	if len(parts) < 6 || parts[1] != "data" {
+	parts := strings.Split(u.Path, "/")
+	if len(parts) < 6 || parts[1] != "data" || parts[3] != "versions" {
 		return "", false
 	}
-	id, err := ParseID(parts[2])
+	id, err := ParseID(parts[i])
 	return id, err == nil
 }
 
