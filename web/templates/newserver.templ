@@ -15,24 +15,15 @@ templ NewServer(page NewServerPage) {
 					}
 				</ul>
 			}
-			<form
-				method="get"
-				action="/servers/new"
-				hx-get={ templ.URL(page.Software.URL) }
-				hx-trigger="change, submit"
-				hx-target="#software"
-				hx-swap="outerHTML"
-			>
-				<label>
-					Loader
-					<select name="loader">
-						@selectOptions(page.Loaders)
-					</select>
-				</label>
-				<noscript><button type="submit">Show its versions</button></noscript>
-			</form>
+			if page.Pack == nil {
+				@loaderChoice(page)
+			}
 			<form method="post" action="/servers">
-				@Software(page.Software)
+				if page.Pack != nil {
+					@newPack(*page.Pack, page.PacksURL)
+				} else {
+					@Software(page.Software)
+				}
 				<label>
 					Name <span class="hint">(1 to 32 of a-z, 0-9 and -)</span>
 					<input name="name" value={ page.Name } maxlength="32" pattern="[a-z0-9\-]+" autocomplete="off" required/>
@@ -50,6 +41,43 @@ templ NewServer(page NewServerPage) {
 			</form>
 		</section>
 	}
+}
+
+templ loaderChoice(page NewServerPage) {
+	<p><a href={ templ.URL(page.PacksURL) } data-testid="from-modpack">Make it from a modpack</a></p>
+	<form
+		method="get"
+		action="/servers/new"
+		hx-get={ templ.URL(page.Software.URL) }
+		hx-trigger="change, submit"
+		hx-target="#software"
+		hx-swap="outerHTML"
+	>
+		<label>
+			Loader
+			<select name="loader">
+				@selectOptions(page.Loaders)
+			</select>
+		</label>
+		<noscript><button type="submit">Show its versions</button></noscript>
+	</form>
+}
+
+// newPack is the modpack that a new server is made of, in place of the
+// choice of its software.
+templ newPack(v NewPackView, packsURL string) {
+	<input type="hidden" name="pack" value={ v.Version }/>
+	if v.Software != "" {
+		<div class="project" data-testid="new-pack">
+			@icon(v.Icon, "48")
+			<div>
+				<a href={ templ.URL(v.Pack.URL) }>{ v.Pack.Label }</a>
+				<br/>
+				<span class="hint">{ "It runs on " + v.Software + ". " + v.Java }</span>
+			</div>
+		</div>
+	}
+	<p><a href={ templ.URL(packsURL) }>Choose another modpack</a></p>
 }
 
 // Software is the versions of the chosen loader, the Java the chosen one

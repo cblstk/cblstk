@@ -26,6 +26,8 @@ type ServerListPage struct {
 
 // NewServerPage is the form for a new server, its values as typed.
 type NewServerPage struct {
+	PacksURL string       // GET: the modpacks to make it of
+	Pack     *NewPackView // the one it is made of; then there is no choice of software
 	Loaders  []Option
 	Software SoftwareView
 	Name     string
@@ -33,6 +35,16 @@ type NewServerPage struct {
 	Owner    string
 	EULA     bool
 	Problems []string // why the server was not created
+}
+
+// NewPackView is the version of a modpack that a new server is made of. If it
+// could not be looked up, there is only Version.
+type NewPackView struct {
+	Version  string // its ID, for the form
+	Pack     Link   // its page
+	Icon     string
+	Software string // what the server will run
+	Java     string // which Java that needs, if known
 }
 
 // SoftwareView is the versions to choose from, in the forms that create and

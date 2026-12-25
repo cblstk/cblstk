@@ -58,6 +58,7 @@ type Panel interface {
 	SetProperties(ctx context.Context, by panel.Actor, id int64, sum string, values map[string]string) error
 	Content(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind) (panel.ContentList, error)
 	FindContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, s panel.ContentSearch) (panel.ContentFound, error)
+	OfferPack(ctx context.Context, by panel.Actor, version modrinth.ID) (panel.PackOffer, error)
 	OfferContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) (panel.Offer, error)
 	AboutContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project modrinth.ID) (panel.About, error)
 	ContentHistory(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project modrinth.ID) ([]modrinth.Version, error)
@@ -88,6 +89,10 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", p.serverList)
 	mux.HandleFunc("GET /servers/new", p.newServer)
 	mux.HandleFunc("GET /servers/new/versions", p.newServerVersions)
+	mux.HandleFunc("GET "+packsURL, p.serverContent)
+	mux.HandleFunc("GET "+packsURL+"/results", p.contentResults)
+	mux.HandleFunc("GET "+packsURL+"/offer", p.offerContent)
+	mux.HandleFunc("GET "+packsURL+"/image", p.contentImage)
 	mux.HandleFunc("POST /servers", p.createServer)
 	mux.HandleFunc("GET /servers/{id}", p.serverPage)
 	mux.HandleFunc("GET /servers/{id}/state", p.serverState)

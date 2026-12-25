@@ -24,8 +24,13 @@ import (
 // f.fileErr, or as the test has set.
 
 func (f *fakePanel) fileTask(ctx context.Context, by panel.Actor, id int64, format string, args ...any) error {
-	if _, err := f.Server(ctx, by, id); err != nil {
-		return err
+	if id == panel.NoServer && !by.Admin {
+		return panel.ErrForbidden
+	}
+	if id != panel.NoServer {
+		if _, err := f.Server(ctx, by, id); err != nil {
+			return err
+		}
 	}
 	f.tasks = append(f.tasks, fmt.Sprintf(format, args...))
 	return f.fileErr

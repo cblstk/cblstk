@@ -291,6 +291,7 @@ func TestEditServer_Refused(t *testing.T) {
 		{name: "running", err: panel.ErrNotStopped, wantCode: http.StatusConflict, want: []string{"Stop the server first."}},
 		{name: "busy", err: nodeapi.ErrBusy, wantCode: http.StatusConflict, want: []string{"busy"}},
 		{name: "not newer", err: panel.ErrNotNewer, wantCode: http.StatusConflict, want: []string{"not newer"}},
+		{name: "before its modpack is there", err: panel.ErrPackPending, wantCode: http.StatusConflict, want: []string{"Start the server once"}},
 		{name: "own jar", err: panel.ErrOwnJar, wantCode: http.StatusConflict, want: []string{"jar of its own"}},
 		{name: "taken name", err: panel.ErrNameTaken, wantCode: http.StatusConflict, want: []string{"name already taken"}},
 		{name: "source down", err: fmt.Errorf("%w: dial", panel.ErrSource), wantCode: http.StatusBadGateway, want: []string{"read right now"}},
