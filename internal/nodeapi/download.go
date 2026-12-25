@@ -90,10 +90,13 @@ type FileInstall struct {
 	// older version. The zero value means there is none: a file of the new
 	// one's name is then never written over.
 	Replaces FilePath
+	Off      bool // it is there, but switched off
 }
 
 // Path is where the file goes.
-func (f FileInstall) Path() (FilePath, error) { return f.Dir.Join(f.Content.File()) }
+func (f FileInstall) Path() (FilePath, error) {
+	return f.Dir.Join(SwitchName(f.Content.File(), f.Off))
+}
 
 // contentHost is where Modrinth keeps its files.
 const contentHost = "cdn.modrinth.com"

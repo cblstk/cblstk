@@ -69,6 +69,23 @@ func (p FilePath) Dir() FilePath {
 	return FilePath{path: p.path[:max(0, strings.LastIndexByte(p.path, '/'))]}
 }
 
+// offSuffix ends the name of a file of content that is switched off, as
+// launchers do it: no loader reads a file called so.
+const offSuffix = ".disabled"
+
+// SwitchedOff reports whether name is that of a file that is switched off.
+func SwitchedOff(name string) bool { return strings.HasSuffix(name, offSuffix) }
+
+// SwitchName is what the file called name is called once it is switched off,
+// or on: name itself if it is that already.
+func SwitchName(name string, off bool) string {
+	name = strings.TrimSuffix(name, offSuffix)
+	if off {
+		name += offSuffix
+	}
+	return name
+}
+
 // MarshalText writes p as String does.
 func (p FilePath) MarshalText() ([]byte, error) { return []byte(p.path), nil }
 

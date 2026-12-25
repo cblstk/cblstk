@@ -75,6 +75,10 @@ func (f *fakePanel) UpdateContent(ctx context.Context, by panel.Actor, id int64,
 	return f.change(ctx, by, id, "update %s %q", k, files)
 }
 
+func (f *fakePanel) SwitchContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string, on bool) error {
+	return f.change(ctx, by, id, "switch %s %q %t", k, files, on)
+}
+
 func (f *fakePanel) RemoveContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error {
 	return f.change(ctx, by, id, "remove %s %q", k, files)
 }
@@ -152,6 +156,34 @@ func TestContentPage(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "Update") {
 		t.Error("updating is offered with nothing newer")
 	}
+}
+
+func TestContentPageShowsWhatIsOff(t *testing.T) {
+	p := contentPanel()
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+	body := rec.Body.String()
+	wantBody(t, body, `formaction="/servers/1/content/switch" name="to" value="off"`)
+	for _, not := range []string{`value="on"`, `data-testid="content-off"`, `data-testid="content-needs-off"`} {
+		if strings.Contains(body, not) {
+			t.Errorf("with everything on, the page has %s", not)
+		}
+	}
+
+	p.contents.Items[1].File, p.contents.Items[1].Off = "c.jar.disabled", true
+	p.contents.Items[0].NeedsOff = []modrinth.Project{{ID: "cccccccc", Title: "Mod <C>"}, {ID: "dddddddd", Title: "Mod D"}}
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+	wantBody(t, rec.Body.String(), `name="to" value="on"`, `data-testid="content-off"`, "needs Mod &lt;C&gt;, Mod D: switched off", `value="c.jar.disabled"`)
+
+	p.contents.Items = p.contents.Items[1:2]
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+	if strings.Contains(rec.Body.String(), `value="off"`) {
+		t.Error("with everything off, switching off is offered")
+	}
+
+	// Off is in the name, so it is known without Modrinth.
+	p.contents.Offline = true
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+	wantBody(t, rec.Body.String(), `data-testid="content-off"`)
 }
 
 func TestContentKinds(t *testing.T) {
@@ -360,6 +392,11 @@ func TestOfferPage(t *testing.T) {
 		`action="/servers/1/content/install"`, `name="project" value="aaaaaaaa"`, `name="version" value="aversio2"`, ">Replace 1.0 with 2.0<",
 	)
 
+	p.offer.Off = []modrinth.Project{{ID: "oooooooo", Title: "Lib <O>"}}
+	p.offer.Replaces = "a.jar.disabled"
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content/offer?kind=mod&project=aaaaaaaa&version=aversio2", false)
+	wantBody(t, rec.Body.String(), `data-testid="offer-off"`, "Lib &lt;O&gt;", "It stays switched off.")
+
 	const install = `data-testid="offer-install"`
 	tests := []struct {
 		name  string
@@ -433,6 +470,8 @@ func TestChangeContent(t *testing.T) {
 		{name: "a pack", path: "install", form: kind("resourcepack", chosen), want: "set pack aaaaaaaa aversio2 false", notice: "next start"},
 		{name: "a required pack", path: "install", form: kind("resourcepack", url.Values{"project": {"aaaaaaaa"}, "version": {"aversio2"}, "require": {"yes"}}), want: "set pack aaaaaaaa aversio2 true", notice: "next start"},
 		{name: "update", path: "update", form: kind("mod", url.Values{"file": {"a.jar", "b.jar"}}), want: `update mod ["a.jar" "b.jar"]`, notice: "Updating"},
+		{name: "switch off", path: "switch", form: kind("mod", url.Values{"file": {"a.jar", "b.jar"}, "to": {"off"}}), want: `switch mod ["a.jar" "b.jar"] false`, notice: "Switched off a.jar, b.jar."},
+		{name: "switch on", path: "switch", form: kind("datapack", url.Values{"file": {"a.zip.disabled"}, "to": {"on"}}), want: `switch datapack ["a.zip.disabled"] true`, notice: "Switched on a.zip."},
 		{name: "remove", path: "remove", form: kind("datapack", url.Values{"file": {"a.zip"}}), want: `remove datapack ["a.zip"]`, notice: "Removed a.zip."},
 		{name: "remove the pack", path: "remove", form: kind("resourcepack", nil), want: "remove pack", notice: "next start"},
 	}
@@ -525,6 +564,7 @@ func TestContentRefusesBadInput(t *testing.T) {
 		"install": {"kind": {"mod"}, "project": {"aaaaaaaa"}, "version": {"../"}},
 		"update":  {"kind": {"plugin"}, "file": {"a.jar"}},
 		"remove":  {"file": {"a.jar"}},
+		"switch":  {"kind": {"mod"}, "file": {"a.jar"}, "to": {"maybe"}},
 	} {
 		p := fabricPanel(panel.RoleOwner)
 		if rec, _ := request(panelHandler(p), http.MethodPost, "/servers/1/content/"+path, bobToken, form, nil); rec.Code != http.StatusNotFound || len(p.tasks) != 0 {

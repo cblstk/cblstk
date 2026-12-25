@@ -144,6 +144,7 @@ func (s *Service) checkUpgrade(ctx context.Context, srv Server, k modrinth.Kind,
 	}
 	for _, i := range sh.items {
 		switch {
+		case i.Off: // it keeps no server from starting
 		case i.Version.ID == "":
 			c.Unknown = append(c.Unknown, i.File)
 		case !i.Fits:

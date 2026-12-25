@@ -23,7 +23,7 @@ templ Content(page ContentPage) {
 		}
 		if page.Running {
 			<p class="hint" data-testid="content-running">
-				The server is running. What you add takes effect at its next start. Updating and removing have to wait until it is stopped.
+				The server is running. What you add takes effect at its next start. Updating, switching off or on, and removing have to wait until it is stopped.
 			</p>
 		}
 		@ContentTask(page.Task)
@@ -139,6 +139,12 @@ templ contentTable(v ContentListView) {
 			if v.UpdateAll != "" {
 				<button type="submit" data-testid="update-chosen">Update the chosen</button>
 			}
+			if v.AnyOn {
+				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="off">Switch off the chosen</button>
+			}
+			if v.AnyOff {
+				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="on">Switch on the chosen</button>
+			}
 			<button type="submit" formaction={ templ.URL(v.RemoveURL) } data-testid="remove-chosen">Remove the chosen</button>
 		</div>
 	</form>
@@ -169,6 +175,13 @@ templ contentRow(r ContentRow) {
 					}
 					if r.Side != "" {
 						<span class="hint">{ "- " + r.Side }</span>
+					}
+					if r.Off {
+						<span class="hint" data-testid="content-off">- off</span>
+					}
+					if r.NeedsOff != "" {
+						<br/>
+						<span class="warning" data-testid="content-needs-off">{ r.NeedsOff }</span>
 					}
 				</div>
 			</div>
@@ -382,6 +395,18 @@ templ installOffer(page OfferPage, v InstallOffer) {
 			}
 		</ul>
 	}
+	if len(v.Off) > 0 {
+		<div class="error" role="alert" data-testid="offer-off">
+			It needs these, which are switched off. Switch them on too:
+			<ul>
+				for _, l := range v.Off {
+					<li>
+						@outside(l)
+					</li>
+				}
+			</ul>
+		</div>
+	}
 	if len(v.Missing) > 0 {
 		<div class="error" role="alert" data-testid="offer-missing">
 			It needs these, which have nothing for this server. It may not start without them:
@@ -420,7 +445,7 @@ templ installOffer(page OfferPage, v InstallOffer) {
 			</label>
 		}
 		if v.Replaces != "" {
-			<p class="hint">{ "This replaces " + v.Replaces + ". The server must be stopped." }</p>
+			<p class="hint">{ v.Replaces }</p>
 		}
 		<button type="submit">{ v.Button }</button>
 	</form>

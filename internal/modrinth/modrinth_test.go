@@ -131,6 +131,21 @@ func TestParseKind(t *testing.T) {
 	}
 }
 
+func TestIsFile(t *testing.T) {
+	for _, tt := range []struct {
+		kind Kind
+		name string
+		want bool
+	}{
+		{Mod, "a.jar", true}, {Mod, "a.zip", false}, {Mod, "a.jar.disabled", true}, {Mod, "a.zip.disabled", false}, {Mod, "a.disabled", false},
+		{Mod, "a.jar.disabled.disabled", false}, {Plugin, "a.jar.disabled", true}, {DataPack, "a.zip.disabled", true}, {DataPack, "a.jar", false},
+	} {
+		if got := tt.kind.IsFile(tt.name); got != tt.want {
+			t.Errorf("%s.IsFile(%q) = %t, want %t", tt.kind, tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestSearch(t *testing.T) {
 	c, s := newTestClient(t, map[string]string{"/search": testdata(t, "search.json")})
 	got, err := c.Search(t.Context(), fabric, Search{Words: "lithium", Offset: 40})

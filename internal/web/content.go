@@ -26,6 +26,7 @@ const (
 	// fieldCategory is a category to search in; each kind of them has one.
 	fieldCategory = "category"
 	fieldSort     = "sort"
+	fieldSwitch   = "to" // on or off
 )
 
 const (
@@ -430,7 +431,7 @@ func (p *pages) contentList(r *http.Request, a contentAsk) (templates.ContentLis
 	base := serverURL(a.srv.ID) + "/content"
 	v := templates.ContentListView{
 		URL: contentURL(a.srv.ID, "", a.kind, nil), Kind: string(a.kind), Empty: noContent[a.kind],
-		UpdateURL: base + "/update", RemoveURL: base + "/remove",
+		UpdateURL: base + "/update", SwitchURL: base + "/switch", RemoveURL: base + "/remove",
 	}
 	if a.kind == modrinth.ResourcePack {
 		pack, err := p.panel.ResourcePack(r.Context(), actor(r), a.srv.ID)
@@ -444,6 +445,7 @@ func (p *pages) contentList(r *http.Request, a contentAsk) (templates.ContentLis
 		if item.Update.ID != "" {
 			v.Updates = append(v.Updates, item.File)
 		}
+		v.AnyOn, v.AnyOff = v.AnyOn || !item.Off, v.AnyOff || item.Off
 	}
 	if len(v.Updates) > 0 {
 		v.UpdateAll = fmt.Sprintf("Update all (%d)", len(v.Updates))
@@ -472,7 +474,7 @@ func projectLink(p modrinth.Project) templates.Link {
 
 // contentRow is the line of item in the list of a's server.
 func (a contentAsk) contentRow(item panel.Item, offline bool) templates.ContentRow {
-	row := templates.ContentRow{File: item.File, Size: fileSize(item.Size)}
+	row := templates.ContentRow{File: item.File, Size: fileSize(item.Size), Off: item.Off}
 	switch {
 	case offline:
 		return row
@@ -486,7 +488,18 @@ func (a contentAsk) contentRow(item panel.Item, offline bool) templates.ContentR
 	}
 	row.Project, row.Icon = a.projectLink(item.Project), a.imageURL(item.Project.Icon)
 	row.Side, row.Version = sideLabels[item.Project.Side], versionLabel(item.Version)
+	if len(item.NeedsOff) > 0 {
+		row.NeedsOff = "needs " + projectNames(item.NeedsOff) + ": switched off"
+	}
 	return row
+}
+
+func projectNames(list []modrinth.Project) string {
+	var names []string
+	for _, p := range list {
+		names = append(names, p.Title)
+	}
+	return strings.Join(names, ", ")
 }
 
 // versionLabel is v's number, and how finished it is unless it is.
@@ -625,12 +638,16 @@ func aChannel(c modrinth.Channel) string {
 func installOffer(a contentAsk, o panel.Offer) *templates.InstallOffer {
 	v := &templates.InstallOffer{
 		URL: serverURL(a.srv.ID) + "/content/install", Version: string(o.Version.ID), Button: "Install " + versionLabel(o.Version),
-		Replaces: o.Replaces, Missing: projectLinks(o.Missing), Conflicts: projectLinks(o.Conflicts), Pack: a.kind == modrinth.ResourcePack,
+		Missing: projectLinks(o.Missing), Conflicts: projectLinks(o.Conflicts), Off: projectLinks(o.Off), Pack: a.kind == modrinth.ResourcePack,
 	}
 	if v.Pack {
 		v.Button = "Ask players for " + versionLabel(o.Version)
 	}
 	if o.Replaces != "" {
+		v.Replaces = "This replaces " + o.Replaces + ". The server must be stopped."
+		if nodeapi.SwitchedOff(o.Replaces) {
+			v.Replaces += " It stays switched off."
+		}
 		v.Button = "Replace " + versionLabel(o.Installed) + " with " + versionLabel(o.Version)
 	}
 	for _, n := range o.Needs {
@@ -673,6 +690,25 @@ func (p *pages) updateContent(w http.ResponseWriter, r *http.Request) {
 		err := p.panel.UpdateContent(r.Context(), actor(r), a.srv.ID, a.kind, a.form[fieldFile])
 		p.finishContent(w, r, a, "Updating.", "update", err)
 	}
+}
+
+func (p *pages) switchContent(w http.ResponseWriter, r *http.Request) {
+	a, ok := p.askContent(w, r)
+	if !ok {
+		return
+	}
+	to := a.form.Get(fieldSwitch)
+	if to != "on" && to != "off" {
+		http.NotFound(w, r)
+		return
+	}
+	files := a.form[fieldFile]
+	err := p.panel.SwitchContent(r.Context(), actor(r), a.srv.ID, a.kind, files, to == "on")
+	var names []string
+	for _, file := range files {
+		names = append(names, nodeapi.SwitchName(file, false))
+	}
+	p.finishContent(w, r, a, "Switched "+to+" "+strings.Join(names, ", ")+".", "switch "+to, err)
 }
 
 func (p *pages) removeContent(w http.ResponseWriter, r *http.Request) {

@@ -111,3 +111,18 @@ func TestFilePathInJSON(t *testing.T) {
 		t.Errorf("a path out of the folder: %v, want ErrInvalidFilePath", err)
 	}
 }
+
+func TestSwitchName(t *testing.T) {
+	for _, tt := range []struct {
+		give, on, off string
+		isOff         bool
+	}{
+		{give: "a.jar", on: "a.jar", off: "a.jar.disabled"},
+		{give: "a.jar.disabled", on: "a.jar", off: "a.jar.disabled", isOff: true},
+		{give: "disabled", on: "disabled", off: "disabled.disabled"},
+	} {
+		if on, off, isOff := SwitchName(tt.give, false), SwitchName(tt.give, true), SwitchedOff(tt.give); on != tt.on || off != tt.off || isOff != tt.isOff {
+			t.Errorf("%q: on %q, off %q, is off %t; want %+v", tt.give, on, off, isOff, tt)
+		}
+	}
+}

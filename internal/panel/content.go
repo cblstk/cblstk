@@ -41,6 +41,9 @@ type Item struct {
 	Version modrinth.Version // zero for a file Modrinth does not know
 	Fits    bool             // the project has something for the server's Minecraft version
 	Update  modrinth.Version // what is newer, if anything is
+	Off     bool             // it is switched off: there, but not used
+	// NeedsOff is what it needs that is switched off.
+	NeedsOff []modrinth.Project
 }
 
 // ContentList is a server's content of one kind.
@@ -80,6 +83,7 @@ type Offer struct {
 	Needs     []Need             // what is installed along
 	Missing   []modrinth.Project // what it needs that has nothing for this server
 	Conflicts []modrinth.Project // what it does not go with
+	Off       []modrinth.Project // what it needs that the server has, switched off
 }
 
 // shelf is where a server keeps content of one kind, and what is there.
@@ -137,7 +141,7 @@ func (s *Service) shelf(ctx context.Context, srv Server, k modrinth.Kind) (shelf
 	}
 	for _, f := range files {
 		if k.IsFile(f.Name) {
-			sh.items = append(sh.items, Item{File: f.Name, Size: f.Size})
+			sh.items = append(sh.items, Item{File: f.Name, Size: f.Size, Off: nodeapi.SwitchedOff(f.Name)})
 			sh.sums = append(sh.sums, f.SHA512)
 		}
 	}
@@ -188,21 +192,35 @@ func (sh shelf) versions() []modrinth.Version {
 	return list
 }
 
-// of returns sh's item of project, if it has one.
+// of returns sh's item of project, if it has one: one that is on, if it has
+// more.
 func (sh shelf) of(project modrinth.ID) Item {
+	var found Item
 	for _, i := range sh.items {
-		if i.Version.Project == project {
-			return i
+		if i.Version.Project == project && (found.File == "" || found.Off) {
+			found = i
 		}
 	}
-	return Item{}
+	return found
+}
+
+// needsOff returns the projects that v needs and that sh has, but switched
+// off.
+func (sh shelf) needsOff(v modrinth.Version) []modrinth.ID {
+	var list []modrinth.ID
+	for _, need := range v.Needs {
+		if !need.Conflict && need.Project != "" && sh.of(need.Project).Off {
+			list = append(list, need.Project)
+		}
+	}
+	return list
 }
 
 // install is v as a file to install, over the file replaces unless that is
-// "".
+// "". It is switched off if that was.
 func (sh shelf) install(v modrinth.Version, replaces string) (nodeapi.FileInstall, error) {
 	file, _ := v.File(sh.target.Kind) // the client returns no version without one
-	i := nodeapi.FileInstall{Content: file.Content, Dir: sh.folder}
+	i := nodeapi.FileInstall{Content: file.Content, Dir: sh.folder, Off: nodeapi.SwitchedOff(replaces)}
 	if replaces == "" {
 		return i, nil
 	}
@@ -249,9 +267,22 @@ func (s *Service) describe(ctx context.Context, sh *shelf) error {
 	}
 	projects, err := s.projects(ctx, ids)
 	for i := range sh.items {
-		sh.items[i].Project = projects[sh.items[i].Version.Project]
+		item := &sh.items[i]
+		item.Project = projects[item.Version.Project]
+		if !item.Off { // what is off needs nothing
+			item.NeedsOff = named(projects, sh.needsOff(item.Version))
+		}
 	}
 	return err
+}
+
+// named are the projects with these IDs.
+func named(projects map[modrinth.ID]modrinth.Project, ids []modrinth.ID) []modrinth.Project {
+	var list []modrinth.Project
+	for _, id := range ids {
+		list = append(list, projects[id])
+	}
+	return list
 }
 
 // projects returns the projects with these IDs. One that Modrinth no longer
@@ -403,7 +434,7 @@ func (s *Service) offer(ctx context.Context, sh shelf, project, version modrinth
 			return Offer{}, modrinthError(err)
 		}
 	}
-	return o, s.name(ctx, &o, project, plan)
+	return o, s.name(ctx, &o, sh, project, plan)
 }
 
 // pick returns the version of list called want.
@@ -415,9 +446,17 @@ func pick(list []modrinth.Version, want modrinth.ID) (modrinth.Version, error) {
 	return list[i], nil
 }
 
-// name fills in the projects of o, an offer of project that takes plan.
-func (s *Service) name(ctx context.Context, o *Offer, project modrinth.ID, plan modrinth.Plan) error {
-	ids := slices.Concat([]modrinth.ID{project}, plan.Missing, plan.Conflicts)
+// name fills in the projects of o, an offer of project that takes plan on a
+// server that has sh.
+func (s *Service) name(ctx context.Context, o *Offer, sh shelf, project modrinth.ID, plan modrinth.Plan) error {
+	var off []modrinth.ID
+	for _, v := range plan.Add {
+		off = append(off, sh.needsOff(v)...)
+	}
+	slices.Sort(off)
+	off = slices.Compact(off)
+	conflicts := slices.DeleteFunc(plan.Conflicts, func(id modrinth.ID) bool { return sh.of(id).Off }) // it does nothing
+	ids := slices.Concat([]modrinth.ID{project}, plan.Missing, conflicts, off)
 	for _, v := range plan.Add {
 		ids = append(ids, v.Project)
 	}
@@ -431,12 +470,7 @@ func (s *Service) name(ctx context.Context, o *Offer, project modrinth.ID, plan 
 			o.Needs = append(o.Needs, Need{Project: projects[v.Project], Version: v})
 		}
 	}
-	for _, id := range plan.Missing {
-		o.Missing = append(o.Missing, projects[id])
-	}
-	for _, id := range plan.Conflicts {
-		o.Conflicts = append(o.Conflicts, projects[id])
-	}
+	o.Missing, o.Conflicts, o.Off = named(projects, plan.Missing), named(projects, conflicts), named(projects, off)
 	return nil
 }
 
@@ -562,6 +596,39 @@ func describeInstalls(list []nodeapi.FileInstall) (string, error) {
 // RemoveContent removes files, names of server id's content of kind k. The
 // node refuses while the server runs.
 func (s *Service) RemoveContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, files []string) error {
+	return s.eachContent(ctx, by, id, k, files, func(srv Server, p nodeapi.FilePath) error {
+		if err := s.node.RemoveFile(ctx, srv.spec(), p); err != nil {
+			return fmt.Errorf("remove %s: %w", p, err)
+		}
+		s.audit(ctx, by, id, "content_remove", p.String())
+		return nil
+	})
+}
+
+// SwitchContent switches files, names of server id's content of kind k, on
+// or off. One that is so already stays as it is. The node refuses while the
+// server runs, and to take a name that is taken.
+func (s *Service) SwitchContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, files []string, on bool) error {
+	action := "content_off"
+	if on {
+		action = "content_on"
+	}
+	return s.eachContent(ctx, by, id, k, files, func(srv Server, p nodeapi.FilePath) error {
+		to, err := p.Dir().Join(nodeapi.SwitchName(p.Name(), !on))
+		if err != nil || to == p {
+			return err
+		}
+		if err := s.node.MoveFile(ctx, srv.spec(), p, to); err != nil {
+			return fmt.Errorf("switch %s: %w", p, err)
+		}
+		s.audit(ctx, by, id, action, nodeapi.SwitchName(p.String(), false))
+		return nil
+	})
+}
+
+// eachContent has change do something to each of files, names of server id's
+// content of kind k, once all of them are known to be that.
+func (s *Service) eachContent(ctx context.Context, by Actor, id int64, k modrinth.Kind, files []string, change func(Server, nodeapi.FilePath) error) error {
 	srv, err := s.allowed(ctx, by, id, RoleOwner)
 	if err != nil {
 		return err
@@ -581,10 +648,9 @@ func (s *Service) RemoveContent(ctx context.Context, by Actor, id int64, k modri
 		return err
 	}
 	for _, p := range paths {
-		if err := s.node.RemoveFile(ctx, srv.spec(), p); err != nil {
-			return fmt.Errorf("remove %s: %w", p, err)
+		if err := change(srv, p); err != nil {
+			return err
 		}
-		s.audit(ctx, by, id, "content_remove", p.String())
 	}
 	return nil
 }

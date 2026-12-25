@@ -259,15 +259,20 @@ func TestContent(t *testing.T) {
 	}
 	var got []string
 	for _, i := range list.Items {
-		got = append(got, strings.TrimSpace(fmt.Sprintf("%s %s %s fits=%t update=%s", i.File, i.Project.Title, i.Version.ID, i.Fits, i.Update.ID)))
+		line := fmt.Sprintf("%s %s %s fits=%t update=%s", i.File, i.Project.Title, i.Version.ID, i.Fits, i.Update.ID)
+		if i.Off {
+			line += " off"
+		}
+		got = append(got, line)
 	}
 	want := []string{
 		"a.jar AAAAAAAA aversio1 fits=true update=aversio2", // the release, not the later beta
 		"b.jar BBBBBBBB bversio2 fits=true update=bversio3", // a beta moves on to betas
 		"c.jar CCCCCCCC cversio1 fits=false update=",
 		"d.jar DDDDDDDD dversio2 fits=true update=",
-		"e.jar EEEEEEEE eversio1 fits=true update=", // a release does not move on to a beta
-		"f.jar FFFFFFFF fversio2 fits=true update=", // the newest beta stays
+		"e.jar EEEEEEEE eversio1 fits=true update=",                        // a release does not move on to a beta
+		"f.jar FFFFFFFF fversio2 fits=true update=",                        // the newest beta stays
+		"off.jar.disabled AAAAAAAA aversio1 fits=true update=aversio2 off", // looked up all the same
 		"own.jar   fits=false update=",
 	}
 	if !slices.Equal(got, want) {
@@ -276,11 +281,139 @@ func TestContent(t *testing.T) {
 
 	s.down = true
 	list, err = f.svc.Content(t.Context(), accessActors["owner"], 1, modrinth.Mod)
-	if err != nil || !list.Offline || len(list.Items) != 7 || list.Items[0].File != "a.jar" {
+	if err != nil || !list.Offline || len(list.Items) != 8 || list.Items[0].File != "a.jar" {
 		t.Errorf("with Modrinth down, Content = %+v, %v; want the files all the same", list, err)
 	}
 	if !strings.Contains(f.logs.String(), "502") {
 		t.Errorf("the log does not say why: %s", f.logs)
+	}
+}
+
+// What is switched off does nothing, so whatever needs it has to say so.
+func TestContentThatNeedsWhatIsOff(t *testing.T) {
+	releases := []siteVersion{
+		{id: "aversio1", project: "aaaaaaaa", day: 1, needs: "bbbbbbbb", conflicts: "cccccccc"},
+		{id: "bversio1", project: "bbbbbbbb", day: 1}, {id: "bversio2", project: "bbbbbbbb", day: 2},
+		{id: "cversio1", project: "cccccccc", day: 1},
+	}
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string // what a.jar needs that is off
+	}{
+		{name: "off", files: map[string]string{"mods/a.jar": "aversio1", "mods/b.jar.disabled": "bversio1"}, want: "BBBBBBBB"},
+		{name: "on", files: map[string]string{"mods/a.jar": "aversio1", "mods/b.jar": "bversio1"}},
+		{name: "another copy is on", files: map[string]string{"mods/a.jar": "aversio1", "mods/b.jar.disabled": "bversio1", "mods/b2.jar": "bversio2"}},
+		{name: "both are off", files: map[string]string{"mods/a.jar.disabled": "aversio1", "mods/b.jar.disabled": "bversio1"}},
+		{name: "only a conflict is off", files: map[string]string{"mods/a.jar": "aversio1", "mods/c.jar.disabled": "cversio1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, _ := withContent(t, tt.files, releases...)
+			list, err := f.svc.Content(t.Context(), accessActors["owner"], 1, modrinth.Mod)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := titles(list.Items[0].NeedsOff); got != tt.want {
+				t.Errorf("a.jar needs %q that is off, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func titles(list []modrinth.Project) string {
+	var names []string
+	for _, p := range list {
+		names = append(names, p.Title)
+	}
+	return strings.Join(names, " ")
+}
+
+func TestOfferContentThatNeedsWhatIsOff(t *testing.T) {
+	f, _ := withContent(t, map[string]string{"mods/b.jar.disabled": "bversio1", "mods/c.jar.disabled": "cversio1", "mods/d.jar.disabled": "dversio1"},
+		siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1, needs: "bbbbbbbb", conflicts: "cccccccc"},
+		siteVersion{id: "bversio1", project: "bbbbbbbb", day: 1}, siteVersion{id: "bversio2", project: "bbbbbbbb", day: 2},
+		siteVersion{id: "cversio1", project: "cccccccc", day: 1}, siteVersion{id: "dversio1", project: "dddddddd", day: 1},
+	)
+	ctx, owner := t.Context(), accessActors["owner"]
+	got, err := f.svc.OfferContent(ctx, owner, 1, modrinth.Mod, projA, "")
+	if err != nil || titles(got.Off) != "BBBBBBBB" || len(got.Needs) != 0 || len(got.Conflicts) != 0 {
+		t.Errorf("OfferContent = %+v, %v; want B named as off, not installed again, and no conflict with what is off", got, err)
+	}
+	if got, err = f.svc.OfferContent(ctx, owner, 1, modrinth.Mod, projB, ""); err != nil || got.Replaces != "b.jar.disabled" || len(got.Off) != 0 {
+		t.Errorf("a version of what is off = %+v, %v; want it over the file that is off", got, err)
+	}
+	if err := f.svc.InstallContent(ctx, owner, 1, modrinth.Mod, projA, "aversio1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.InstallContent(ctx, owner, 1, modrinth.Mod, projB, "bversio2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := f.installs(t), []string{"mods/aaaaaaaa-1.jar", "mods/bbbbbbbb-2.jar.disabled <- mods/b.jar.disabled"}; !slices.Equal(got, want) {
+		t.Errorf("installed %q, want %q", got, want)
+	}
+}
+
+func TestSwitchContent(t *testing.T) {
+	tests := []struct {
+		name  string
+		kind  modrinth.Kind
+		files []string
+		on    bool
+		want  []string // node calls
+		audit string
+	}{
+		{name: "off", kind: modrinth.Mod, files: []string{"a.jar", "b.jar"},
+			want:  []string{"move 1 mods/a.jar mods/a.jar.disabled", "move 1 mods/b.jar mods/b.jar.disabled"},
+			audit: "2|content_off|mods/a.jar,2|content_off|mods/b.jar"},
+		{name: "on", kind: modrinth.Mod, files: []string{"a.jar.disabled"}, on: true,
+			want: []string{"move 1 mods/a.jar.disabled mods/a.jar"}, audit: "2|content_on|mods/a.jar"},
+		{name: "off already", kind: modrinth.Mod, files: []string{"a.jar.disabled", "b.jar"},
+			want: []string{"move 1 mods/b.jar mods/b.jar.disabled"}, audit: "2|content_off|mods/b.jar"},
+		{name: "on already", kind: modrinth.Mod, files: []string{"a.jar"}, on: true},
+		{name: "a data pack", kind: modrinth.DataPack, files: []string{"p.zip"},
+			want: []string{"read 1 server.properties", "move 1 world/datapacks/p.zip world/datapacks/p.zip.disabled"}, audit: "2|content_off|world/datapacks/p.zip"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, _ := withContent(t, nil)
+			if err := f.svc.SwitchContent(t.Context(), accessActors["owner"], 1, tt.kind, tt.files, tt.on); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(f.node.tasks, tt.want) {
+				t.Errorf("node calls = %q, want %q", f.node.tasks, tt.want)
+			}
+			if got := scalar(t, f.db, auditRows); got != tt.audit {
+				t.Errorf("audit rows = %q, want %q", got, tt.audit)
+			}
+		})
+	}
+}
+
+func TestSwitchContentRefuses(t *testing.T) {
+	f, _ := withContent(t, nil)
+	ctx, owner := t.Context(), accessActors["owner"]
+	for name, want := range map[string]error{
+		"": nodeapi.ErrInvalidFilePath, "../a.jar": nodeapi.ErrInvalidFilePath, "notes.txt": nodeapi.ErrInvalidFilePath, "notes.txt.disabled": nodeapi.ErrInvalidFilePath,
+	} {
+		if err := f.svc.SwitchContent(ctx, owner, 1, modrinth.Mod, []string{"a.jar", name}, false); !errors.Is(err, want) {
+			t.Errorf("SwitchContent(%q): %v, want %v", name, err, want)
+		}
+	}
+	if err := f.svc.SwitchContent(ctx, owner, 1, modrinth.Mod, nil, false); !errors.Is(err, ErrNothingChosen) {
+		t.Errorf("SwitchContent of nothing: %v, want ErrNothingChosen", err)
+	}
+	if len(f.node.tasks) != 0 {
+		t.Errorf("node calls = %q, want none", f.node.tasks)
+	}
+	for _, refusal := range []error{nodeapi.ErrRunning, nodeapi.ErrFileExists} {
+		f.node.taskErr = refusal
+		if err := f.svc.SwitchContent(ctx, owner, 1, modrinth.Mod, []string{"a.jar"}, false); !errors.Is(err, refusal) {
+			t.Errorf("the node says %v: %v", refusal, err)
+		}
+	}
+	if got := scalar(t, f.db, auditRows); got != "" {
+		t.Errorf("audit rows = %q, want none", got)
 	}
 }
 
@@ -366,19 +499,13 @@ func TestOfferContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	titles := func(list []modrinth.Project) (s []string) {
-		for _, p := range list {
-			s = append(s, p.Title)
-		}
-		return s
-	}
 	if got.Project.Title != "AAAAAAAA" || got.Version.ID != "aversio2" || len(got.Versions) != 3 || got.Replaces != "a.jar" {
 		t.Errorf("OfferContent = %+v, want the newest release over a.jar", got)
 	}
 	if len(got.Needs) != 1 || got.Needs[0].Project.Title != "BBBBBBBB" || got.Needs[0].Version.ID != "bversio1" {
 		t.Errorf("it needs %+v, want B", got.Needs)
 	}
-	if c := titles(got.Conflicts); !slices.Equal(c, []string{"CCCCCCCC"}) || len(got.Missing) != 0 {
+	if c := titles(got.Conflicts); c != "CCCCCCCC" || len(got.Missing) != 0 {
 		t.Errorf("conflicts %q, missing %+v; want C and nothing", c, got.Missing)
 	}
 
@@ -462,11 +589,12 @@ func TestInstallContentRefuses(t *testing.T) {
 }
 
 func TestUpdateContent(t *testing.T) {
-	files := map[string]string{"mods/a.jar": "aversio1", "mods/b.jar": "bversio1", "mods/c.jar": "cversio1", "mods/own.jar": "own"}
+	files := map[string]string{"mods/a.jar": "aversio1", "mods/b.jar": "bversio1", "mods/c.jar": "cversio1", "mods/f.jar.disabled": "fversio1", "mods/own.jar": "own"}
 	releases := []siteVersion{
 		{id: "aversio1", project: "aaaaaaaa", day: 1}, {id: "aversio2", project: "aaaaaaaa", day: 2, needs: "eeeeeeee"},
 		{id: "bversio1", project: "bbbbbbbb", day: 1}, {id: "bversio2", project: "bbbbbbbb", day: 2, needs: "eeeeeeee", file: "b.jar"},
 		{id: "cversio1", project: "cccccccc", day: 1}, {id: "eversio1", project: "eeeeeeee", day: 1},
+		{id: "fversio1", project: "ffffffff", day: 1}, {id: "fversio2", project: "ffffffff", day: 2, needs: "eeeeeeee"},
 	}
 	tests := []struct {
 		name string
@@ -477,6 +605,7 @@ func TestUpdateContent(t *testing.T) {
 		{name: "one", give: []string{"a.jar"}, want: []string{"mods/aaaaaaaa-2.jar <- mods/a.jar", "mods/eeeeeeee-1.jar"}},
 		{name: "all that have one", give: []string{"a.jar", "b.jar", "c.jar", "own.jar", "gone.jar"},
 			want: []string{"mods/aaaaaaaa-2.jar <- mods/a.jar", "mods/eeeeeeee-1.jar", "mods/b.jar <- mods/b.jar"}},
+		{name: "one that is off, which stays so", give: []string{"f.jar.disabled"}, want: []string{"mods/ffffffff-2.jar.disabled <- mods/f.jar.disabled", "mods/eeeeeeee-1.jar"}},
 		{name: "nothing to update", give: []string{"c.jar"}, err: ErrInstalled},
 		{name: "nothing chosen", err: ErrNothingChosen},
 	}
@@ -496,13 +625,13 @@ func TestUpdateContent(t *testing.T) {
 func TestRemoveContent(t *testing.T) {
 	f, _ := withContent(t, nil)
 	ctx, owner := t.Context(), accessActors["owner"]
-	if err := f.svc.RemoveContent(ctx, owner, 1, modrinth.Mod, []string{"a.jar", "b.jar"}); err != nil {
+	if err := f.svc.RemoveContent(ctx, owner, 1, modrinth.Mod, []string{"a.jar", "b.jar.disabled"}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"remove 1 mods/a.jar", "remove 1 mods/b.jar"}; !slices.Equal(f.node.tasks, want) {
+	if want := []string{"remove 1 mods/a.jar", "remove 1 mods/b.jar.disabled"}; !slices.Equal(f.node.tasks, want) {
 		t.Errorf("node calls = %q, want %q", f.node.tasks, want)
 	}
-	if got := scalar(t, f.db, auditRows); got != "2|content_remove|mods/a.jar,2|content_remove|mods/b.jar" {
+	if got := scalar(t, f.db, auditRows); got != "2|content_remove|mods/a.jar,2|content_remove|mods/b.jar.disabled" {
 		t.Errorf("audit rows = %q", got)
 	}
 	f.node.tasks = nil
@@ -621,6 +750,9 @@ func TestContentIsForOwners(t *testing.T) {
 		},
 		"UpdateContent": func(by Actor, id int64) error {
 			return f.svc.UpdateContent(ctx, by, id, modrinth.Mod, []string{"a.jar"})
+		},
+		"SwitchContent": func(by Actor, id int64) error {
+			return f.svc.SwitchContent(ctx, by, id, modrinth.Mod, []string{"a.jar"}, false)
 		},
 		"RemoveContent": func(by Actor, id int64) error {
 			return f.svc.RemoveContent(ctx, by, id, modrinth.Mod, []string{"a.jar"})

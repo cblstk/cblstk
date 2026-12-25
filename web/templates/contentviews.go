@@ -46,6 +46,9 @@ type ContentListView struct {
 	Updates   []string
 	UpdateAll string // the label of the button that updates them; "" for none
 	UpdateURL string // POST kind and file, one or more
+	SwitchURL string // POST kind, to (on or off) and file, one or more
+	AnyOn     bool   // there is something to switch off
+	AnyOff    bool   // there is something to switch on
 	RemoveURL string // POST kind and file, one or more; for a pack only kind
 	Pack      *PackView
 }
@@ -61,6 +64,9 @@ type ContentRow struct {
 	Update  string // the newer version, if there is one
 	Misfit  string // that nothing of it fits the server
 	Unknown bool   // Modrinth doesn't know it
+	Off     bool   // it is switched off
+	// NeedsOff says what it needs that is switched off, "" for nothing.
+	NeedsOff string
 }
 
 // PackView is the resource pack a server asks its players to use.
@@ -175,10 +181,11 @@ type InstallOffer struct {
 	URL       string // POST kind, project, version, and require for a resource pack
 	Version   string
 	Button    string
-	Replaces  string // the file it replaces, if any
+	Replaces  string // what it replaces, and what that takes; "" if nothing
 	Needs     []Need
 	Missing   []Link
 	Conflicts []Link
+	Off       []Link // what it needs that is switched off
 	// Unfinished says what of it is no finished release, "" if all is.
 	Unfinished string
 	Pack       bool // ask whether players may refuse it

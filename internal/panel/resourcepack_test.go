@@ -130,6 +130,7 @@ func TestResourcePackIsForOwners(t *testing.T) {
 func TestCheckUpgrade(t *testing.T) {
 	f, s := withContent(t, map[string]string{
 		"mods/a.jar": "aversio1", "mods/b.jar": "bversio1", "mods/own.jar": "own", "world/datapacks/p.zip": "pversio1",
+		"mods/c.jar.disabled": "bversio1", "mods/own2.jar.disabled": "own 2", // off, so they stop no server from starting
 	},
 		siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1}, siteVersion{id: "aversio2", project: "aaaaaaaa", day: 2, games: "26.4", channel: "beta"},
 		siteVersion{id: "bversio1", project: "bbbbbbbb", day: 1},

@@ -235,6 +235,7 @@ var fileRoutes = []struct {
 	{method: http.MethodPost, path: "/servers/1/content/install", form: url.Values{"kind": {"mod"}, "project": {"aaaaaaaa"}, "version": {"aversio1"}}},
 	{method: http.MethodPost, path: "/servers/1/content/install", form: url.Values{"kind": {"resourcepack"}, "project": {"aaaaaaaa"}, "version": {"aversio1"}}},
 	{method: http.MethodPost, path: "/servers/1/content/update", form: url.Values{"kind": {"mod"}, "file": {"a.jar"}}},
+	{method: http.MethodPost, path: "/servers/1/content/switch", form: url.Values{"kind": {"mod"}, "file": {"a.jar"}, "to": {"off"}}},
 	{method: http.MethodPost, path: "/servers/1/content/remove", form: url.Values{"kind": {"mod"}, "file": {"a.jar"}}},
 	{method: http.MethodPost, path: "/servers/1/content/remove", form: url.Values{"kind": {"resourcepack"}}},
 	{method: http.MethodGet, path: "/servers/1/upgrades/check?version=26.4"},
