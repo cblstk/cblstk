@@ -516,8 +516,11 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M5](docs/plans/M5.md) | Creating (Vanilla, Fabric, Paper, Forge, NeoForge, the jar downloaded), editing, upgrading and deleting servers, in the panel and the CLI | done, released as v0.5.0; v0.5.2 fixes deleting servers on a system install; v0.5.3 is a security fix |
 | [M6](docs/plans/M6.md) | Server files: a `server.properties` editor and a file manager | done, released as v0.6.0 |
 | [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then fuller project pages (v0.7.1) and modpacks (v0.7.2) | done, released as v0.7.0, v0.7.1 and v0.7.2 |
-| M8 | OIDC login (Forgejo) | later |
+| v0.7.3 | Sorting Modrinth's search (most downloads, newest and so on), and a notice for admins when a new cblstk is out, with the command that updates it | next |
+| v0.7.4 | Mods: switch one off without removing it, update all at once, update a server's modpack | later |
+| M8 | Logging in: OIDC (Forgejo), passkeys and recovery codes | later |
 | M9 | A Docker image | later |
+| M10 | Off-site backups, and alerts such as a crashed server | later |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |
 
 ## Contributing
