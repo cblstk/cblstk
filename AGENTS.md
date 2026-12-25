@@ -37,11 +37,13 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 - internal/panel: the control plane; the only place permissions are decided
 - internal/nodeapi: the panel-node contract (API, server states and their transitions)
 - internal/node, internal/runner: running servers on one machine
-- internal/metadata: bounded, https-only reads of the documents the next two are about
+- internal/metadata: bounded, https-only reads of the documents the next three are about
 - internal/loaders: the server software cblstk can install (Vanilla, Fabric, Paper, Forge,
 	NeoForge): its versions, the build to pin and what to download. It only reads metadata
 - internal/modrinth: what Modrinth has for a server (mods, plugins, data packs, resource
 	packs), its versions and what each needs. It only reads metadata too
+- internal/release: cblstk's own releases: comparing versions, the latest on GitHub, and the
+	commands that update to one. It only reads metadata too
 - internal/markup: a stranger's Markdown and HTML as a tree that can only hold what is harmless
 - internal/console: a server's recent console output and its live readers, used by the node
 	and by the supervisor inside a systemd unit
