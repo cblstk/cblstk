@@ -191,7 +191,8 @@ func (c *Client) Resolve(ctx context.Context, l Loader, game string) (Resolved, 
 
 // Pin is Resolve for the build a modpack names, as the loader numbers its
 // own: Fabric's loader (with Fabric's latest stable installer), Forge's or
-// NeoForge's build, and "" for Vanilla. No pack names a build of Paper.
+// NeoForge's build, and "" for Vanilla. It also takes a Pinned's Build, and
+// returns that Pinned again. No pack names a build of Paper.
 // ErrNoBuild means the loader has no such build for game. Channel says how
 // finished the loader calls it, which a pack's author has already chosen.
 func (c *Client) Pin(ctx context.Context, l Loader, game, id string) (Resolved, error) {

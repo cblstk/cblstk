@@ -39,6 +39,12 @@ func TestPin(t *testing.T) {
 			wantURL: "https://meta.fabricmc.net/v2/versions/loader/26.4/0.21.0/2.0.1/server/jar",
 		},
 		{
+			// As Pinned.Build says it, with the installer of that time.
+			name: "fabric, as it was pinned before", giveLoader: Fabric, giveGame: "26.4", giveBuild: "0.19.5+1.1.2",
+			wantBuild: "0.19.5+1.1.2", wantChannel: Stable,
+			wantURL: "https://meta.fabricmc.net/v2/versions/loader/26.4/0.19.5/1.1.2/server/jar",
+		},
+		{
 			name: "forge, the recommended build", giveLoader: Forge, giveGame: "26.3", giveBuild: "66.1.13",
 			wantBuild: "66.1.13", wantChannel: Stable, wantHash: installerSHA1,
 			wantURL: "https://maven.minecraftforge.net/net/minecraftforge/forge/26.3-66.1.13/forge-26.3-66.1.13-installer.jar",
@@ -75,10 +81,24 @@ func TestPin(t *testing.T) {
 			if d := got.Download; d.URL() != tt.wantURL || d.File() != jar || d.Hash() != tt.wantHash {
 				t.Errorf("download = %s as %s, hash %q; want %s as %s, hash %q", d.URL(), d.File(), d.Hash(), tt.wantURL, jar, tt.wantHash)
 			}
+			if again, err := c.Pin(t.Context(), tt.giveLoader, tt.giveGame, got.Pinned.Build); err != nil || again != got {
+				t.Errorf("Pin of what it pinned = %+v, %v; want %+v", again, err, got)
+			}
 			if got.Channel != tt.wantChannel {
 				t.Errorf("channel %q, want %q", got.Channel, tt.wantChannel)
 			}
 		})
+	}
+}
+
+// TestPinOldFabric: the first loaders have a + in their own version.
+func TestPinOldFabric(t *testing.T) {
+	c, s := newTestClient(t)
+	s.set("/fabric/v2/versions/loader", `[{"version": "0.20.1", "stable": true}, {"version": "0.4.8+build.157", "stable": false}]`)
+	for _, id := range []string{"0.4.8+build.157", "0.4.8+build.157+2.0.1"} {
+		if got, err := c.Pin(t.Context(), Fabric, "26.4", id); err != nil || got.Pinned.Build != "0.4.8+build.157+2.0.1" {
+			t.Errorf("Pin of %s = %q, %v", id, got.Pinned.Build, err)
+		}
 	}
 }
 
@@ -91,6 +111,8 @@ func TestPinRefuses(t *testing.T) {
 	}{
 		{name: "vanilla with a build", giveLoader: Vanilla, giveGame: "26.4.1", giveBuild: "1"},
 		{name: "a fabric loader it doesn't list", giveLoader: Fabric, giveGame: "26.4", giveBuild: "0.9.9"},
+		{name: "a fabric installer it doesn't list", giveLoader: Fabric, giveGame: "26.4", giveBuild: "0.20.1+9.9.9"},
+		{name: "fabric with half an installer", giveLoader: Fabric, giveGame: "26.4", giveBuild: "0.20.1+"},
 		{name: "fabric without a loader", giveLoader: Fabric, giveGame: "26.4"},
 		{name: "fabric for a version it doesn't have", giveLoader: Fabric, giveGame: "1.13.2", giveBuild: "0.20.1"},
 		{name: "a forge build the maven doesn't have", giveLoader: Forge, giveGame: "26.3", giveBuild: "66.1.99"},
