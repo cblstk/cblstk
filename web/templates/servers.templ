@@ -9,6 +9,9 @@ templ ServerList(page ServerListPage) {
 			<h1>cbl<span class="ember">stk</span> <span class="pronunciation">[cobblestack]</span></h1>
 			<p class="ipa">[ˈkɒb.əl.stæk]</p>
 		</section>
+		if page.NewRelease != nil {
+			@newRelease(*page.NewRelease)
+		}
 		if page.CanCreate {
 			<p><a href="/servers/new" data-testid="new-server-link">New server</a></p>
 		}
@@ -32,6 +35,17 @@ templ ServerList(page ServerListPage) {
 			</table>
 		}
 	}
+}
+
+// newRelease is the notice that a newer cblstk is out.
+templ newRelease(v NewReleaseView) {
+	<div class="notice" data-testid="new-release">
+		<p>{ v.Text } @outside(v.Page)</p>
+		if v.Commands != "" {
+			<p>To update, run this on the machine cblstk is on:</p>
+			<pre data-testid="update-commands"><code>{ v.Commands }</code></pre>
+		}
+	</div>
 }
 
 // Server is the page of one server: its details and its state block.

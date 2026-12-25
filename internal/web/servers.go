@@ -26,6 +26,7 @@ import (
 // may do; the web layer only passes the session's user on.
 type Panel interface {
 	Servers(ctx context.Context, by panel.Actor) ([]panel.Server, error)
+	NewRelease(by panel.Actor) (_ panel.NewRelease, ok bool)
 	Server(ctx context.Context, by panel.Actor, id int64) (panel.Server, error)
 	Start(ctx context.Context, by panel.Actor, id int64) error
 	Stop(ctx context.Context, by panel.Actor, id int64) error
@@ -149,7 +150,19 @@ func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
 			StateClass: stateClass(s.State), MemMB: s.MemLimitMB, Port: s.Port,
 		})
 	}
-	p.render(w, r, templates.ServerList(templates.ServerListPage{Rows: rows, CanCreate: actor(r).Admin}))
+	page := templates.ServerListPage{Rows: rows, CanCreate: actor(r).Admin}
+	if n, ok := p.panel.NewRelease(actor(r)); ok {
+		page.NewRelease = newReleaseView(n)
+	}
+	p.render(w, r, templates.ServerList(page))
+}
+
+func newReleaseView(n panel.NewRelease) *templates.NewReleaseView {
+	return &templates.NewReleaseView{
+		Text:     fmt.Sprintf("cblstk %s is out. This is %s.", n.Latest, n.Running),
+		Page:     templates.Link{Label: "What is new", URL: n.Latest.Page()},
+		Commands: n.Commands,
+	}
 }
 
 func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {

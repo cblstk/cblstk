@@ -20,6 +20,7 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/release"
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
 )
 
@@ -90,6 +91,8 @@ type fakePanel struct {
 	packErr   error              // returned by OfferPack when set
 	changeErr error              // returned by the changes to content when set
 
+	newRelease panel.NewRelease // what NewRelease returns to an admin, when set
+
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
 }
@@ -115,6 +118,11 @@ func (f *fakePanel) askedBy(by panel.Actor) bool {
 func (f *fakePanel) Servers(_ context.Context, by panel.Actor) ([]panel.Server, error) {
 	f.saw(by)
 	return f.servers, f.listErr
+}
+
+func (f *fakePanel) NewRelease(by panel.Actor) (panel.NewRelease, bool) {
+	f.saw(by)
+	return f.newRelease, by.Admin && f.newRelease != panel.NewRelease{}
 }
 
 func (f *fakePanel) Server(_ context.Context, by panel.Actor, id int64) (panel.Server, error) {
@@ -206,6 +214,58 @@ func TestServerList(t *testing.T) {
 		"4096 MB", "25566",
 		`<script src="/static/vendor/htmx/htmx.min.js" defer></script>`,
 	)
+}
+
+func TestServerList_NewRelease(t *testing.T) {
+	latest, err := release.Parse("v0.7.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, err := release.Parse("v0.7.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkOnly := panel.NewRelease{Latest: latest, Running: running}
+	withCommands := linkOnly
+	withCommands.Commands = "curl one\nsudo sh update.sh v0.7.4"
+	const (
+		notice   = `data-testid="new-release"`
+		commands = `data-testid="update-commands"`
+	)
+	tests := []struct {
+		name       string
+		token      string
+		newRelease panel.NewRelease
+		want, not  []string
+	}{
+		{name: "none", token: goodToken, not: []string{notice, commands}},
+		{
+			name: "a system install", token: goodToken, newRelease: withCommands,
+			want: []string{
+				notice, "cblstk v0.7.4 is out. This is v0.7.3.", `href="https://github.com/cblstk/cblstk/releases/tag/v0.7.4"`,
+				commands, "curl one\nsudo sh update.sh v0.7.4",
+			},
+		},
+		{name: "another install", token: goodToken, newRelease: linkOnly, want: []string{notice, "/releases/tag/v0.7.4"}, not: []string{commands}},
+		{name: "no admin", token: bobToken, newRelease: withCommands, not: []string{notice, commands, "v0.7.4"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := demoPanel()
+			p.newRelease = tt.newRelease
+			rec, _ := serveAs(tt.token, p, http.MethodGet, "/", false)
+			body := rec.Body.String()
+			wantBody(t, body, append(tt.want, `data-testid="server-list"`)...)
+			for _, not := range tt.not {
+				if strings.Contains(body, not) {
+					t.Errorf("body contains %q", not)
+				}
+			}
+			if at := strings.Index(body, notice); at > strings.Index(body, `data-testid="server-list"`) {
+				t.Error("the notice is below the servers")
+			}
+		})
+	}
 }
 
 func TestServerPage(t *testing.T) {

@@ -378,6 +378,10 @@ button:disabled {
 	color: var(--accent);
 }
 
+.notice pre {
+	overflow-x: auto;
+}
+
 .settings h2 {
 	margin-top: 2rem;
 }

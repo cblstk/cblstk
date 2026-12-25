@@ -20,8 +20,16 @@ type StateView struct {
 
 // ServerListPage is the start page.
 type ServerListPage struct {
-	Rows      []ServerRow
-	CanCreate bool // the user may create servers: link to the form
+	Rows       []ServerRow
+	CanCreate  bool            // the user may create servers: link to the form
+	NewRelease *NewReleaseView // nil unless there is one and the user may know
+}
+
+// NewReleaseView says that a newer cblstk is out.
+type NewReleaseView struct {
+	Text     string
+	Page     Link   // the release, on GitHub
+	Commands string // the shell commands that update to it, "" if there are none for this install
 }
 
 // NewServerPage is the form for a new server, its values as typed.
