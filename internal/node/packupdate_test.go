@@ -152,6 +152,51 @@ func TestUpdatePack(t *testing.T) {
 	}
 }
 
+// TestUpdatePackSwitchedOff: packs have files that are off themselves, and
+// their owners switch mods on and off.
+func TestUpdatePackSwitchedOff(t *testing.T) {
+	const on, off = "mods/x.jar", "mods/x.jar.disabled"
+	tests := []struct {
+		name                string
+		have, old, to, want map[string]string
+	}{
+		{name: "a config and an example of it", have: map[string]string{"c.json": "1", "c.json.disabled": "e1"},
+			old: map[string]string{"c.json": "1", "c.json.disabled": "e1"}, to: map[string]string{"c.json": "2", "c.json.disabled": "e2"},
+			want: map[string]string{"c.json": "2", "c.json.disabled": "e2"}},
+		{name: "the example goes", have: map[string]string{"c.json": "1", "c.json.disabled": "e1"},
+			old: map[string]string{"c.json": "1", "c.json.disabled": "e1"}, to: map[string]string{"c.json": "2"}, want: map[string]string{"c.json": "2"}},
+		{name: "off by its owner", have: map[string]string{off: "1"}, old: map[string]string{on: "1"}, to: map[string]string{on: "2"}, want: map[string]string{off: "2"}},
+		{name: "off by its owner, and it goes", have: map[string]string{off: "1"}, old: map[string]string{on: "1"}},
+		{name: "off in the pack", have: map[string]string{off: "1"}, old: map[string]string{off: "1"}, to: map[string]string{off: "2"}, want: map[string]string{off: "2"}},
+		{name: "off in the pack, on by its owner", have: map[string]string{on: "1"}, old: map[string]string{off: "1"}, to: map[string]string{off: "2"}, want: map[string]string{on: "2"}},
+		{name: "off in the pack, removed by its owner", old: map[string]string{off: "1"}, to: map[string]string{off: "2"}},
+		{name: "on in the new version", have: map[string]string{off: "1"}, old: map[string]string{off: "1"}, to: map[string]string{on: "2"}, want: map[string]string{on: "2"}},
+		{name: "on in the new version, on by its owner before", have: map[string]string{on: "1"}, old: map[string]string{off: "1"}, to: map[string]string{on: "2"}, want: map[string]string{on: "2"}},
+		{name: "off in the new version, and no more", have: map[string]string{on: "1"}, old: map[string]string{on: "1"}, to: map[string]string{off: "1"}, want: map[string]string{off: "1"}},
+		{name: "two copies, one off", have: map[string]string{on: "1", off: "o1"}, old: map[string]string{on: "1", off: "o1"}, to: map[string]string{on: "2", off: "o2"}, want: map[string]string{on: "2", off: "o2"}},
+	}
+	overrides := func(files map[string]string) []string {
+		list := []string{"overrides/always", "there"}
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			list = append(list, "overrides/"+name, files[name])
+		}
+		return list
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newUpdateFixture(t, config{}, tt.have, overrides(tt.old), nil, overrides(tt.to), nil)
+			want := map[string]string{world.ModpackMarker: "newversi"}
+			maps.Copy(want, tt.want)
+			for _, when := range []string{"once", "again"} {
+				if last := f.run(t); last.Failed {
+					t.Fatalf("%s: the update failed: %s", when, f.logged)
+				}
+				f.wantFiles(t, want)
+			}
+		})
+	}
+}
+
 // simpleUpdate is of one config and one mod.
 func simpleUpdate(t *testing.T, cfg config, newOver ...string) *updateFixture {
 	t.Helper()

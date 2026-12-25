@@ -74,13 +74,13 @@ func (n *Local) updatePack(p placer, s nodeapi.Server, d nodeapi.Download, u nod
 		return fmt.Errorf("the new version: %w", err)
 	}
 	defer to.close()
-	changes := packChanges(old, to, u.Gone)
+	changes, files := packChanges(old, to, u.Gone)
 	for _, c := range changes {
 		if world.TakenPath(c.Path, s.Jar) { // what the server runs until all is done
 			return fmt.Errorf("%w: %q is cblstk's own", nodeapi.ErrInvalidFilePath, c.Path)
 		}
 	}
-	staged, err := n.stageChanges(ctx, to, changes)
+	staged, err := n.stageChanges(ctx, files, changes)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func (n *Local) installNew(dir string, d nodeapi.Download) error {
 // packVersion is what one version of a modpack has for a server.
 type packVersion struct {
 	archive *os.File
-	files   map[string]packFile // by path, as if none were switched off
+	files   map[string]packFile // by path
 }
 
 func (v packVersion) close() { _ = v.archive.Close() }
@@ -147,7 +147,7 @@ func (n *Local) openVersion(ctx context.Context, p nodeapi.Modpack, jar string) 
 		if err != nil {
 			return packVersion{}, err
 		}
-		v.files[switchedOn(path)] = packFile{path: path, sum: f.Content.SHA512(), download: f.Content}
+		v.files[path.String()] = packFile{path: path, sum: f.Content.SHA512(), download: f.Content}
 	}
 	all := n.cap(io.Discard, n.cfg.packMax, n.cfg.backups)
 	for _, o := range overrides { // a later one replaces one before
@@ -155,14 +155,9 @@ func (n *Local) openVersion(ctx context.Context, p nodeapi.Modpack, jar string) 
 		if err != nil {
 			return packVersion{}, fmt.Errorf("unpack %s: %w", o.Path, err)
 		}
-		v.files[switchedOn(o.Path)] = packFile{path: o.Path, sum: sum, override: &o}
+		v.files[o.Path.String()] = packFile{path: o.Path, sum: sum, override: &o}
 	}
 	return v, nil
-}
-
-// switchedOn is the path that a file at p has when it is not switched off.
-func switchedOn(p nodeapi.FilePath) string {
-	return path.Join(p.Dir().String(), nodeapi.SwitchName(p.Name(), false))
 }
 
 // sumOverride returns what o hashes to. all gets what it reads too, and says
@@ -182,44 +177,68 @@ func sumOverride(ctx context.Context, o world.Override, all io.Writer) (string, 
 }
 
 // packChanges is what has to change in a server that has old to have to, and
-// nothing of gone: first what is put there, then what goes. The sizes of the
-// new files are not known yet.
-func packChanges(old, to packVersion, gone []nodeapi.PackFile) []world.Change {
-	var list []world.Change
+// nothing of gone: first what is put there, which files are, then what goes.
+// The sizes of the new files are not known yet.
+func packChanges(old, to packVersion, gone []nodeapi.PackFile) (list []world.Change, files []packFile) {
 	for _, at := range slices.Sorted(maps.Keys(to.files)) {
 		f := to.files[at]
 		before, had := old.files[at]
 		if before.sum == f.sum {
 			continue
 		}
-		c := world.Change{Path: f.path, Sum: f.sum}
-		if had { // where the server has it: on or off
-			c.Path, c.Known, c.Only, c.Switched = before.path, []string{before.sum}, true, isContent(before.path)
+		c := world.Change{Path: f.path, Sum: f.sum, Only: had}
+		for _, was := range []packFile{before, old.files[otherName(at)]} { // it can have been switched
+			if was.sum != "" {
+				c.Known = append(c.Known, was.sum)
+			}
 		}
-		list = append(list, c)
+		list, files = append(list, ownersSwitch(c, old, to)), append(files, f)
 	}
 	for _, at := range slices.Sorted(maps.Keys(old.files)) {
 		if _, stays := to.files[at]; !stays {
 			f := old.files[at]
-			list = append(list, world.Change{Path: f.path, Known: []string{f.sum}, Switched: isContent(f.path)})
+			list = append(list, ownersSwitch(world.Change{Path: f.path, Known: []string{f.sum}}, old, to))
 		}
 	}
 	for _, f := range gone {
 		list = append(list, world.Change{Path: f.Path, Known: []string{f.SHA512}, Aside: f.Aside})
 	}
-	return list
+	return list, files
 }
 
-// isContent reports whether the file at p is one that an owner can switch
-// off: a mod, a plugin or a data pack.
-func isContent(p nodeapi.FilePath) bool {
-	ext := path.Ext(p.String())
-	return ext == ".jar" || ext == ".zip"
+// ownersSwitch lets c, of a file that the pack had, find it on or off, as the
+// server's owner has it. Where the pack itself has both names, or goes from
+// one to the other, each is a file of its own.
+func ownersSwitch(c world.Change, old, to packVersion) world.Change {
+	at := c.Path.String()
+	other := otherName(at)
+	_, had := old.files[at]
+	_, hadOther := old.files[other]
+	_, hasOther := to.files[other]
+	if other == "" || !had || hadOther || hasOther {
+		return c
+	}
+	on, err := c.Path.Dir().Join(nodeapi.SwitchName(c.Path.Name(), false))
+	if err != nil { // a name that can't be is not on the server
+		return c
+	}
+	c.Path, c.Switched = on, true
+	return c
 }
 
-// stageChanges puts the new files of changes, which to has, into one file
+// otherName is the path that the file at p has once its owner switches it, on
+// or off. "" is for what is no mod, plugin or data pack: nobody can.
+func otherName(p string) string {
+	on := nodeapi.SwitchName(p, false)
+	if ext := path.Ext(on); ext != ".jar" && ext != ".zip" {
+		return ""
+	}
+	return nodeapi.SwitchName(on, on == p)
+}
+
+// stageChanges puts files, the new ones of the first of changes, into one file
 // without a name, one after the other, and sets their sizes.
-func (n *Local) stageChanges(ctx context.Context, to packVersion, changes []world.Change) (file *os.File, err error) {
+func (n *Local) stageChanges(ctx context.Context, files []packFile, changes []world.Change) (file *os.File, err error) {
 	file, err = n.unnamed()
 	if err != nil {
 		return nil, err
@@ -230,13 +249,9 @@ func (n *Local) stageChanges(ctx context.Context, to packVersion, changes []worl
 		}
 	}()
 	w := n.cap(file, n.cfg.packMax, n.cfg.backups)
-	for i := range changes {
-		c := &changes[i]
-		if c.Sum == "" {
-			continue
-		}
-		if c.Size, err = n.copyFile(ctx, w, to.files[switchedOn(c.Path)]); err != nil {
-			return nil, fmt.Errorf("get %s: %w", c.Path, err)
+	for i, f := range files {
+		if changes[i].Size, err = n.copyFile(ctx, w, f); err != nil {
+			return nil, fmt.Errorf("get %s: %w", f.path, err)
 		}
 	}
 	_, err = file.Seek(0, io.SeekStart)
