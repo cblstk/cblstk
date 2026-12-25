@@ -49,6 +49,13 @@ type API interface {
 	// nothing of p is installed again.
 	InstallPack(ctx context.Context, s Server, d Download, p Modpack) error
 
+	// UpdatePack starts bringing s, which has run, from one version of its
+	// modpack to another with u, and d as its jar, and returns. Nothing in
+	// s's world changes until all of it is there and has its hash, and s's
+	// old jar stays. Doing the same again finishes what was cut short. Only
+	// a server without a process is updated. Backups says how it went.
+	UpdatePack(ctx context.Context, s Server, d Download, u PackUpdate) error
+
 	// InstallFiles starts downloading files into s's folders, and returns.
 	// Nothing in s changes until every download is whole and has its hash.
 	// A running server gets new files, but none is replaced: ErrRunning.

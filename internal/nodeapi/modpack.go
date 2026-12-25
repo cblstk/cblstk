@@ -54,3 +54,24 @@ func (m Modpack) SHA512() string { return m.sha512 }
 
 // Files are the files that don't come in the archive.
 func (m Modpack) Files() []FileInstall { return m.files }
+
+// PackUpdate is what changes when a server gets another version of its
+// modpack. A file that both have stays as it is on the server; one that
+// differs is replaced, and kept under another name if somebody changed it.
+type PackUpdate struct {
+	From Modpack // all of the version that the server has
+	// To is the new version, less the content that the server's owner has
+	// removed. What they switched off is Off.
+	To      Modpack
+	Version string     // names To in the server's folder
+	Gone    []PackFile // what goes besides the files of From
+	Backup  bool       // first, and without it nothing is updated
+}
+
+// PackFile is a file in a server's folder that an update of its modpack
+// removes, if it still is what it was.
+type PackFile struct {
+	Path   FilePath
+	SHA512 string // in lower-case hex
+	Aside  bool   // it is kept, under another name
+}

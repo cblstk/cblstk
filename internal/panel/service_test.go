@@ -49,6 +49,7 @@ type fakeNode struct {
 	files     map[string]string         // in files_test.go
 	installs  []nodeapi.FileInstall     // what InstallFiles was handed
 	removeErr error                     // returned by RemoveFile for a jar when set
+	packs     []nodeapi.PackUpdate      // what UpdatePack was handed
 }
 
 func (f *fakeNode) ListServers(context.Context) ([]nodeapi.Status, error) {
@@ -116,6 +117,16 @@ func (f *fakeNode) InstallServer(_ context.Context, s nodeapi.Server, d nodeapi.
 
 func (f *fakeNode) InstallPack(_ context.Context, s nodeapi.Server, d nodeapi.Download, p nodeapi.Modpack) error {
 	return f.task("install %d %s and %d files of %s", s.ID, d.File(), len(p.Files()), p.URL())
+}
+
+func (f *fakeNode) UpdatePack(_ context.Context, s nodeapi.Server, d nodeapi.Download, u nodeapi.PackUpdate) error {
+	if err := f.task("update %d with %s to %s", s.ID, d.File(), u.Version); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.packs = append(f.packs, u)
+	return nil
 }
 
 func (f *fakeNode) DeleteServer(_ context.Context, s nodeapi.Server) error {
