@@ -148,6 +148,9 @@ func TestSearch(t *testing.T) {
 	if first.Author != "jellysquid3" || first.Icon.Path() != "/data/gvQqBUqZ/bcc8686c13af0143adf4285d741256af824f70b7_96.webp" {
 		t.Errorf("the first project is by %q with icon %q", first.Author, first.Icon.Path())
 	}
+	if first.Followers != 24874 || first.Created.Format(time.DateOnly) != "2021-01-03" || first.Updated.Format(time.DateOnly) != "2026-12-17" {
+		t.Errorf("the first project has %d followers, is from %v and was updated %v", first.Followers, first.Created, first.Updated)
+	}
 	if got.Projects[1].Side != SideServer {
 		t.Errorf("the second project's side = %v, want the server's", got.Projects[1].Side)
 	}
@@ -172,6 +175,49 @@ func TestSearchLeavesOutWhatIsNoUse(t *testing.T) {
 	}
 	if _, err := c.Search(t.Context(), fabric, Search{}); err != nil || strings.Contains(s.queries[1], "query=") || !strings.Contains(s.queries[1], "index=downloads") {
 		t.Errorf("without words Modrinth was asked %q, %v; want the most popular", s.queries[1], err)
+	}
+}
+
+func TestSearchSort(t *testing.T) {
+	c, s := newTestClient(t, map[string]string{"/search": `{}`})
+	tests := []struct {
+		sort               Sort
+		withWords, without string // the index asked for
+	}{
+		{sort: "", withWords: "relevance", without: "downloads"},
+		{sort: SortRelevance, withWords: "relevance", without: "downloads"},
+		{sort: SortDownloads, withWords: "downloads", without: "downloads"},
+		{sort: SortFollowers, withWords: "follows", without: "follows"},
+		{sort: SortNewest, withWords: "newest", without: "newest"},
+		{sort: SortUpdated, withWords: "updated", without: "updated"},
+	}
+	for _, tt := range tests {
+		for words, want := range map[string]string{"ore": tt.withWords, "": tt.without} {
+			s.queries = nil
+			_, err := c.Search(t.Context(), fabric, Search{Words: words, Sort: tt.sort})
+			if err != nil {
+				t.Fatal(err)
+			}
+			q, err := url.ParseQuery(s.queries[0])
+			if got := q.Get("index"); err != nil || got != want {
+				t.Errorf("sorted by %q with words %q, Modrinth was asked for index %q, %v; want %q", tt.sort, words, got, err, want)
+			}
+		}
+	}
+}
+
+func TestParseSort(t *testing.T) {
+	for give, want := range map[string]Sort{
+		"": SortRelevance, "relevance": SortRelevance, "downloads": SortDownloads, "follows": SortFollowers, "newest": SortNewest, "updated": SortUpdated,
+	} {
+		if got, err := ParseSort(give); err != nil || got != want {
+			t.Errorf("ParseSort(%q) = %q, %v; want %q", give, got, err, want)
+		}
+	}
+	for _, bad := range []string{"Newest", "followers", "newest ", "newest&limit=100"} {
+		if got, err := ParseSort(bad); !errors.Is(err, ErrInvalidSort) || got != "" {
+			t.Errorf("ParseSort(%q) = %q, %v; want ErrInvalidSort", bad, got, err)
+		}
 	}
 }
 

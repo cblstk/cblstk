@@ -1,6 +1,7 @@
 package modrinth
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,7 +56,8 @@ func NewClient() *Client {
 type Search struct {
 	Words      string     // "" for everything, the most popular first
 	Categories []Category // a project must be in all of them
-	Offset     int        // how many projects to skip
+	Sort       Sort
+	Offset     int // how many projects to skip
 }
 
 // Found is one page of a search.
@@ -64,16 +66,28 @@ type Found struct {
 	Total    int // in all pages
 }
 
-// Search returns the projects that match s and have something for t, best
-// match first. Projects that do nothing on a
-// server are left out, so a page can hold fewer than PageSize.
-func (c *Client) Search(ctx context.Context, t Target, s Search) (Found, error) {
-	q := url.Values{
-		"facets": {facets(t, s.Categories)}, "limit": {strconv.Itoa(PageSize)}, "offset": {strconv.Itoa(s.Offset)}, "index": {"downloads"},
+// index is the order Modrinth is asked for. Without words nothing is more
+// relevant than the rest, so the most popular come first.
+func (s Search) index() Sort {
+	if s.Sort != "" && s.Sort != SortRelevance {
+		return s.Sort
 	}
-	if words := strings.ToValidUTF8(s.Words[:min(len(s.Words), maxQuery)], ""); words != "" {
-		q.Set("query", words)
-		q.Set("index", "relevance")
+	if s.Words == "" {
+		return SortDownloads
+	}
+	return SortRelevance
+}
+
+// Search returns the projects that match s and have something for t, in the
+// order of s. Projects that do nothing on a server are left out, so a page
+// can hold fewer than PageSize.
+func (c *Client) Search(ctx context.Context, t Target, s Search) (Found, error) {
+	s.Words = strings.ToValidUTF8(s.Words[:min(len(s.Words), maxQuery)], "")
+	q := url.Values{
+		"facets": {facets(t, s.Categories)}, "limit": {strconv.Itoa(PageSize)}, "offset": {strconv.Itoa(s.Offset)}, "index": {string(s.index())},
+	}
+	if s.Words != "" {
+		q.Set("query", s.Words)
 	}
 	var page struct {
 		Hits  []rawProject `json:"hits"`
@@ -257,22 +271,30 @@ func asJSON[T ID | string | []string](list []T) string {
 	return string(data)
 }
 
-// rawProject is a project as a search or /projects gives it.
+// rawProject is a project as a search or /projects gives it. A search has its
+// own names for some of the fields.
 type rawProject struct {
-	ID           string   `json:"id"`
-	ProjectID    string   `json:"project_id"` // in a search
-	Title        string   `json:"title"`
-	Description  string   `json:"description"`
-	Environments []string `json:"environment"`
-	Downloads    int      `json:"downloads"`
-	Icon         string   `json:"icon_url"`
-	Author       string   `json:"author"` // in a search
+	ID           string    `json:"id"`
+	ProjectID    string    `json:"project_id"` // in a search
+	Title        string    `json:"title"`
+	Description  string    `json:"description"`
+	Environments []string  `json:"environment"`
+	Downloads    int       `json:"downloads"`
+	Followers    int       `json:"followers"`
+	Follows      int       `json:"follows"` // in a search
+	Published    time.Time `json:"published"`
+	Created      time.Time `json:"date_created"` // in a search
+	Updated      time.Time `json:"updated"`
+	Modified     time.Time `json:"date_modified"` // in a search
+	Icon         string    `json:"icon_url"`
+	Author       string    `json:"author"` // in a search
 }
 
 func (r rawProject) project() (p Project, ok bool) {
 	id, err := ParseID(r.ID + r.ProjectID)
 	return Project{
 		ID: id, Title: r.Title, Description: r.Description, Side: sideOf(r.Environments), Downloads: r.Downloads,
+		Followers: cmp.Or(r.Followers, r.Follows), Created: cmp.Or(r.Published, r.Created), Updated: cmp.Or(r.Updated, r.Modified),
 		Icon: imageAt(r.Icon), Author: r.Author,
 	}, err == nil
 }

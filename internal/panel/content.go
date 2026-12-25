@@ -53,6 +53,7 @@ type ContentList struct {
 type ContentSearch struct {
 	Words      string // "" for everything, the most popular first
 	Categories []modrinth.Category
+	Sort       modrinth.Sort
 	Page       int // from 1
 }
 
@@ -275,7 +276,7 @@ func (s *Service) FindContent(ctx context.Context, by Actor, id int64, k modrint
 		return ContentFound{}, err
 	}
 	found, err := s.modrinth.Search(ctx, target, modrinth.Search{
-		Words: search.Words, Categories: search.Categories, Offset: (max(search.Page, 1) - 1) * modrinth.PageSize,
+		Words: search.Words, Categories: search.Categories, Sort: search.Sort, Offset: (max(search.Page, 1) - 1) * modrinth.PageSize,
 	})
 	if err != nil {
 		return ContentFound{}, modrinthError(err)

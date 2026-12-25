@@ -5,6 +5,7 @@
  "description": "No-compromises game logic optimization mod, useful for both single-player games and multi-player servers.",
  "body": "Lithium is a **modern** optimization mod.",
  "environment": ["client_or_server_prefers_both"],
+ "published": "2021-01-03T00:53:34.936851Z",
  "updated": "2026-12-17T17:37:09.070983Z",
  "license": {"id": "LGPL-3.0-only", "name": "GNU Lesser General Public License v3.0 only", "url": null},
  "downloads": 154419528,

@@ -321,7 +321,7 @@ func TestContentFolders(t *testing.T) {
 
 func TestFindContent(t *testing.T) {
 	f, s := withContent(t, nil)
-	got, err := f.svc.FindContent(t.Context(), accessActors["owner"], 1, modrinth.Mod, ContentSearch{Words: "sodium", Categories: []modrinth.Category{"worldgen"}, Page: 3})
+	got, err := f.svc.FindContent(t.Context(), accessActors["owner"], 1, modrinth.Mod, ContentSearch{Words: "sodium", Categories: []modrinth.Category{"worldgen"}, Sort: modrinth.SortNewest, Page: 3})
 	if err != nil || got.Total != 41 || len(got.Projects) != 1 || got.Projects[0].ID != projA {
 		t.Errorf("FindContent = %+v, %v", got, err)
 	}
@@ -330,6 +330,9 @@ func TestFindContent(t *testing.T) {
 	}
 	if !strings.Contains(s.searched[0], "categories%3Aworldgen") || len(got.Groups) != 1 || !slices.Equal(got.Groups[0].Categories, []modrinth.Category{"worldgen"}) {
 		t.Errorf("Modrinth was asked %q, and the categories are %v; want worldgen in both", s.searched, got.Groups)
+	}
+	if !strings.Contains(s.searched[0], "index=newest") {
+		t.Errorf("Modrinth was asked %q, want the newest first", s.searched)
 	}
 	if _, err := f.svc.FindContent(t.Context(), CLI, 1, modrinth.Mod, ContentSearch{}); err != nil || !strings.Contains(s.searched[1], "offset=0") {
 		t.Errorf("page 0: %v, asked %q; want the first", err, s.searched)

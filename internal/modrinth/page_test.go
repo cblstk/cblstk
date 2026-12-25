@@ -35,10 +35,11 @@ func TestPage(t *testing.T) {
 	want := Page{
 		Project: Project{
 			ID: lithium, Title: "Lithium", Side: SideAny, Downloads: 154419528,
+			Followers: 24890, Created: time.Date(2021, 1, 3, 0, 53, 34, 936851000, time.UTC), Updated: time.Date(2026, 12, 17, 17, 37, 9, 70983000, time.UTC),
 			Description: "No-compromises game logic optimization mod, useful for both single-player games and multi-player servers.",
 			Icon:        anImage(t, "/data/gvQqBUqZ/bcc8686c13af0143adf4285d741256af824f70b7_96.webp"),
 		},
-		Body: "Lithium is a **modern** optimization mod.", Followers: 24890, Updated: time.Date(2026, 12, 17, 17, 37, 9, 70983000, time.UTC),
+		Body:    "Lithium is a **modern** optimization mod.",
 		License: License{ID: "LGPL-3.0-only", Name: "GNU Lesser General Public License v3.0 only"}, Categories: []Category{"optimization", "library"},
 		Source: "https://github.com/caffeinemc/lithium-fabric", Issues: "https://github.com/caffeinemc/lithium-fabric/issues",
 		Gallery: []Shot{

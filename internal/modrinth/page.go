@@ -6,15 +6,12 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"time"
 )
 
 // Page is all that Modrinth shows about a project.
 type Page struct {
 	Project
 	Body       string // its author's Markdown
-	Followers  int
-	Updated    time.Time
 	License    License
 	Categories []Category
 	// Source, Issues, Wiki and Discord are where its author sends people, on
@@ -49,7 +46,7 @@ func (c *Client) Page(ctx context.Context, project ID) (Page, error) {
 		return Page{}, fmt.Errorf("page of Modrinth project %s: %w: %q", project, ErrInvalidID, raw.ID)
 	}
 	return Page{
-		Project: p, Body: raw.Body, Followers: raw.Followers, Updated: raw.Updated,
+		Project: p, Body: raw.Body,
 		License:    License{ID: raw.License.ID, Name: raw.License.Name, URL: webLink(raw.License.URL)},
 		Categories: slices.Concat(raw.Categories, raw.More),
 		Source:     webLink(raw.Source), Issues: webLink(raw.Issues), Wiki: webLink(raw.Wiki), Discord: webLink(raw.Discord),
@@ -84,10 +81,8 @@ type rawMember struct {
 // rawPage is a project as /project gives it.
 type rawPage struct {
 	rawProject
-	Body      string    `json:"body"`
-	Followers int       `json:"followers"`
-	Updated   time.Time `json:"updated"`
-	License   struct {
+	Body    string `json:"body"`
+	License struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 		URL  string `json:"url"`
