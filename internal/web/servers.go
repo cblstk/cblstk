@@ -68,6 +68,9 @@ type Panel interface {
 	ContentImage(ctx context.Context, by panel.Actor, id int64, i modrinth.Image) (modrinth.Picture, error)
 	InstallContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, project, version modrinth.ID) error
 	UpdateContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string) error
+	ModpackOf(ctx context.Context, by panel.Actor, id int64) (panel.ServerModpack, error)
+	OfferPackUpdate(ctx context.Context, by panel.Actor, id int64, version modrinth.ID) (panel.PackUpdateOffer, error)
+	UpdatePack(ctx context.Context, by panel.Actor, id int64, version modrinth.ID, backup bool) error
 	Updates(ctx context.Context, by panel.Actor, id int64) ([]panel.Change, error)
 	UpdateEverything(ctx context.Context, by panel.Actor, id int64) error
 	SwitchContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, files []string, on bool) error
@@ -140,6 +143,9 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/content/image", p.contentImage)
 	mux.HandleFunc("POST /servers/{id}/content/install", p.installContent)
 	mux.HandleFunc("POST /servers/{id}/content/update", p.updateContent)
+	mux.HandleFunc("GET /servers/{id}/modpack", p.serverModpack)
+	mux.HandleFunc("GET /servers/{id}/modpack/task", p.modpackStatus)
+	mux.HandleFunc("POST /servers/{id}/modpack", p.updateModpack)
 	mux.HandleFunc("GET /servers/{id}/content/updates", p.contentUpdates)
 	mux.HandleFunc("POST /servers/{id}/content/updates", p.updateEverything)
 	mux.HandleFunc("POST /servers/{id}/content/switch", p.switchContent)
@@ -257,6 +263,9 @@ func (p *pages) ownerSections(w http.ResponseWriter, r *http.Request, srv panel.
 	page.FilesURL, page.PropsURL = serverURL(srv.ID)+"/files", propertiesURL(srv.ID)
 	if first := firstKind(srv.Software.Loader); first != "" {
 		page.Content = templates.Link{Label: kindLabels[first], URL: contentURL(srv.ID, "", first, nil)}
+	}
+	if srv.Pack != "" {
+		page.ModpackURL = modpackURL(srv.ID)
 	}
 	edit := p.editView(r, srv, notes.edit)
 	if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {

@@ -31,6 +31,9 @@ func (a contentAsk) updatesPage(list []panel.Change) templates.UpdatesPage {
 		Server: templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, Back: templates.Link{Label: kindLabels[a.kind], URL: contentURL(a.srv.ID, "", a.kind, nil)},
 		Kind: string(a.kind), URL: contentBase(a.srv.ID) + "/updates", Running: a.srv.State.Active(), Empty: "Everything from Modrinth is up to date.",
 	}
+	if a.srv.Pack != "" {
+		page.PackURL, page.Empty = modpackURL(a.srv.ID), "Everything else from Modrinth is up to date."
+	}
 	for _, c := range list {
 		row := templates.UpdateRow{
 			Kind: kindLabels[c.Kind], Project: projectLink(c.Project), Icon: a.imageURL(c.Project.Icon), File: c.File,

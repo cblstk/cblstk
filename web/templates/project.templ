@@ -40,13 +40,7 @@ templ projectFacts(v AboutView) {
 // projectTabs lead to the parts of a project's page.
 templ projectTabs(tabs []Tab) {
 	<nav id="project-tabs" class="tabs" aria-label="About the project" data-testid="project-tabs">
-		for _, t := range tabs {
-			if t.Current {
-				<a href={ templ.URL(t.URL) } aria-current="page">{ t.Label }</a>
-			} else {
-				<a href={ templ.URL(t.URL) }>{ t.Label }</a>
-			}
-		}
+		@tabLinks(tabs)
 	</nav>
 }
 

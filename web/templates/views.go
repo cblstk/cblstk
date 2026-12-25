@@ -108,6 +108,7 @@ type ServerPage struct {
 	FilesURL   string        // "" unless the user may see the server's files
 	PropsURL   string        // its server.properties, for the same users
 	Content    Link          // its mods, plugins or data packs, for the same users; empty for a jar of its own
+	ModpackURL string        // the modpack it is made of, for the same users; "" for none
 	Backups    *BackupsView  // nil unless the user may see the server's backups
 	Edit       *EditView     // nil unless the user may change the server
 	Settings   *SettingsView // nil unless the user may change the server's settings

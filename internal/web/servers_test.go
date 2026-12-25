@@ -94,6 +94,11 @@ type fakePanel struct {
 	packErr   error           // returned by OfferPack when set
 	changeErr error           // returned by the changes to content when set
 
+	modpack    panel.ServerModpack // what ModpackOf returns
+	modpackErr error
+	packUpdate panel.PackUpdateOffer // what OfferPackUpdate returns
+	updateErr  error
+
 	newRelease  panel.NewRelease // what NewRelease returns to an admin, when set
 	checks      bool             // the check for releases is on
 	neverChecks bool             // this build has none

@@ -85,6 +85,10 @@ templ Server(page ServerPage) {
 					{ " - " }
 					<a href={ templ.URL(page.Content.URL) } data-testid="content-link">{ page.Content.Label }</a>
 				}
+				if page.ModpackURL != "" {
+					{ " - " }
+					<a href={ templ.URL(page.ModpackURL) } data-testid="modpack-link">Modpack</a>
+				}
 			</p>
 		}
 		@State(page.State)

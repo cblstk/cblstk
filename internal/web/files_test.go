@@ -241,6 +241,8 @@ var fileRoutes = []struct {
 	{method: http.MethodPost, path: "/servers/1/content/remove", form: url.Values{"kind": {"mod"}, "file": {"a.jar"}}},
 	{method: http.MethodPost, path: "/servers/1/content/remove", form: url.Values{"kind": {"resourcepack"}}},
 	{method: http.MethodGet, path: "/servers/1/upgrades/check?version=26.4"},
+	{method: http.MethodGet, path: "/servers/1/modpack"},
+	{method: http.MethodPost, path: "/servers/1/modpack", form: url.Values{"version": {"newpack1"}}},
 }
 
 func TestFileRoutes_ByRole(t *testing.T) {
@@ -248,6 +250,7 @@ func TestFileRoutes_ByRole(t *testing.T) {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
 			for role, want := range map[panel.Role]int{panel.RoleOperator: http.StatusForbidden, panel.RoleViewer: http.StatusForbidden} {
 				p := fabricPanel(role)
+				p.servers[0].Pack = "oldpack1"
 				rec, _ := request(panelHandler(p), tt.method, tt.path, bobToken, tt.form, nil)
 				if rec.Code != want || len(p.tasks)+len(p.listed) != 0 {
 					t.Errorf("%s: status %d, asked %q; want %d and nothing", role, rec.Code, p.tasks, want)
@@ -260,6 +263,7 @@ func TestFileRoutes_ByRole(t *testing.T) {
 			}
 			// The role can go between the page's look and the panel's.
 			p = fabricPanel(panel.RoleOwner)
+			p.servers[0].Pack = "oldpack1"
 			p.fileErr, p.filesErr = panel.ErrForbidden, panel.ErrForbidden
 			if rec, _ := request(panelHandler(p), tt.method, tt.path, bobToken, tt.form, nil); rec.Code != http.StatusForbidden && !strings.Contains(tt.path, "item") && !strings.Contains(tt.path, "upload") {
 				t.Errorf("refused by the panel: status %d, want 403", rec.Code)

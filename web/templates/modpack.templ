@@ -1,0 +1,128 @@
+package templates
+
+// Modpack is the modpack that a server is made of, and its update. Every form
+// also works without JavaScript. When a task ends, the page asks for what is
+// below its tabs again; hx-disinherit keeps that from applying to what is in it.
+templ Modpack(page ModpackPage) {
+	@Layout("Modpack of "+page.Server.Label+" - Cobblestack", nil) {
+		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
+		<h1>Modpack</h1>
+		@contentTabs(page.Kinds)
+		<div
+			id="modpack"
+			hx-get={ templ.URL(page.URL) }
+			hx-trigger="content-changed from:body"
+			hx-select="#modpack"
+			hx-swap="outerHTML"
+			hx-disinherit="*"
+		>
+			if page.Error != "" {
+				<p class="error" role="alert" data-testid="pack-error">{ page.Error }</p>
+			}
+			@ContentTask(page.Task)
+			if page.Pack != nil {
+				@serverPack(page, *page.Pack)
+			}
+		</div>
+	}
+}
+
+templ serverPack(page ModpackPage, v ServerPackView) {
+	<div class="project">
+		@icon(v.Icon, "64")
+		<h2 data-testid="pack-name">
+			@outside(v.Project)
+		</h2>
+	</div>
+	<dl class="details">
+		<dt>Version</dt>
+		<dd data-testid="pack-version">{ v.Version }</dd>
+		<dt>Software</dt>
+		<dd>{ page.Software }</dd>
+	</dl>
+	if v.Latest {
+		<p data-testid="pack-current">There is no newer version for this server.</p>
+	}
+	if len(v.Newer) > 0 {
+		<h2>Update</h2>
+		<form
+			method="get"
+			action={ templ.URL(page.URL) }
+			data-testid="pack-versions"
+			hx-get={ templ.URL(page.URL) }
+			hx-trigger="change, submit"
+			hx-select="#modpack"
+			hx-target="#modpack"
+			hx-swap="outerHTML"
+			hx-replace-url="true"
+			hx-disabled-elt="#pack-update button"
+		>
+			<label>
+				Version
+				<select id="pack-to" name="version">
+					@selectOptions(v.Newer)
+				</select>
+			</label>
+			<noscript><button type="submit">Show this version</button></noscript>
+		</form>
+	}
+	if v.Refused != "" {
+		<p class="error" role="alert" data-testid="pack-refused">{ v.Refused }</p>
+	}
+	if v.Update != nil {
+		@packUpdate(page, *v.Update)
+	}
+}
+
+templ packUpdate(page ModpackPage, v PackUpdateView) {
+	if v.Unfinished {
+		<p class="error" role="alert" data-testid="pack-unfinished">
+			The last update was cut short. The server can't start until you finish it.
+		</p>
+	} else {
+		@packChanges(v)
+	}
+	if page.Running {
+		<p class="hint" data-testid="updates-running">The server is running. Stop it before you update.</p>
+	}
+	<form id="pack-update" method="post" action={ templ.URL(page.URL) }>
+		<input type="hidden" name="version" value={ v.Version }/>
+		if !v.Unfinished {
+			<label class="checkbox">
+				<input type="checkbox" name="backup" value="yes" checked?={ v.Backup }/>
+				Back up first
+			</label>
+		}
+		<button type="submit">{ v.Button }</button>
+	</form>
+}
+
+// packChanges is what an update changes on the server.
+templ packChanges(v PackUpdateView) {
+	if v.Early != "" {
+		<p class="notice" role="status" data-testid="pack-early">{ v.Early }</p>
+	}
+	if v.Software != "" {
+		<p data-testid="pack-software">{ "The server will run " + v.Software + "." }</p>
+	}
+	if len(v.Misfits) > 0 {
+		@misfits(v.Game, v.Misfits)
+	}
+	if len(v.Mods) == 0 {
+		<p data-testid="pack-same-mods">No mod changes.</p>
+	} else {
+		<table class="users">
+			<thead>
+				<tr><th>Mod</th><th>What happens</th><th>Now</th><th>After</th></tr>
+			</thead>
+			<tbody>
+				for _, m := range v.Mods {
+					@updateRow(m)
+				}
+			</tbody>
+		</table>
+	}
+	<p class="hint">
+		The pack's other files change with it: configs, and mods that Modrinth doesn't know. A file that you changed is kept beside the new one, with .old after its name. Files that you added stay, and mods that you removed stay away.
+	</p>
+}

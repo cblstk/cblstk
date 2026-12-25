@@ -6,15 +6,7 @@ templ Content(page ContentPage) {
 	@Layout(page.Title+" of "+page.Server.Label+" - Cobblestack", nil) {
 		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
 		<h1>{ page.Title }</h1>
-		<nav class="tabs" aria-label="Kind of content" data-testid="content-kinds">
-			for _, k := range page.Kinds {
-				if k.Current {
-					<a href={ templ.URL(k.URL) } aria-current="page">{ k.Label }</a>
-				} else {
-					<a href={ templ.URL(k.URL) }>{ k.Label }</a>
-				}
-			}
-		</nav>
+		@contentTabs(page.Kinds)
 		if page.Notice != "" {
 			<p class="notice" role="status" data-testid="content-notice">{ page.Notice }</p>
 		}
@@ -37,12 +29,33 @@ templ Content(page ContentPage) {
 	}
 }
 
+templ contentTabs(kinds []Tab) {
+	<nav class="tabs" aria-label="Kind of content" data-testid="content-kinds">
+		@tabLinks(kinds)
+	</nav>
+}
+
+templ tabLinks(tabs []Tab) {
+	for _, t := range tabs {
+		if t.Current {
+			<a href={ templ.URL(t.URL) } aria-current="page">{ t.Label }</a>
+		} else {
+			<a href={ templ.URL(t.URL) }>{ t.Label }</a>
+		}
+	}
+}
+
 // Updates is all that is newer for a server, of every kind, to install at
 // once.
 templ Updates(page UpdatesPage) {
 	@Layout("Updates of "+page.Server.Label+" - Cobblestack", nil) {
 		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
 		<h1>Update everything</h1>
+		if page.PackURL != "" {
+			<p class="hint" data-testid="pack-left-out">
+				The mods of the server's modpack are left out, since they are tested together. They change when you <a href={ templ.URL(page.PackURL) }>update the modpack</a>.
+			</p>
+		}
 		if page.Error != "" {
 			<p class="error" role="alert" data-testid="updates-error">{ page.Error }</p>
 		} else if len(page.Rows) == 0 {
@@ -529,14 +542,7 @@ templ UpgradeCheck(v UpgradeCheckView) {
 			<p class="hint" data-testid="upgrade-fits">{ v.Fits }</p>
 		}
 		if len(v.Misfits) > 0 {
-			<div class="error" role="alert">
-				{ "These have no version for " + v.Version + " yet. Without them the server may not start:" }
-				<ul>
-					for _, name := range v.Misfits {
-						<li data-testid="upgrade-misfit">{ name }</li>
-					}
-				</ul>
-			</div>
+			@misfits(v.Version, v.Misfits)
 		}
 		if len(v.Unknown) > 0 {
 			<div class="hint">
@@ -548,5 +554,17 @@ templ UpgradeCheck(v UpgradeCheckView) {
 				</ul>
 			</div>
 		}
+	</div>
+}
+
+// misfits are the names of what has nothing for the Minecraft version game.
+templ misfits(game string, names []string) {
+	<div class="error" role="alert">
+		{ "These have no version for " + game + " yet. Without them the server may not start:" }
+		<ul>
+			for _, name := range names {
+				<li data-testid="upgrade-misfit">{ name }</li>
+			}
+		</ul>
 	</div>
 }

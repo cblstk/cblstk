@@ -404,9 +404,7 @@ func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int
 		return
 	}
 	page.Server, page.Running = templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, a.srv.State.Active()
-	for _, k := range modrinth.Kinds(a.srv.Software.Loader) {
-		page.Kinds = append(page.Kinds, templates.Tab{Link: templates.Link{Label: kindLabels[k], URL: contentURL(a.srv.ID, "", k, nil)}, Current: k == a.kind})
-	}
+	page.Kinds = contentTabs(a.srv, a.kind)
 	page.UpdatesURL = contentURL(a.srv.ID, "/updates", a.kind, nil)
 	page.Task = p.contentTask(r, a)
 	list, err := p.contentList(r, a)
@@ -425,6 +423,19 @@ func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int
 	}
 	page.List = list
 	render(w, r, p.log, status, templates.Content(page))
+}
+
+// contentTabs lead to srv's content of each kind, and to its modpack if it is
+// made of one. The page is about current.
+func contentTabs(srv panel.Server, current modrinth.Kind) []templates.Tab {
+	var list []templates.Tab
+	for _, k := range modrinth.Kinds(srv.Software.Loader) {
+		list = append(list, templates.Tab{Link: templates.Link{Label: kindLabels[k], URL: contentURL(srv.ID, "", k, nil)}, Current: k == current})
+	}
+	if srv.Pack != "" {
+		list = append(list, templates.Tab{Link: templates.Link{Label: "Modpack", URL: modpackURL(srv.ID)}, Current: current == modrinth.Modpack})
+	}
+	return list
 }
 
 // contentList is what a's server has of a's kind.
@@ -540,12 +551,18 @@ func (a contentAsk) fitting() string {
 
 // contentTask reads what the node is doing with the files of a's server.
 func (p *pages) contentTask(r *http.Request, a contentAsk) templates.ContentTaskView {
-	b, err := p.panel.Backups(r.Context(), actor(r), a.srv.ID)
+	return p.taskOf(r, a.srv, nodeapi.TaskContent, contentURL(a.srv.ID, "/task", a.kind, nil))
+}
+
+// taskOf reads what the node is doing with srv's files, and how its last task
+// ended if that was a kind. The view is polled at url.
+func (p *pages) taskOf(r *http.Request, srv panel.Server, kind nodeapi.Task, url string) templates.ContentTaskView {
+	b, err := p.panel.Backups(r.Context(), actor(r), srv.ID)
 	if err != nil {
-		p.log.Warn("content status", "server_id", a.srv.ID, "err", err)
+		p.log.Warn("content status", "server_id", srv.ID, "err", err)
 	}
-	v := templates.ContentTaskView{URL: contentURL(a.srv.ID, "/task", a.kind, nil), Task: taskLine(b.Task)}
-	if b.Last.Task == nodeapi.TaskContent {
+	v := templates.ContentTaskView{URL: url, Task: taskLine(b.Task)}
+	if b.Last.Task == kind {
 		v.Last, v.Failed = lastLine(b.Last), b.Last.Failed
 	}
 	return v
