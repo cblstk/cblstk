@@ -232,7 +232,8 @@ The server page of a server that cblstk installed links to its mods (Fabric, For
 plugins (Paper), data packs and resource pack, for its owners and for admins. Everything comes
 from [Modrinth](https://modrinth.com).
 
-- **Search** starts with the most popular, and can be narrowed to Modrinth's own categories. It
+- **Search** starts with the most popular, and can be narrowed to Modrinth's own categories and
+	sorted as on Modrinth: by relevance, downloads, followers, newest or recently updated. It
 	shows only what has a version for the server's software and Minecraft version, and says whether players need a mod too. Mods that do nothing on a server are left out, and so are
 	those whose authors marked them so by mistake: upload such a jar in the file manager
 - **A project's page** has what its author wrote about it, with images, its gallery, the
@@ -470,6 +471,22 @@ sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.7.2
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
 reinstalls the units and restarts `cblstk.service`. Servers keep running and players stay
 connected; cblstk takes them back, console history included, when it starts.
+
+**When a new version is out** (from v0.7.3 on), the start page tells admins, with a link to the
+release and, on a system install, the commands to run. cblstk never updates itself: that takes
+root, which it doesn't have. To know, it asks GitHub for the latest release when it starts and once
+a day. GitHub sees your machine's address and the name cblstk, not which version you run. Only a
+release asks, not a build of your own between two releases.
+
+To turn it off, add this line to `/etc/cblstk/cblstk.env`, then `sudo systemctl restart cblstk`:
+
+```sh
+CBLSTK_UPDATE_CHECK=false
+```
+
+update.sh keeps the line. Running install.sh again to change the URL or the group writes the file
+anew, so add it once more after that. Without systemd, start cblstk with `cblstk all
+-update-check=false`.
 
 **Updating from v0.3 to M4's release:** cblstk now starts each server with `--port`, the port
 `cblstk server list` shows, and that wins over `server-port` in `server.properties`. Before
