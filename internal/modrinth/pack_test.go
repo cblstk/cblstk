@@ -160,11 +160,11 @@ func TestParsePack(t *testing.T) {
 		},
 		{
 			name: "the same file twice", wantLoader: loaders.Fabric, wantBuild: "0.20.1", wantFiles: "mods/a.jar",
-			give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, maxPackSize), packFile("mods/a.jar", "", aMod, maxPackSize)),
+			give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, nodeapi.MaxPackSize), packFile("mods/a.jar", "", aMod, nodeapi.MaxPackSize)),
 		},
 		{
 			name: "as big as allowed", wantLoader: loaders.Fabric, wantBuild: "0.20.1", wantFiles: "mods/a.jar mods/b.jar",
-			give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, maxPackSize-1), packFile("mods/b.jar", "", aMod, 1)),
+			give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, nodeapi.MaxPackSize-1), packFile("mods/b.jar", "", aMod, 1)),
 		},
 	}
 	for _, tt := range tests {
@@ -185,7 +185,7 @@ func TestParsePack(t *testing.T) {
 
 func TestParsePackRefuses(t *testing.T) {
 	file := func(path string) string { return anIndex(onFabric, packFile(path, "", aMod, 1)) }
-	many := make([]string, maxPackFiles+1)
+	many := make([]string, nodeapi.MaxPackFiles+1)
 	for i := range many {
 		many[i] = packFile(fmt.Sprintf("mods/%d.jar", i), "", aMod, 0)
 	}
@@ -216,8 +216,8 @@ func TestParsePackRefuses(t *testing.T) {
 			name: "two files in one place", want: "mods/a.jar",
 			give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, 1), strings.Replace(packFile("mods/a.jar", "", aMod, 1), aHash, strings.Repeat("0b", 64), 1)),
 		},
-		{name: "too big a file", give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, maxPackSize+1)), want: "4 GiB"},
-		{name: "too big in all", give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, maxPackSize), packFile("mods/b.jar", "", aMod, 1)), want: "4 GiB"},
+		{name: "too big a file", give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, nodeapi.MaxPackSize+1)), want: "4 GiB"},
+		{name: "too big in all", give: anIndex(onFabric, packFile("mods/a.jar", "", aMod, nodeapi.MaxPackSize), packFile("mods/b.jar", "", aMod, 1)), want: "4 GiB"},
 		{name: "too many files", give: anIndex(onFabric, many...), want: "20000"},
 	}
 	for _, tt := range tests {
@@ -252,7 +252,7 @@ func TestPackRefuses(t *testing.T) {
 		{name: "an index that is none", give: anArchive(t, "modrinth.index.json", "{}"), want: ErrInvalidPack},
 		{name: "another host", url: "https://example.com/a.mrpack", give: good, want: ErrInvalidPack},
 		{name: "no URL", url: "https://a b/", give: good, want: ErrInvalidPack},
-		{name: "too big", size: maxPackArchive + 1, give: good, want: ErrInvalidPack},
+		{name: "too big", size: nodeapi.MaxPackArchive + 1, give: good, want: ErrInvalidPack},
 		{name: "empty", size: -1, give: good, want: ErrInvalidPack},
 		{name: "gone", size: 100, want: ErrNotFound},
 	}
@@ -320,7 +320,7 @@ func FuzzParsePack(f *testing.F) {
 		if _, err := loaders.ParseLoader(string(p.Loader)); err != nil || p.Game == "" {
 			t.Errorf("a pack for %q, Minecraft %q", p.Loader, p.Game)
 		}
-		if p.Size < 0 || p.Size > maxPackSize || len(p.Files) > maxPackFiles {
+		if p.Size < 0 || p.Size > nodeapi.MaxPackSize || len(p.Files) > nodeapi.MaxPackFiles {
 			t.Errorf("a pack of %d bytes in %d files", p.Size, len(p.Files))
 		}
 		for _, file := range p.Files {

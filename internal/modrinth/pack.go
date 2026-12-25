@@ -21,9 +21,6 @@ import (
 )
 
 const (
-	maxPackArchive = 1 << 30
-	maxPackSize    = 4 << 30 // of a pack's files together
-	maxPackFiles   = 20_000
 	// maxPackIndex caps an index: some 7,000 files, where the longest of 50
 	// popular packs lists 502 for a server.
 	maxPackIndex = 4 << 20
@@ -60,8 +57,8 @@ func (c *Client) Pack(ctx context.Context, rawURL string, size int64) (Pack, err
 	if err != nil || !nodeapi.ContentDownloadable(u) {
 		return Pack{}, fmt.Errorf("%w: %q is not on Modrinth", ErrInvalidPack, rawURL)
 	}
-	if size < 1 || size > maxPackArchive {
-		return Pack{}, fmt.Errorf("%w: its archive has %d bytes, not 1 to %d", ErrInvalidPack, size, maxPackArchive)
+	if size < 1 || size > nodeapi.MaxPackArchive {
+		return Pack{}, fmt.Errorf("%w: its archive has %d bytes, not 1 to %d", ErrInvalidPack, size, nodeapi.MaxPackArchive)
 	}
 	index, err := readIndex(c.site.Ranged(ctx, rawURL, size), size)
 	if errors.Is(err, metadata.ErrNotFound) {
@@ -134,8 +131,8 @@ func (l *rawPackFiles) UnmarshalJSON(data []byte) error {
 		return errors.New("its files are no list")
 	}
 	for n := 0; d.More(); n++ {
-		if n == maxPackFiles {
-			return fmt.Errorf("it lists more than %d files", maxPackFiles)
+		if n == nodeapi.MaxPackFiles {
+			return fmt.Errorf("it lists more than %d files", nodeapi.MaxPackFiles)
 		}
 		var f rawPackFile
 		if err := d.Decode(&f); err != nil {
@@ -185,8 +182,8 @@ func parsePack(index []byte) (Pack, error) {
 		if err != nil {
 			return Pack{}, fmt.Errorf("%w: file %q: %w", ErrInvalidPack, f.Path, err)
 		}
-		if f.Size > maxPackSize-p.Size {
-			return Pack{}, fmt.Errorf("%w: its files have more than %d GiB", ErrInvalidPack, maxPackSize>>30)
+		if f.Size > nodeapi.MaxPackSize-p.Size {
+			return Pack{}, fmt.Errorf("%w: its files have more than %d GiB", ErrInvalidPack, nodeapi.MaxPackSize>>30)
 		}
 		hashes[f.Path] = f.Hashes.SHA512
 		p.Files = append(p.Files, install)
