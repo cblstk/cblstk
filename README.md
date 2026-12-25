@@ -18,8 +18,9 @@ What works today:
 	panel or from the command line; start and stop them, with a live console and stats in the browser
 - **Files:** browse, edit, upload and download a server's files, and set `server.properties` in
 	a form
-- **Mods and packs:** find, install, update and remove mods, plugins and data packs from
-	[Modrinth](https://modrinth.com), choose a resource pack, and create a server from a modpack
+- **Mods and packs:** find, install, update, switch off and remove mods, plugins and data packs
+	from [Modrinth](https://modrinth.com), choose a resource pack, and create a server from a
+	modpack and update it
 - **Users:** local accounts, two-factor login and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
@@ -245,6 +246,11 @@ from [Modrinth](https://modrinth.com).
 	does not work with. It works while the server runs, and counts from the next start
 - **Update and remove** need the server stopped. An update also installs what the new version
 	newly needs. Nothing is updated on its own
+- **Update everything** lists what is newer for the whole server - mods or plugins, data packs and
+	the resource pack - and installs it with one button
+- **Switch off** keeps a mod, plugin or data pack without using it, until you switch it on again.
+	The server must be stopped. The file gets `.disabled` after its name, as other launchers do it,
+	and stays switched off when it is updated
 - **Upgrading Minecraft:** the upgrade form lists what has nothing for the version you choose.
 	It warns; it does not stop you, and it does not update the mods: do that after the upgrade
 - **The resource pack** is a setting in `server.properties`. Players download it from Modrinth
@@ -261,7 +267,25 @@ adds the settings the pack brings; what only players need is left out.
 	start ends that: from then on the server is like any other, and so its files are yours to change
 - **Not every pack works.** One with files from outside Modrinth is refused, and so is one for a
 	loader cblstk doesn't install, such as Quilt. A pack is at most 1 GiB, and 4 GiB with
-	all its files. cblstk doesn't update a server to a newer version of its pack
+	all its files
+
+**Updating a modpack:** a server made of one has a Modpack page. It lists the pack's newer versions
+and, for the one you pick, what changes: the loader's build, the Minecraft version, and the mods
+added, updated and removed. The server must be stopped, and is backed up first unless you say otherwise.
+
+- **Your changes:** files and mods that you added stay, mods that you removed stay away, and mods
+	that you switched off stay off. If you changed a file that the new version changes too, the
+	server gets the pack's, and yours is kept beside it as `<name>.old`. `server.properties`, the
+	player lists and the world itself are not touched
+- **If a download or the backup fails**, the server is as it was. If the update was cut short while
+	it changed files, the page offers to finish it, and the server doesn't start before
+- **Not every version is offered:** only newer ones for the same loader, and none for an older
+	Minecraft version. If the version you have, or the one the server was made of,
+	is no longer on Modrinth, cblstk can't tell the pack's
+	files from yours, and doesn't update
+- **Restoring a backup** from before the update brings the pack's old files back, but not the
+	loader's old build or the old Minecraft version. cblstk knows which version the files are, so you
+	can update again
 
 Two things to know:
 
