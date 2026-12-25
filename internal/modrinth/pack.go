@@ -180,25 +180,40 @@ func parsePack(index []byte) (Pack, error) {
 	if err != nil {
 		return Pack{}, fmt.Errorf("%w: %w", ErrInvalidPack, err)
 	}
+	if err := p.addAll(raw.Files); err != nil {
+		return Pack{}, err
+	}
+	return p, nil
+}
+
+// addAll adds files to p's. The same file listed twice counts once.
+func (p *Pack) addAll(files rawPackFiles) error {
 	hashes := map[string]string{} // by path
-	for _, f := range raw.Files {
+	for _, f := range files {
 		if hash, twice := hashes[f.Path]; twice && hash == f.Hashes.SHA512 {
 			continue
 		} else if twice {
-			return Pack{}, fmt.Errorf("%w: file %q: there are two", ErrInvalidPack, f.Path)
-		}
-		install, err := f.install()
-		if err != nil {
-			return Pack{}, fmt.Errorf("%w: file %q: %w", ErrInvalidPack, f.Path, err)
-		}
-		if f.Size > nodeapi.MaxPackSize-p.Size {
-			return Pack{}, fmt.Errorf("%w: its files have more than %d GiB", ErrInvalidPack, nodeapi.MaxPackSize>>30)
+			return fmt.Errorf("%w: file %q: there are two", ErrInvalidPack, f.Path)
 		}
 		hashes[f.Path] = f.Hashes.SHA512
-		p.Files = append(p.Files, install)
-		p.Size += f.Size
+		if err := p.add(f); err != nil {
+			return err
+		}
 	}
-	return p, nil
+	return nil
+}
+
+// add adds f to p's files.
+func (p *Pack) add(f rawPackFile) error {
+	install, err := f.install()
+	if err != nil {
+		return fmt.Errorf("%w: file %q: %w", ErrInvalidPack, f.Path, err)
+	}
+	if f.Size > nodeapi.MaxPackSize-p.Size {
+		return fmt.Errorf("%w: its files have more than %d GiB", ErrInvalidPack, nodeapi.MaxPackSize>>30)
+	}
+	p.Files, p.Size = append(p.Files, install), p.Size+f.Size
+	return nil
 }
 
 // runsOn is a pack without its files: what a server needs to run it.

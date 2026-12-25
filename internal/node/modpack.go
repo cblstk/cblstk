@@ -47,19 +47,30 @@ func (n *Local) placePack(dir, jar string, p nodeapi.Modpack) (err error) {
 		return err
 	}
 	defer func() { _ = archive.Close() }()
+	overrides, err := openPack(archive, jar, p.Files())
+	if err != nil {
+		return err
+	}
+	return n.placeAll(packPlacer{ctx: ctx, root: root, disk: n.cap(io.Discard, n.cfg.packMax, n.cfg.servers)}, p.Files(), overrides)
+}
+
+// openPack returns the overrides in archive, once they and downloads are
+// known to be files that a server with this jar can have.
+func openPack(archive *os.File, jar string, downloads []nodeapi.FileInstall) ([]world.Override, error) {
 	info, err := archive.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	overrides, err := world.Overrides(archive, info.Size(), jar, nodeapi.MaxPackFiles-len(p.Files()))
+	overrides, err := world.Overrides(archive, info.Size(), jar, nodeapi.MaxPackFiles-len(downloads))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := checkPlaces(p.Files(), overrides, jar); err != nil {
-		return err
-	}
-	place := packPlacer{ctx: ctx, root: root, disk: n.cap(io.Discard, n.cfg.packMax, n.cfg.servers)}
-	for _, f := range p.Files() {
+	return overrides, checkPlaces(downloads, overrides, jar)
+}
+
+// placeAll places downloads, then overrides, which can replace them.
+func (n *Local) placeAll(place packPlacer, downloads []nodeapi.FileInstall, overrides []world.Override) error {
+	for _, f := range downloads {
 		if err := n.placeDownload(place, f); err != nil {
 			return fmt.Errorf("download %s: %w", f.Content.URL(), err)
 		}
