@@ -40,6 +40,7 @@
 	usage of deleted servers (M5); server_id references nothing, owners are the usernames at
 	the deletion
 - audit_log(id, user_id, server_id, action, detail, at)
+- settings(id, release_check)  -- one row: what admins set for the whole panel (v0.7.3)
 
 ## Auth (M2, details in docs/plans/M2.md)
 - Passwords: argon2id (t=3, m=64 MiB, p=4) in PHC strings; 12 to 256 characters.
@@ -70,7 +71,7 @@
 | change memory, port, Java path and arguments | | | | yes |
 | delete a server | | | | yes |
 | manage users | | | | yes |
-| see that a new cblstk is out (v0.7.3) | | | | yes |
+| see that a new cblstk is out, turn the check for it off and on (v0.7.3) | | | | yes |
 
 - Exposure: loopback only by default. With `-public-url https://...` cblstk listens on any
 	address and a reverse proxy terminates TLS; the public host joins the Host allowlist.
@@ -213,8 +214,8 @@
 - It never updates cblstk: that takes root, which it doesn't have. On a system install the notice
 	has the commands to run. A version from GitHub ends up in them, so only `v` and three plain
 	numbers are accepted, and nothing else in the answer is used
-- Only release builds ask. `-update-check=false` turns it off, on a system install
-	`CBLSTK_UPDATE_CHECK=false` in cblstk.env
+- Only release builds ask. It is on by default, and an admin turns it off and on with a button on
+	the start page. Off means nothing is asked and nothing shown
 
 ## Stats (M4)
 - The node samples every server with a process every 10 s: memory (cgroup memory.current, or

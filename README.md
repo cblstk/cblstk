@@ -478,15 +478,8 @@ root, which it doesn't have. To know, it asks GitHub for the latest release when
 a day. GitHub sees your machine's address and the name cblstk, not which version you run. Only a
 release asks, not a build of your own between two releases.
 
-To turn it off, add this line to `/etc/cblstk/cblstk.env`, then `sudo systemctl restart cblstk`:
-
-```sh
-CBLSTK_UPDATE_CHECK=false
-```
-
-update.sh keeps the line. Running install.sh again to change the URL or the group writes the file
-anew, so add it once more after that. Without systemd, start cblstk with `cblstk all
--update-check=false`.
+An admin can turn this off, and on again, at the bottom of the start page. It is on when cblstk
+starts for the first time, so a new install asks once before anyone can turn it off.
 
 **Updating from v0.3 to M4's release:** cblstk now starts each server with `--port`, the port
 `cblstk server list` shows, and that wins over `server-port` in `server.properties`. Before
