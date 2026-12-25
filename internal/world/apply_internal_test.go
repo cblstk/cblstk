@@ -71,10 +71,14 @@ func got(t *testing.T, dir string) map[string]string {
 func TestApplyFinishesWhatWasCutShort(t *testing.T) {
 	const parts, gone = 3, 2
 	for step := 0; step <= parts+gone; step++ {
+		from := []string{"", "oldversi"}[step%2]
 		for _, linked := range []bool{false, true} { // cut between keeping a file and replacing it
 			t.Run(fmt.Sprintf("after %d, linked %t", step, linked), func(t *testing.T) {
 				have, content, want := anUpdate(t)
 				root, dir := testRoot(t)
+				if from != "" {
+					have[ModpackMarker] = from
+				}
 				put(t, dir, have)
 				w := files{world: root, lim: requestLimits}
 				r := bufio.NewReader(content())
@@ -91,8 +95,11 @@ func TestApplyFinishesWhatWasCutShort(t *testing.T) {
 				}
 				cut := a
 				cut.parts, cut.gone = a.parts[:min(step, parts)], a.gone[:max(step-parts, 0)]
-				if err := cut.finish(); err != nil {
+				if err := cut.finish(u.Version); err != nil {
 					t.Fatal(err)
+				}
+				if mark := nodeapi.ParsePackMark(got(t, dir)[ModpackMarker]); mark != (nodeapi.PackMark{Version: from, Next: "newversi"}) {
+					t.Errorf("cut short, the world says %+v, want that %q is being changed", mark, from)
 				}
 				if linked && step < parts && a.parts[step].keep {
 					if err := a.keep(a.parts[step]); err != nil {
@@ -100,6 +107,13 @@ func TestApplyFinishesWhatWasCutShort(t *testing.T) {
 					}
 				}
 
+				cut = applier{files: w}
+				if err := cut.finish(u.Version); err != nil { // the same again, cut short at once
+					t.Fatal(err)
+				}
+				if mark := nodeapi.ParsePackMark(got(t, dir)[ModpackMarker]); mark.Version != from {
+					t.Errorf("cut short twice, the world says %+v, want still from %q", mark, from)
+				}
 				if err := do(root, Request{Op: OpApply}, content(), nil, requestLimits); err != nil {
 					t.Fatal(err)
 				}

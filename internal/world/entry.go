@@ -10,6 +10,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
 const (
@@ -19,10 +21,10 @@ const (
 	// InstalledMarker, in a world directory, names the installer that last
 	// ran there: a start runs any other one first.
 	InstalledMarker = ".cblstk-installed"
-	// ModpackMarker, in a world directory, names the version of the modpack
-	// that the world was last updated to. A backup has it too, so that a
-	// restored world is known for what it is. A server's owner can read it.
-	ModpackMarker = ".cblstk-modpack"
+	// ModpackMarker, in a world directory, has the nodeapi.PackMark of a
+	// world that was updated. A backup has it too, so that a restored world is
+	// known for what it is. A server's owner can read it.
+	ModpackMarker = nodeapi.ModpackFile
 	// PartSuffix marks a file still being written. It is renamed into place
 	// once complete, so a write cut short never leaves half a file.
 	PartSuffix = ".cblstk-part"

@@ -23,6 +23,8 @@ const (
 	// maxUpdate caps an Update as it is sent: the two versions of a pack
 	// name at most 2 × 20 MiB of paths, and a hash or two for each.
 	maxUpdate = 64 << 20
+	// maxMark is more bytes than a marker has: two IDs of Modrinth.
+	maxMark = 128
 	// maxOlds is how many files that an update found changed are kept beside
 	// the pack's own.
 	maxOlds   = 99
@@ -94,6 +96,9 @@ func readUpdate(r *bufio.Reader) (Update, error) {
 
 // check refuses what no update may change, and sizes that can't be.
 func (u Update) check() error {
+	if u.Version == "" || len(u.Version) >= maxMark/2 || strings.ContainsAny(u.Version, " \n") {
+		return fmt.Errorf("update: to version %q", u.Version)
+	}
 	for _, c := range u.Changes {
 		if c.Path.IsRoot() || ReservedPath(c.Path) {
 			return fmt.Errorf("%w: %q is cblstk's own", nodeapi.ErrInvalidFilePath, c.Path)
@@ -108,7 +113,8 @@ func (u Update) check() error {
 // apply does the Update that content holds. Every new file is written beside
 // its place first, so that until all of them are there, nothing changes.
 // Then they take their places, and only then what is replaced elsewhere goes.
-// The marker comes last. Doing the same again finishes what was cut short.
+// The marker says so from before the first of them until after the last. Doing
+// the same again finishes what was cut short.
 func (w files) apply(content io.Reader) error {
 	if err := w.room(); err != nil {
 		return err
@@ -122,13 +128,36 @@ func (w files) apply(content io.Reader) error {
 	a := applier{files: w, worlds: worldsOf(u), put: map[string]bool{}}
 	err = a.prepare(r, u)
 	if err == nil {
-		err = a.finish()
+		err = a.finish(u.Version)
 	}
 	if err != nil {
 		a.undo()
 		return diskFull(err)
 	}
-	return CopyFile(w.world, ModpackMarker, 0o644, time.Now(), strings.NewReader(u.Version))
+	return w.mark(nodeapi.PackMark{Version: u.Version})
+}
+
+func (w files) mark(m nodeapi.PackMark) error {
+	return CopyFile(w.world, ModpackMarker, 0o644, time.Now(), strings.NewReader(m.String()))
+}
+
+// marked returns the version that the world is of. What can't be read, or is
+// too long for one, is as good as no marker.
+func (w files) marked() string {
+	at, err := nodeapi.ParseFilePath(ModpackMarker)
+	if err != nil {
+		return ""
+	}
+	f, _, err := w.openFile(at)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	text, err := io.ReadAll(io.LimitReader(f, maxMark+1))
+	if err != nil || len(text) > maxMark {
+		return ""
+	}
+	return nodeapi.ParsePackMark(string(text)).Version
 }
 
 // worldsOf are the folders that u's pack has Minecraft worlds in.
@@ -219,10 +248,16 @@ func (a *applier) find(c Change) (at nodeapi.FilePath, sum string, err error) {
 			return off, sum, err
 		}
 	}
-	if c.Sum == "" && (errors.Is(err, nodeapi.ErrNotFile) || errors.Is(err, nodeapi.ErrNotFolder)) {
+	if c.Sum == "" && isNoFile(err) {
 		return c.Path, "", nil
 	}
 	return c.Path, sum, err
+}
+
+// isNoFile reports whether err means that something else is where a file was
+// looked for.
+func isNoFile(err error) bool {
+	return errors.Is(err, nodeapi.ErrNotFile) || errors.Is(err, nodeapi.ErrNotFolder)
 }
 
 func (a *applier) sumOf(p nodeapi.FilePath) (string, error) {
@@ -274,8 +309,12 @@ func (a *applier) undo() {
 	}
 }
 
-// finish gives the new files their places, then removes what goes.
-func (a *applier) finish() error {
+// finish gives the new files their places, then removes what goes. From here
+// on the world is neither the old version nor version, and says so.
+func (a *applier) finish(version string) error {
+	if err := a.mark(nodeapi.PackMark{Version: a.marked(), Next: version}); err != nil {
+		return err
+	}
 	for _, p := range a.parts {
 		if err := a.keep(p); err != nil {
 			return err

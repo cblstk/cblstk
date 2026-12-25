@@ -58,3 +58,13 @@ func repeat(f FileInstall, n int) []FileInstall {
 	}
 	return list
 }
+
+func TestPackMark(t *testing.T) {
+	for text, want := range map[string]PackMark{
+		"": {}, "versionA": {Version: "versionA"}, "versionA versionB": {Version: "versionA", Next: "versionB"}, " versionB": {Next: "versionB"},
+	} {
+		if got := ParsePackMark(text); got != want || got.String() != text {
+			t.Errorf("ParsePackMark(%q) = %+v, which is written %q; want %+v", text, got, got, want)
+		}
+	}
+}
