@@ -242,12 +242,19 @@
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
-- M8 OIDC login (Forgejo)
+In this order; each gets a plan before any code:
+- v0.7.3 sorting Modrinth's search as Modrinth does (relevance, downloads, follows, newest,
+	recently updated), and a notice for admins that a new cblstk is out, with the command to run
+	in a terminal. The panel never updates cblstk itself: that takes root, which it doesn't have
+- v0.7.4 mods: switching one off without removing it, updating all at once, and updating the
+	modpack a server was made of
+- M8 logging in: OIDC (Forgejo), passkeys and recovery codes
 - M9 the Docker image
+- M10 off-site backups (such as S3 or rsync) and alerts (such as a webhook when a server crashes)
 
 - Optional, if someone wants them: CurseForge (its API needs a key, which an open-source binary
 	can't keep secret, and authors can forbid downloads by other apps; its files can be uploaded
-	by hand in the file manager), applying a modpack to a server that exists or updating it,
-	automatic updates of mods, disabling a mod without removing it, and content in the CLI
+	by hand in the file manager), applying a modpack to a server that wasn't made of one, updating
+	mods without being asked to, and content in the CLI
 
-M8 and M9 don't depend on M7 and can move up
+None of these depends on the one before it, so any can move up
