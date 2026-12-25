@@ -25,6 +25,7 @@ const (
 	fieldRequire = "require"
 	// fieldCategory is a category to search in; each kind of them has one.
 	fieldCategory = "category"
+	fieldSort     = "sort"
 )
 
 const (
@@ -58,6 +59,18 @@ var noContent = map[modrinth.Kind]string{
 var sideLabels = map[modrinth.Side]string{
 	modrinth.SideServer: "server only", modrinth.SideAny: "server only, players may have it too",
 	modrinth.SidePlayers: "mostly for players", modrinth.SideBoth: "players need it too",
+}
+
+// sortLabels name the orders of a search.
+var sortLabels = map[modrinth.Sort]string{
+	modrinth.SortRelevance: "Relevance", modrinth.SortDownloads: "Downloads", modrinth.SortFollowers: "Followers",
+	modrinth.SortNewest: "Newest", modrinth.SortUpdated: "Recently updated",
+}
+
+// everythingBy is the title of all there is, in each order.
+var everythingBy = map[modrinth.Sort]string{
+	modrinth.SortRelevance: "Most popular", modrinth.SortDownloads: "Most downloaded", modrinth.SortFollowers: "Most followed",
+	modrinth.SortNewest: "Newest", modrinth.SortUpdated: "Recently updated",
 }
 
 // packsURL is where a modpack is found for a new server. Its pages are those
@@ -197,16 +210,21 @@ func (p *pages) contentResults(w http.ResponseWriter, r *http.Request) {
 }
 
 // search looks for what a's form asks for. It answers itself, with ok false,
-// whoever may not ask, and a category that can't be one. When Modrinth can't
-// be read, the view says so.
+// whoever may not ask, and a category or an order that can't be one. When
+// Modrinth can't be read, the view says so.
 func (p *pages) search(w http.ResponseWriter, r *http.Request, a contentAsk) (v *templates.ResultsView, ok bool) {
 	categories, err := parseCategories(a.form[fieldCategory])
 	if err != nil {
 		http.NotFound(w, r)
 		return nil, false
 	}
+	sort, err := modrinth.ParseSort(a.form.Get(fieldSort))
+	if err != nil {
+		http.NotFound(w, r)
+		return nil, false
+	}
 	found, err := p.panel.FindContent(r.Context(), actor(r), a.srv.ID, a.kind, panel.ContentSearch{
-		Words: a.form.Get(fieldQuery), Categories: categories, Page: resultPage(a.form),
+		Words: a.form.Get(fieldQuery), Categories: categories, Sort: sort, Page: resultPage(a.form),
 	})
 	if refused(w, r, err) {
 		return nil, false
@@ -216,7 +234,7 @@ func (p *pages) search(w http.ResponseWriter, r *http.Request, a contentAsk) (v 
 		_, v.Error = p.contentError(a.srv, "search", err)
 		return v, true
 	}
-	return resultsView(a, found), true
+	return resultsView(a, sort, found), true
 }
 
 // parseCategories reads the categories chosen in a form; "" is no choice.
@@ -241,10 +259,14 @@ func parseCategories(names []string) ([]modrinth.Category, error) {
 // searchURL is the address of page n of a's search: of the whole page, or
 // with "/results" for sub of what it found alone.
 func searchURL(a contentAsk, sub string, n int) string {
-	return contentURL(a.srv.ID, sub, a.kind, url.Values{
+	q := url.Values{
 		fieldQuery: {a.form.Get(fieldQuery)}, fieldPage: {strconv.Itoa(n)},
 		fieldCategory: slices.DeleteFunc(slices.Clone(a.form[fieldCategory]), func(s string) bool { return s == "" }),
-	})
+	}
+	if sort := a.form.Get(fieldSort); sort != "" && sort != string(modrinth.SortRelevance) { // that is what it is without
+		q.Set(fieldSort, sort)
+	}
+	return contentURL(a.srv.ID, sub, a.kind, q)
 }
 
 // resultsURL is where a page about server id's content gets results from.
@@ -259,8 +281,11 @@ func resultPage(form url.Values) int {
 	return min(max(n, 1), maxResultPage)
 }
 
-func resultsView(a contentAsk, found panel.ContentFound) *templates.ResultsView {
-	v := &templates.ResultsView{Title: "Most popular", Nothing: "Nothing here " + a.fitting() + ".", URL: resultsURL(a.srv.ID), Filters: filters(found.Groups, a.form[fieldCategory])}
+func resultsView(a contentAsk, sort modrinth.Sort, found panel.ContentFound) *templates.ResultsView {
+	v := &templates.ResultsView{
+		Title: everythingBy[sort], Nothing: "Nothing here " + a.fitting() + ".", URL: resultsURL(a.srv.ID),
+		Filters: append(filters(found.Groups, a.form[fieldCategory]), sortFilter(sort)),
+	}
 	if a.form.Get(fieldQuery) != "" {
 		v.Title = "Results"
 	}
@@ -268,6 +293,7 @@ func resultsView(a contentAsk, found panel.ContentFound) *templates.ResultsView 
 		v.Rows = append(v.Rows, templates.ResultRow{
 			Offer: a.projectLink(project), Icon: a.imageURL(project.Icon), Author: project.Author,
 			Description: project.Description, Side: sideLabels[project.Side], Downloads: count(project.Downloads) + " downloads",
+			Sorted: sortedBy(project, sort),
 		})
 	}
 	page := resultPage(a.form)
@@ -287,12 +313,35 @@ func resultsView(a contentAsk, found panel.ContentFound) *templates.ResultsView 
 	return v
 }
 
+// sortedBy is what puts p where it is in order sort, unless that is its
+// downloads, which every result shows, or its relevance, which nobody knows.
+func sortedBy(p modrinth.Project, sort modrinth.Sort) string {
+	switch {
+	case sort == modrinth.SortFollowers:
+		return count(p.Followers) + " followers"
+	case sort == modrinth.SortNewest && !p.Created.IsZero():
+		return "created " + p.Created.UTC().Format(dayLabel)
+	case sort == modrinth.SortUpdated && !p.Updated.IsZero():
+		return "updated " + p.Updated.UTC().Format(dayLabel)
+	}
+	return ""
+}
+
+// sortFilter is the choice of an order, with chosen chosen.
+func sortFilter(chosen modrinth.Sort) templates.Filter {
+	f := templates.Filter{ID: "search-sort", Name: fieldSort, Label: "Sort by"}
+	for _, s := range modrinth.Sorts() {
+		f.Options = append(f.Options, templates.Option{Value: string(s), Label: sortLabels[s], Selected: s == chosen})
+	}
+	return f
+}
+
 // filters are the choices of a category in each of groups, those in chosen
 // chosen.
 func filters(groups []modrinth.CategoryGroup, chosen []string) []templates.Filter {
 	var list []templates.Filter
 	for _, g := range groups {
-		f := templates.Filter{ID: "filter-" + g.Name, Label: groupLabel(g.Name), Options: []templates.Option{{Label: "Any"}}}
+		f := templates.Filter{ID: "filter-" + g.Name, Name: fieldCategory, Label: groupLabel(g.Name), Options: []templates.Option{{Label: "Any"}}}
 		for _, c := range g.Categories {
 			f.Options = append(f.Options, templates.Option{
 				Value: string(c), Label: categoryLabel(c), Selected: slices.Contains(chosen, string(c)),

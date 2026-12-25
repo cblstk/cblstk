@@ -1,4 +1,4 @@
-# Design - M0 to M7
+# Design - M0 to v0.7.3
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -18,6 +18,8 @@
 - M7: mods, plugins, data packs and a resource pack from Modrinth (v0.7.0), then a page about
 	each project (v0.7.1) and servers created from a modpack (v0.7.2); details in
 	docs/plans/M7.md
+- v0.7.3: sorting Modrinth's search, and a notice for admins that a new cblstk is out; details in
+	docs/plans/v0.7.3.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
@@ -38,6 +40,7 @@
 	usage of deleted servers (M5); server_id references nothing, owners are the usernames at
 	the deletion
 - audit_log(id, user_id, server_id, action, detail, at)
+- settings(id, release_check)  -- one row: what admins set for the whole panel (v0.7.3)
 
 ## Auth (M2, details in docs/plans/M2.md)
 - Passwords: argon2id (t=3, m=64 MiB, p=4) in PHC strings; 12 to 256 characters.
@@ -68,6 +71,7 @@
 | change memory, port, Java path and arguments | | | | yes |
 | delete a server | | | | yes |
 | manage users | | | | yes |
+| see that a new cblstk is out, turn the check for it off and on (v0.7.3) | | | | yes |
 
 - Exposure: loopback only by default. With `-public-url https://...` cblstk listens on any
 	address and a reverse proxy terminates TLS; the public host joins the Host allowlist.
@@ -201,6 +205,17 @@
 	downloads those, unpacks the archive's overrides over them and installs the jar last, so a
 	server with half a pack can't start. The panel remembers the pack's version until the server
 	has run, so that a failed install can be tried again
+- A search is sorted as Modrinth does it (v0.7.3): by relevance, downloads, followers, newest or
+	recently updated
+
+## New releases (v0.7.3, details in docs/plans/v0.7.3.md)
+- The panel asks GitHub for the latest release at start and once a day, in the background, and
+	keeps the answer in memory. Admins see a notice on the start page; a failure is only logged
+- It never updates cblstk: that takes root, which it doesn't have. On a system install the notice
+	has the commands to run. A version from GitHub ends up in them, so only `v` and three plain
+	numbers are accepted, and nothing else in the answer is used
+- Only release builds ask. It is on by default, and an admin turns it off and on with a button on
+	the start page. Off means nothing is asked and nothing shown
 
 ## Stats (M4)
 - The node samples every server with a process every 10 s: memory (cgroup memory.current, or
@@ -243,9 +258,6 @@
 
 ## Later milestones (not now)
 In this order; each gets a plan before any code:
-- v0.7.3 sorting Modrinth's search as Modrinth does (relevance, downloads, follows, newest,
-	recently updated), and a notice for admins that a new cblstk is out, with the command to run
-	in a terminal. The panel never updates cblstk itself: that takes root, which it doesn't have
 - v0.7.4 mods: switching one off without removing it, updating all at once, and updating the
 	modpack a server was made of
 - M8 logging in: OIDC (Forgejo), passkeys and recovery codes

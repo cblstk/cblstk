@@ -202,8 +202,8 @@ templ pack(p PackView, v ContentListView) {
 	</form>
 }
 
-// Results is what a search found, below the categories to search in. Those
-// belong to the search form above, and look again when one is chosen.
+// Results is what a search found, below the choices of categories and of the
+// order. Those belong to the search form above, and look again when changed.
 templ Results(v ResultsView) {
 	if v.Pending != "" {
 		<section id="content-results" hx-get={ templ.URL(v.Pending) } hx-trigger="load" hx-swap="outerHTML" hx-sync="#content-search:drop">
@@ -223,27 +223,25 @@ templ Results(v ResultsView) {
 }
 
 templ filterChoices(v ResultsView) {
-	if len(v.Filters) > 0 {
-		<div class="settings filters" data-testid="content-filters">
-			for _, f := range v.Filters {
-				<label>
-					{ f.Label }
-					<select
-						id={ f.ID }
-						name="category"
-						form="content-search"
-						hx-get={ templ.URL(v.URL) }
-						hx-include="#content-search"
-						hx-target="#content-results"
-						hx-swap="outerHTML"
-						hx-sync="#content-search:replace"
-					>
-						@selectOptions(f.Options)
-					</select>
-				</label>
-			}
-		</div>
-	}
+	<div class="settings filters" data-testid="content-filters">
+		for _, f := range v.Filters {
+			<label>
+				{ f.Label }
+				<select
+					id={ f.ID }
+					name={ f.Name }
+					form="content-search"
+					hx-get={ templ.URL(v.URL) }
+					hx-include="#content-search"
+					hx-target="#content-results"
+					hx-swap="outerHTML"
+					hx-sync="#content-search:replace"
+				>
+					@selectOptions(f.Options)
+				</select>
+			</label>
+		}
+	</div>
 }
 
 templ resultRows(v ResultsView) {
@@ -261,6 +259,9 @@ templ resultRows(v ResultsView) {
 						<span class="hint">{ "by " + r.Author + " -" }</span>
 					}
 					<span class="hint">{ r.Downloads }</span>
+					if r.Sorted != "" {
+						<span class="hint" data-testid="result-sorted">{ "- " + r.Sorted }</span>
+					}
 					if r.Side != "" {
 						<span class="hint">{ "- " + r.Side }</span>
 					}

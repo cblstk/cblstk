@@ -26,6 +26,9 @@ import (
 // may do; the web layer only passes the session's user on.
 type Panel interface {
 	Servers(ctx context.Context, by panel.Actor) ([]panel.Server, error)
+	NewRelease(by panel.Actor) (_ panel.NewRelease, ok bool)
+	ChecksReleases(by panel.Actor) (on, ok bool)
+	SetReleaseCheck(ctx context.Context, by panel.Actor, on bool) error
 	Server(ctx context.Context, by panel.Actor, id int64) (panel.Server, error)
 	Start(ctx context.Context, by panel.Actor, id int64) error
 	Stop(ctx context.Context, by panel.Actor, id int64) error
@@ -87,6 +90,7 @@ type pages struct {
 
 func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", p.serverList)
+	mux.HandleFunc("POST "+releaseCheckURL, p.setReleaseCheck)
 	mux.HandleFunc("GET /servers/new", p.newServer)
 	mux.HandleFunc("GET /servers/new/versions", p.newServerVersions)
 	mux.HandleFunc("GET "+packsURL, p.serverContent)
@@ -149,7 +153,55 @@ func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
 			StateClass: stateClass(s.State), MemMB: s.MemLimitMB, Port: s.Port,
 		})
 	}
-	p.render(w, r, templates.ServerList(templates.ServerListPage{Rows: rows, CanCreate: actor(r).Admin}))
+	page := templates.ServerListPage{Rows: rows, CanCreate: actor(r).Admin}
+	if n, ok := p.panel.NewRelease(actor(r)); ok {
+		page.NewRelease = newReleaseView(n)
+	}
+	if on, ok := p.panel.ChecksReleases(actor(r)); ok {
+		page.ReleaseCheck = releaseCheckView(on)
+	}
+	p.render(w, r, templates.ServerList(page))
+}
+
+func newReleaseView(n panel.NewRelease) *templates.NewReleaseView {
+	return &templates.NewReleaseView{
+		Text:     fmt.Sprintf("cblstk %s is out. This is %s.", n.Latest, n.Running),
+		Page:     templates.Link{Label: "What is new", URL: n.Latest.Page()},
+		Commands: n.Commands,
+	}
+}
+
+const (
+	releaseCheckURL = "/release-check"
+	fieldOn         = "on"
+)
+
+func releaseCheckView(on bool) *templates.ReleaseCheckView {
+	v := &templates.ReleaseCheckView{URL: releaseCheckURL, Field: fieldOn, Value: strconv.FormatBool(!on)}
+	if on {
+		v.Text, v.Button = "cblstk asks GitHub once a day if a new version is out.", "Turn off"
+	} else {
+		v.Text, v.Button = "cblstk doesn't look for new versions.", "Turn on"
+	}
+	return v
+}
+
+// setReleaseCheck turns the check for new releases on or off, as the form on
+// the start page says.
+func (p *pages) setReleaseCheck(w http.ResponseWriter, r *http.Request) {
+	if !readForm(w, r) {
+		return
+	}
+	on, err := strconv.ParseBool(r.PostForm.Get(fieldOn))
+	if err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	if err := p.panel.SetReleaseCheck(r.Context(), actor(r), on); err != nil {
+		fail(w, r, p.log, err)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {

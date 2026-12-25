@@ -10,7 +10,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +22,7 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/release"
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
 )
 
@@ -90,6 +93,12 @@ type fakePanel struct {
 	packErr   error              // returned by OfferPack when set
 	changeErr error              // returned by the changes to content when set
 
+	newRelease  panel.NewRelease // what NewRelease returns to an admin, when set
+	checks      bool             // the check for releases is on
+	neverChecks bool             // this build has none
+	checkSet    []bool           // what SetReleaseCheck was asked for
+	checkSetErr error            // returned by it when set
+
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
 }
@@ -115,6 +124,25 @@ func (f *fakePanel) askedBy(by panel.Actor) bool {
 func (f *fakePanel) Servers(_ context.Context, by panel.Actor) ([]panel.Server, error) {
 	f.saw(by)
 	return f.servers, f.listErr
+}
+
+func (f *fakePanel) NewRelease(by panel.Actor) (panel.NewRelease, bool) {
+	f.saw(by)
+	return f.newRelease, by.Admin && f.newRelease != panel.NewRelease{}
+}
+
+func (f *fakePanel) ChecksReleases(by panel.Actor) (on, ok bool) {
+	f.saw(by)
+	return f.checks, by.Admin && !f.neverChecks
+}
+
+func (f *fakePanel) SetReleaseCheck(_ context.Context, by panel.Actor, on bool) error {
+	f.saw(by)
+	if !by.Admin {
+		return panel.ErrForbidden
+	}
+	f.checkSet = append(f.checkSet, on)
+	return f.checkSetErr
 }
 
 func (f *fakePanel) Server(_ context.Context, by panel.Actor, id int64) (panel.Server, error) {
@@ -206,6 +234,124 @@ func TestServerList(t *testing.T) {
 		"4096 MB", "25566",
 		`<script src="/static/vendor/htmx/htmx.min.js" defer></script>`,
 	)
+}
+
+func TestServerList_NewRelease(t *testing.T) {
+	latest, err := release.Parse("v0.7.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, err := release.Parse("v0.7.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkOnly := panel.NewRelease{Latest: latest, Running: running}
+	withCommands := linkOnly
+	withCommands.Commands = "curl one\nsudo sh update.sh v0.7.4"
+	const (
+		notice   = `data-testid="new-release"`
+		commands = `data-testid="update-commands"`
+	)
+	tests := []struct {
+		name       string
+		token      string
+		newRelease panel.NewRelease
+		want, not  []string
+	}{
+		{name: "none", token: goodToken, not: []string{notice, commands}},
+		{
+			name: "a system install", token: goodToken, newRelease: withCommands,
+			want: []string{
+				notice, "cblstk v0.7.4 is out. This is v0.7.3.", `href="https://github.com/cblstk/cblstk/releases/tag/v0.7.4"`,
+				commands, "curl one\nsudo sh update.sh v0.7.4",
+			},
+		},
+		{name: "another install", token: goodToken, newRelease: linkOnly, want: []string{notice, "/releases/tag/v0.7.4"}, not: []string{commands}},
+		{name: "no admin", token: bobToken, newRelease: withCommands, not: []string{notice, commands, "v0.7.4"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := demoPanel()
+			p.newRelease = tt.newRelease
+			rec, _ := serveAs(tt.token, p, http.MethodGet, "/", false)
+			body := rec.Body.String()
+			wantBody(t, body, append(tt.want, `data-testid="server-list"`)...)
+			for _, not := range tt.not {
+				if strings.Contains(body, not) {
+					t.Errorf("body contains %q", not)
+				}
+			}
+			if at := strings.Index(body, notice); at > strings.Index(body, `data-testid="server-list"`) {
+				t.Error("the notice is below the servers")
+			}
+		})
+	}
+}
+
+func TestServerList_ReleaseCheck(t *testing.T) {
+	const form = `action="/release-check"`
+	tests := []struct {
+		name      string
+		token     string
+		panel     *fakePanel
+		want, not string
+	}{
+		{name: "on", token: goodToken, panel: &fakePanel{checks: true}, want: `name="on" value="false"`, not: `value="true"`},
+		{name: "off", token: goodToken, panel: &fakePanel{}, want: `name="on" value="true"`, not: `value="false"`},
+		{name: "a build that never asks", token: goodToken, panel: &fakePanel{checks: true, neverChecks: true}, not: form},
+		{name: "no admin", token: bobToken, panel: &fakePanel{checks: true}, not: form},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, _ := serveAs(tt.token, tt.panel, http.MethodGet, "/", false)
+			body := rec.Body.String()
+			if tt.want != "" {
+				wantBody(t, body, form, tt.want)
+			}
+			if strings.Contains(body, tt.not) {
+				t.Errorf("body contains %q", tt.not)
+			}
+		})
+	}
+}
+
+func TestSetReleaseCheck(t *testing.T) {
+	tests := []struct {
+		name     string
+		token    string
+		on       string
+		err      error
+		wantCode int
+		want     []bool
+	}{
+		{name: "on", token: goodToken, on: "true", wantCode: http.StatusSeeOther, want: []bool{true}},
+		{name: "off", token: goodToken, on: "false", wantCode: http.StatusSeeOther, want: []bool{false}},
+		{name: "neither", token: goodToken, on: "maybe", wantCode: http.StatusBadRequest},
+		{name: "nothing", token: goodToken, wantCode: http.StatusBadRequest},
+		{name: "no admin", token: bobToken, on: "false", wantCode: http.StatusForbidden},
+		{name: "not stored", token: goodToken, on: "false", err: errors.New("/var/lib is full"), wantCode: http.StatusInternalServerError, want: []bool{false}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &fakePanel{checkSetErr: tt.err}
+			h := func(log *slog.Logger) http.Handler { return NewHandler(Site{Port: "8080"}, p, &fakeAccounts{}, log) }
+			rec, _ := request(h, http.MethodPost, "/release-check", tt.token, url.Values{"on": {tt.on}}, nil)
+			if rec.Code != tt.wantCode || !slices.Equal(p.checkSet, tt.want) {
+				t.Errorf("status %d, set %v; want %d, %v", rec.Code, p.checkSet, tt.wantCode, tt.want)
+			}
+			if at := rec.Header().Get("Location"); tt.wantCode == http.StatusSeeOther && at != "/" {
+				t.Errorf("sent to %q, want the start page", at)
+			}
+			if strings.Contains(rec.Body.String(), "/var/lib") {
+				t.Error("the page says why it failed; that is for the log")
+			}
+		})
+	}
+	p := &fakePanel{checks: true}
+	h := func(log *slog.Logger) http.Handler { return NewHandler(Site{Port: "8080"}, p, &fakeAccounts{}, log) }
+	if rec, _ := request(h, http.MethodPost, "/release-check", "", url.Values{"on": {"false"}}, nil); rec.Code != http.StatusSeeOther || len(p.checkSet) != 0 {
+		t.Errorf("without a session: status %d, set %v; want the login page", rec.Code, p.checkSet)
+	}
 }
 
 func TestServerPage(t *testing.T) {

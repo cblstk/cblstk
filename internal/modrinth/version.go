@@ -54,6 +54,9 @@ type Project struct {
 	Description string
 	Side        Side
 	Downloads   int
+	Followers   int
+	Created     time.Time // zero if Modrinth doesn't say, as Updated is
+	Updated     time.Time
 	Icon        Image  // zero if it has none
 	Author      string // whose it is, as a search says; otherwise ""
 }

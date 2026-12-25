@@ -17,7 +17,7 @@ type ContentPage struct {
 	List    ContentListView
 	Query   string
 	Results *ResultsView
-	// ResultsURL answers GET kind, q and category with a fresh ResultsView.
+	// ResultsURL answers GET kind, q, category and sort with a fresh ResultsView.
 	ResultsURL string
 }
 
@@ -70,14 +70,14 @@ type PackView struct {
 	Require string // whether players may refuse it
 }
 
-// ResultsView is a page of what a search found, and the choice of categories
-// to search in.
+// ResultsView is a page of what a search found, and the choices of
+// categories to search in and of its order.
 type ResultsView struct {
 	Pending string // GET: the ResultsView to show, not looked up yet; then the rest is empty
 	Error   string // why there is nothing; then the rest is empty
 	Title   string
 	Nothing string // what to say without rows
-	URL     string // GET kind, q and category: a fresh ResultsView
+	URL     string // GET kind, q, category and sort: a fresh ResultsView
 	Filters []Filter
 	Rows    []ResultRow
 	Page    string // which page this is, if there are more
@@ -91,9 +91,11 @@ type PageLink struct {
 	Part string // GET: only its ResultsView
 }
 
-// Filter is a choice of one category of a kind of them, or any.
+// Filter is a choice that narrows a search or sorts it, such as one category
+// of a kind of them, or any.
 type Filter struct {
 	ID      string
+	Name    string // the field it is sent as
 	Label   string
 	Options []Option
 }
@@ -106,6 +108,7 @@ type ResultRow struct {
 	Description string
 	Side        string
 	Downloads   string
+	Sorted      string // what else it was sorted by, "" for nothing
 }
 
 // OfferPage is a project to install, and what that takes.

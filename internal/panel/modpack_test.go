@@ -25,10 +25,10 @@ const packID modrinth.ID = "pversio1"
 func withPack(t *testing.T) (*fixture, *site) {
 	t.Helper()
 	return withContent(t, nil,
-		release{id: string(packID), project: "pppppppp", day: 1, pack: packIndex("0.20.1")},
-		release{id: "pversio2", project: "pppppppp", day: 2, pack: packIndex("none")},
-		release{id: "pversio3", project: "pppppppp", day: 3, pack: `{"formatVersion": 9}`},
-		release{id: "aversio1", project: "aaaaaaaa", day: 1},
+		siteVersion{id: string(packID), project: "pppppppp", day: 1, pack: packIndex("0.20.1")},
+		siteVersion{id: "pversio2", project: "pppppppp", day: 2, pack: packIndex("none")},
+		siteVersion{id: "pversio3", project: "pppppppp", day: 3, pack: `{"formatVersion": 9}`},
+		siteVersion{id: "aversio1", project: "aaaaaaaa", day: 1},
 	)
 }
 

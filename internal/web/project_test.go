@@ -35,12 +35,12 @@ const (
 // projectPanel has a project with everything there can be.
 func projectPanel(t *testing.T) *fakePanel {
 	p := fabricPanel(panel.RoleOwner)
-	project := modrinth.Project{ID: "aaaaaaaa", Title: "Mod <A>", Description: "does & makes", Downloads: 1234567, Icon: anImage(t, "/data/icon.png")}
+	project := modrinth.Project{ID: "aaaaaaaa", Title: "Mod <A>", Description: "does & makes", Downloads: 1234567, Icon: anImage(t, "/data/icon.png"),
+		Followers: 12, Updated: time.Date(2026, 12, 17, 23, 0, 0, 0, time.FixedZone("", -3600*5))}
 	v := aVersion("aversio2", "2.0", modrinth.Release)
 	p.offer = panel.Offer{Project: project, Versions: []modrinth.Version{v}, Version: v}
 	p.about = panel.About{Authors: []string{"ann", "bob"}, Page: modrinth.Page{
 		Project: project, Body: "It is **good**, see [the wiki](/mod/a/wiki).\n\n![shot](https://cdn.modrinth.com/data/shot.png)<script>alert(1)</script>",
-		Followers: 12, Updated: time.Date(2026, 12, 17, 23, 0, 0, 0, time.FixedZone("", -3600*5)),
 		License:    modrinth.License{ID: "MIT", Name: "MIT License", URL: "https://license.example/"},
 		Categories: []modrinth.Category{"game-mechanics", "worldgen"}, Source: "https://code.example/a", Discord: "https://chat.example/a",
 		Gallery: []modrinth.Shot{

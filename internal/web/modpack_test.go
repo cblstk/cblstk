@@ -61,7 +61,7 @@ func TestFindModpack(t *testing.T) {
 
 	p.tasks = nil
 	rec, _ = serve(p, http.MethodGet, "/servers/new/modpacks/results?kind=modpack&q=magic&category=quests", true)
-	if !slices.Equal(p.tasks, []string{`find modpack "magic" [quests] 1`}) || strings.Contains(rec.Body.String(), "<title>") {
+	if !slices.Equal(p.tasks, []string{`find modpack "magic" [quests] relevance 1`}) || strings.Contains(rec.Body.String(), "<title>") {
 		t.Errorf("asked %q, got %s", p.tasks, rec.Body)
 	}
 	if got, want := rec.Header().Get("HX-Replace-Url"), "/servers/new/modpacks?category=quests&kind=modpack&page=1&q=magic"; got != want {

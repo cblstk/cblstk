@@ -54,16 +54,17 @@ type stack struct {
 	accounts *panel.Accounts
 }
 
-// openStack opens the data directory and starts a local node with the
-// runner kind and the panel on top of it, logging to log.
+// openStack opens cfg's data directory and starts a local node with its
+// runner kind and the panel on top of it, which finds out about releases as
+// releases says, logging to log.
 //
 // It ignores ctx's cancellation: setup is short and runs to the end, so a
 // Ctrl-C during it never cuts a migration or reconcile short; the caller
 // then shuts down. The panel also records until close has the node close
 // its watch, so it outlives ctx and gets the last stops.
-func openStack(ctx context.Context, dataDir string, kind runnerKind, backupMaxMB int, log *slog.Logger) (_ *stack, err error) {
+func openStack(ctx context.Context, cfg allConfig, releases panel.ReleaseCheck, log *slog.Logger) (_ *stack, err error) {
 	ctx = context.WithoutCancel(ctx)
-	database, serversDir, err := openData(ctx, dataDir)
+	database, serversDir, err := openData(ctx, cfg.data)
 	if err != nil {
 		return nil, err
 	}
@@ -84,15 +85,15 @@ func openStack(ctx context.Context, dataDir string, kind runnerKind, backupMaxMB
 	if st.accounts, err = panel.NewAccounts(ctx, database); err != nil {
 		return nil, err
 	}
-	r, err := newRunner(ctx, kind, data, log)
+	r, err := newRunner(ctx, cfg.kind, data, log)
 	if err != nil {
 		return nil, err
 	}
-	st.node, err = node.Open(ctx, r, node.Options{Servers: serversDir, Backups: filepath.Join(data, "backups"), BackupMaxMB: backupMaxMB, Log: log})
+	st.node, err = node.Open(ctx, r, node.Options{Servers: serversDir, Backups: filepath.Join(data, "backups"), BackupMaxMB: cfg.backupMaxMB, Log: log})
 	if err != nil {
 		return nil, err
 	}
-	st.panel, err = panel.New(ctx, database, st.node, panel.Options{Servers: serversDir, Loaders: newLoaders(), Log: log})
+	st.panel, err = panel.New(ctx, database, st.node, panel.Options{Servers: serversDir, Loaders: newLoaders(), Releases: releases, Log: log})
 	if err != nil {
 		return nil, err
 	}

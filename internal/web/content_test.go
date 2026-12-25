@@ -28,7 +28,7 @@ func (f *fakePanel) Content(ctx context.Context, by panel.Actor, id int64, k mod
 }
 
 func (f *fakePanel) FindContent(ctx context.Context, by panel.Actor, id int64, k modrinth.Kind, s panel.ContentSearch) (panel.ContentFound, error) {
-	if err := f.fileTask(ctx, by, id, "find %s %q %v %d", k, s.Words, s.Categories, s.Page); err != nil {
+	if err := f.fileTask(ctx, by, id, "find %s %q %v %s %d", k, s.Words, s.Categories, s.Sort, s.Page); err != nil {
 		return panel.ContentFound{}, err
 	}
 	return f.found, f.findErr
@@ -182,7 +182,7 @@ func TestSearchContent(t *testing.T) {
 		{ID: "eeeeeeee", Title: "E", Side: modrinth.SidePlayers, Downloads: 12},
 	}}
 	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?kind=mod&q=a+%22b%22&page=2", false)
-	if !slices.Contains(p.tasks, `find mod "a \"b\"" [] 2`) {
+	if !slices.Contains(p.tasks, `find mod "a \"b\"" [] relevance 2`) {
 		t.Errorf("asked %q", p.tasks)
 	}
 	wantBody(t, rec.Body.String(),
@@ -195,7 +195,7 @@ func TestSearchContent(t *testing.T) {
 	for page, want := range map[string]string{"": "1", "x": "1", "-3": "1", "0": "1", "99999999999999999999": "1", "500": "500", "501": "500"} {
 		p := contentPanel()
 		serveAs(bobToken, p, http.MethodGet, "/servers/1/content?q=&page="+page, false)
-		if !slices.Contains(p.tasks, `find mod "" [] `+want) {
+		if !slices.Contains(p.tasks, `find mod "" [] relevance `+want) {
 			t.Errorf("page %q: asked %q, want page %s", page, p.tasks, want)
 		}
 	}
@@ -222,18 +222,18 @@ func TestContentResults(t *testing.T) {
 	p.found.Projects = []modrinth.Project{{ID: "dddddddd", Title: "D"}}
 	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/results?kind=mod", true)
 	body := rec.Body.String()
-	if !slices.Equal(p.tasks, []string{`find mod "" [] 1`}) || rec.Header().Get("HX-Replace-Url") != "" || strings.Contains(body, "<title>") {
+	if !slices.Equal(p.tasks, []string{`find mod "" [] relevance 1`}) || rec.Header().Get("HX-Replace-Url") != "" || strings.Contains(body, "<title>") {
 		t.Errorf("asked %q, headers %v; want the first page of everything, as a part of a page: %s", p.tasks, rec.Header(), body)
 	}
 	wantBody(t, body, "Most popular", ">D</a>", "Category", "Resolution", `>Any</option>`, `<option value="game-mechanics">Game mechanics</option>`,
 		`<option value="worldgen">World generation</option>`, `<option value="8x-">8x or lower</option>`, `<option value="16x">16x</option>`)
-	if strings.Contains(body, " selected") {
-		t.Errorf("a category is chosen: %s", body)
+	if strings.Count(body, " selected") != 1 || !strings.Contains(body, `<option value="relevance" selected>Relevance</option>`) {
+		t.Errorf("want relevance chosen and no category: %s", body)
 	}
 
 	p.tasks, p.found.Total = nil, 45
 	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content/results?kind=mod&q=ore&category=worldgen&category=&category=16x&page=2", true)
-	if !slices.Equal(p.tasks, []string{`find mod "ore" [worldgen 16x] 2`}) {
+	if !slices.Equal(p.tasks, []string{`find mod "ore" [worldgen 16x] relevance 2`}) {
 		t.Errorf("asked %q", p.tasks)
 	}
 	if got, want := rec.Header().Get("HX-Replace-Url"), "/servers/1/content?category=worldgen&category=16x&kind=mod&page=2&q=ore"; got != want {
@@ -252,6 +252,54 @@ func TestContentResults(t *testing.T) {
 	wantBody(t, rec.Body.String(), `id="content-results"`, `data-testid="results-error"`)
 	if rec.Code != http.StatusOK || !strings.Contains(logs, "502") {
 		t.Errorf("Modrinth down: status %d, logs %q; want 200, or htmx would drop it", rec.Code, logs)
+	}
+}
+
+func TestSortContent(t *testing.T) {
+	project := modrinth.Project{
+		ID: "dddddddd", Title: "D", Downloads: 12, Followers: 3456,
+		Created: time.Date(2025, 2, 1, 23, 0, 0, 0, time.FixedZone("", -3600*5)), Updated: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+	}
+	tests := []struct {
+		sort, asked, title string
+		shown              string // besides the downloads
+		address            string // what the sort adds to the page's
+	}{
+		{sort: "", asked: "relevance", title: "Most popular"},
+		{sort: "relevance", asked: "relevance", title: "Most popular"},
+		{sort: "downloads", asked: "downloads", title: "Most downloaded", address: "&sort=downloads"},
+		{sort: "follows", asked: "follows", title: "Most followed", shown: "- 3.5 k followers", address: "&sort=follows"},
+		{sort: "newest", asked: "newest", title: "Newest", shown: "- created 2025-02-02", address: "&sort=newest"},
+		{sort: "updated", asked: "updated", title: "Recently updated", shown: "- updated 2026-12-17", address: "&sort=updated"},
+	}
+	for _, tt := range tests {
+		p := contentPanel()
+		p.found.Found = modrinth.Found{Total: 45, Projects: []modrinth.Project{project}}
+		rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content/results?kind=mod&q=&page=2&sort="+tt.sort, true)
+		body := rec.Body.String()
+		if want := `find mod "" [] ` + tt.asked + " 2"; !slices.Equal(p.tasks, []string{want}) {
+			t.Errorf("sort=%s: asked %q, want %q", tt.sort, p.tasks, want)
+		}
+		wantBody(t, body, ">"+tt.title+"</h3>", "12 downloads", `<option value="`+tt.asked+`" selected>`, `name="sort"`,
+			`/servers/1/content?kind=mod&amp;page=3&amp;q=`+strings.ReplaceAll(tt.address, "&", "&amp;")+`"`,
+			`/servers/1/content/results?kind=mod&amp;page=1&amp;q=`+strings.ReplaceAll(tt.address, "&", "&amp;")+`"`)
+		for _, other := range []string{"followers", "created 2", "updated 2"} {
+			if got := strings.Contains(body, other); got != strings.Contains(tt.shown, other) {
+				t.Errorf("sort=%s: a result says %q is %t", tt.sort, other, got)
+			}
+		}
+		wantBody(t, body, tt.shown)
+		if got, want := rec.Header().Get("HX-Replace-Url"), "/servers/1/content?kind=mod&page=2&q="+tt.address; got != want {
+			t.Errorf("sort=%s: the page's address becomes %q, want %q", tt.sort, got, want)
+		}
+	}
+
+	p := contentPanel()
+	p.found.Projects = []modrinth.Project{{ID: "dddddddd", Title: "D"}}
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content?q=ore&sort=newest", false)
+	wantBody(t, rec.Body.String(), ">Results</h3>", `<option value="newest" selected>Newest</option>`)
+	if strings.Contains(rec.Body.String(), "created 0001") {
+		t.Error("a project without a date is from the year 1")
 	}
 }
 
@@ -275,7 +323,7 @@ func TestResultPages(t *testing.T) {
 			}
 			return templates.PageLink{URL: "/servers/1/content?kind=mod&page=" + page + "&q=a", Part: "/servers/1/content/results?kind=mod&page=" + page + "&q=a"}
 		}
-		got := resultsView(a, panel.ContentFound{Found: modrinth.Found{Total: tt.total}})
+		got := resultsView(a, modrinth.SortRelevance, panel.ContentFound{Found: modrinth.Found{Total: tt.total}})
 		if got.Page != tt.label || got.Older != link(tt.older) || got.Newer != link(tt.newer) {
 			t.Errorf("page %d of %d results = %+v, want %+v", tt.page, tt.total, got, tt)
 		}
@@ -462,6 +510,7 @@ func TestContentRefusesBadInput(t *testing.T) {
 	for _, target := range []string{
 		"/servers/1/content?kind=plugin", "/servers/1/content/task?kind=x", "/servers/1/content/offer?kind=mod",
 		"/servers/1/content/results?kind=plugin", "/servers/1/content/results?category=a%22%5D", "/servers/1/content?q=&category=A",
+		"/servers/1/content/results?sort=followers", "/servers/1/content?q=&sort=Newest",
 		"/servers/1/content/results?category=a" + strings.Repeat("&category=b", maxCategories),
 		"/servers/1/content/offer?kind=mod&project=aaaaaaaa&tab=x", "/servers/1/content/image", "/servers/1/content/image?path=/data/../a.png",
 		"/servers/1/content/image?path=https://evil.example/data/a.png", "/servers/1/content/image?kind=plugin&path=/data/a.png",
