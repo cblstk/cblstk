@@ -76,7 +76,7 @@ func (n *Local) updatePack(p placer, s nodeapi.Server, d nodeapi.Download, u nod
 	defer to.close()
 	changes, files := packChanges(old, to, u.Gone)
 	for _, c := range changes {
-		if world.TakenPath(c.Path, s.Jar) { // what the server runs until all is done
+		if world.TakenPath(c.Path, s.Jar) || world.TakenPath(c.Path, d.File()) { // what the server runs, now and afterwards
 			return fmt.Errorf("%w: %q is cblstk's own", nodeapi.ErrInvalidFilePath, c.Path)
 		}
 	}

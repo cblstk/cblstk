@@ -197,6 +197,25 @@ func TestUpdatePackSwitchedOff(t *testing.T) {
 	}
 }
 
+// TestUpdatePackKeepsTheJars: a pack that has a jar's name, switched off, in
+// both versions doesn't get at the jar by it.
+func TestUpdatePackKeepsTheJars(t *testing.T) {
+	for _, jar := range []string{oldJar, newJar} {
+		over := "overrides/" + jar + ".disabled"
+		f := newUpdateFixture(t, config{}, nil, []string{over, "1"}, nil, []string{over, "2"}, nil)
+		if last := f.run(t); !last.Failed {
+			t.Errorf("%s: the update works, want it refused", jar)
+		}
+		wantFile(t, filepath.Join(f.srv.Dir, oldJar), "the old jar")
+		if got, err := os.ReadFile(filepath.Join(f.srv.Dir, newJar)); err == nil && string(got) != "the new jar" {
+			t.Errorf("%s: the new jar is %q", jar, got)
+		}
+		if _, err := os.Stat(filepath.Join(f.srv.Dir, world.ModpackMarker)); err == nil {
+			t.Errorf("%s: the world was changed", jar)
+		}
+	}
+}
+
 // simpleUpdate is of one config and one mod.
 func simpleUpdate(t *testing.T, cfg config, newOver ...string) *updateFixture {
 	t.Helper()
