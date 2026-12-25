@@ -276,47 +276,24 @@ func TestParseAllTakesABackupCapFromOneMBToOneTiB(t *testing.T) {
 	}
 }
 
-func TestParseAllChecksForUpdatesUnlessToldNotTo(t *testing.T) {
-	for _, tt := range []struct {
-		args []string
-		want bool
-	}{
-		{want: true},
-		{args: []string{"-update-check=true"}, want: true},
-		{args: []string{"-update-check=false"}},
-	} {
-		if cfg, _, ok := parseAll(tt.args, io.Discard); !ok || cfg.updateCheck != tt.want {
-			t.Errorf("parseAll(%q) checks for updates: %t (ok %t), want %t", tt.args, cfg.updateCheck, ok, tt.want)
-		}
-	}
-	// Neither an empty CBLSTK_UPDATE_CHECK= nor a typo is taken for a yes.
-	for _, arg := range []string{"-update-check=", "-update-check=flase"} {
-		if _, code, ok := parseAll([]string{arg}, io.Discard); ok || code != exitUsage {
-			t.Errorf("parseAll(%s) = exit %d, ok %t; want it refused", arg, code, ok)
-		}
-	}
-}
-
 func TestReleaseCheck(t *testing.T) {
 	tests := []struct {
 		name       string
-		on         bool
 		build      string
 		kind       runnerKind
 		wantAsks   bool
 		wantSystem bool
 	}{
-		{name: "a release under systemd", on: true, build: "v0.7.3", kind: runSystemd, wantAsks: true, wantSystem: true},
-		{name: "a release under systemd --user", on: true, build: "v0.7.3", kind: runSystemdUser, wantAsks: true},
-		{name: "a release with plain children", on: true, build: "v0.7.3", kind: runProcess, wantAsks: true},
-		{name: "switched off", build: "v0.7.3", kind: runSystemd},
-		{name: "go run", on: true, build: "dev", kind: runSystemd},
-		{name: "after a release", on: true, build: "v0.7.4-0.20261225143730-8e0fcf083873", kind: runSystemd},
-		{name: "uncommitted changes", on: true, build: "v0.7.3+dirty", kind: runSystemd},
+		{name: "a release under systemd", build: "v0.7.3", kind: runSystemd, wantAsks: true, wantSystem: true},
+		{name: "a release under systemd --user", build: "v0.7.3", kind: runSystemdUser, wantAsks: true},
+		{name: "a release with plain children", build: "v0.7.3", kind: runProcess, wantAsks: true},
+		{name: "go run", build: "dev", kind: runSystemd},
+		{name: "after a release", build: "v0.7.4-0.20261225143730-8e0fcf083873", kind: runSystemd},
+		{name: "uncommitted changes", build: "v0.7.3+dirty", kind: runSystemd},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := releaseCheck(tt.on, tt.build, tt.kind)
+			got := releaseCheck(tt.build, tt.kind)
 			if asks := got.Source != nil; asks != tt.wantAsks || got.SystemInstall != tt.wantSystem {
 				t.Errorf("asks: %t, system install: %t; want %t, %t", asks, got.SystemInstall, tt.wantAsks, tt.wantSystem)
 			}

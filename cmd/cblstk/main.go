@@ -140,7 +140,6 @@ type allConfig struct {
 	socketGroup string
 	kind        runnerKind
 	backupMaxMB int
-	updateCheck bool
 }
 
 // maxBackupMB bounds -backup-max-mb: 1 TiB.
@@ -156,7 +155,6 @@ func parseAll(args []string, stderr io.Writer) (cfg allConfig, code int, ok bool
 	fs.StringVar(&cfg.socketGroup, "socket-group", "", "with -addr unix:<path>, the group that may open the socket: the reverse proxy's (cblstk must be a member)")
 	runnerName := fs.String("runner", "process", "how servers run: process (children of cblstk), systemd (a unit and a user per server), or systemd-user (units under systemctl --user, for development)")
 	fs.IntVar(&cfg.backupMaxMB, "backup-max-mb", node.DefaultBackupMaxMB, "the most one backup may take, in MB")
-	fs.BoolVar(&cfg.updateCheck, "update-check", true, "ask GitHub once a day if a new cblstk is out, and tell admins; only a release build asks")
 	if code, ok := parseFlags(fs, args, stderr); !ok {
 		return cfg, code, false
 	}
@@ -177,11 +175,11 @@ func parseAll(args []string, stderr io.Writer) (cfg allConfig, code int, ok bool
 }
 
 // releaseCheck is how the panel of build, with servers run as kind says,
-// finds out about new releases, if on. A build that is no release never
-// asks: it has no version to compare, and development stays off the network.
-func releaseCheck(on bool, build string, kind runnerKind) panel.ReleaseCheck {
+// finds out about new releases. A build that is no release never asks: it has
+// no version to compare, and development stays off the network.
+func releaseCheck(build string, kind runnerKind) panel.ReleaseCheck {
 	running, err := release.Parse(build)
-	if !on || err != nil {
+	if err != nil {
 		return panel.ReleaseCheck{}
 	}
 	return panel.ReleaseCheck{Source: release.NewClient(), Running: running, SystemInstall: kind == runSystemd}
@@ -198,7 +196,7 @@ func runAll(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	st, err := openStack(ctx, cfg, releaseCheck(cfg.updateCheck, version.Get().Version, cfg.kind), log)
+	st, err := openStack(ctx, cfg, releaseCheck(version.Get().Version, cfg.kind), log)
 	if err != nil {
 		_ = ln.Close()
 		fmt.Fprintf(stderr, "cblstk all: %v\n", err)
