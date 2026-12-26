@@ -27,8 +27,8 @@ const (
 
 // Client sends messages. NewClient makes one.
 //
-// Its errors can be shown to an admin and logged: they never have the address
-// that was called, which is a secret for most targets.
+// Its errors can be shown to an admin and logged: Client never puts the address
+// that was called in them, which is a secret for most targets.
 type Client struct {
 	Transport http.RoundTripper // nil: http.DefaultTransport
 	telegram  string            // the base URL of Telegram's API, which tests replace
@@ -91,8 +91,8 @@ func (c *Client) Send(ctx context.Context, to Receiver, m Message) error {
 	}
 }
 
-// Try sends m to a receiver once, which takes 10 seconds at most: for someone
-// who waits to see if it works.
+// Try sends m to a receiver once, which takes 10 seconds at most, or 20 for a
+// Telegram group that has moved: for someone who waits to see if it works.
 func (c *Client) Try(ctx context.Context, to Receiver, m Message) error { return to.send(ctx, c, m) }
 
 func (t Target) send(ctx context.Context, c *Client, m Message) error {

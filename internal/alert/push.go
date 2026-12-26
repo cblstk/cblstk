@@ -139,13 +139,7 @@ func (s signed) send(ctx context.Context, c *Client, m Message) error {
 	if err != nil {
 		return err
 	}
-	sender, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		return err
-	}
-	salt := make([]byte, 16)
-	_, _ = rand.Read(salt) // never fails
-	body, err := s.encrypt(text, sender, salt)
+	body, err := s.seal(text)
 	if err != nil {
 		return err
 	}
@@ -165,6 +159,17 @@ func (s signed) send(ctx context.Context, c *Client, m Message) error {
 		return ErrGone
 	}
 	return err
+}
+
+// seal encrypts text for b alone, with a key and salt that nothing else gets.
+func (b Browser) seal(text []byte) ([]byte, error) {
+	sender, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt) // never fails
+	return b.encrypt(text, sender, salt)
 }
 
 // encrypt encrypts text for b alone (RFC 8291). sender and salt must be new for
