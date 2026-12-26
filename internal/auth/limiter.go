@@ -82,6 +82,16 @@ func (l *Limiter) Allow(username, ip string) bool {
 	return true
 }
 
+// AllowIP counts an attempt from ip that names no user, such as a passkey's,
+// and reports whether it may go ahead. It locks and unlocks no username.
+func (l *Limiter) AllowIP(ip string) bool {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.prune(now)
+	return l.countAttempt(ip, now)
+}
+
 // Succeeded records a successful login for username, clearing its attempts
 // and locks. The caller calls it only once every factor has passed.
 func (l *Limiter) Succeeded(username string) {

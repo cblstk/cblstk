@@ -44,8 +44,8 @@ func TestOpenSettings(t *testing.T) {
 		{query: "PRAGMA foreign_keys", want: "1"},
 		{query: "PRAGMA journal_mode", want: "wal"},
 		{query: "PRAGMA busy_timeout", want: "5000"},
-		{query: "PRAGMA user_version", want: "8"},
-		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,recovery_codes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
+		{query: "PRAGMA user_version", want: "9"},
+		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,passkeys,recovery_codes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
 		{query: "SELECT group_concat(name, ',') FROM nodes", want: "local"},
 	}
 	for _, tt := range tests {

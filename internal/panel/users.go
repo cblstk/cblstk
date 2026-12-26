@@ -68,6 +68,9 @@ type Accounts struct {
 	hasher  *auth.Hasher
 	limiter *auth.Limiter
 	now     func() time.Time
+	// passkeyLogins and newPasskeys wait for a browser's answer, by challenge.
+	passkeyLogins pending[auth.PasskeyRequest]
+	newPasskeys   pending[newPasskey]
 	// dummy is the hash an unknown username is checked against: a valid
 	// hash with the default parameters, so it costs what a real one does.
 	dummy string
@@ -176,7 +179,8 @@ func (a *Accounts) CreateUser(ctx context.Context, by Actor, name string, admin 
 }
 
 // ResetPassword gives user id a new generated password, which it returns,
-// and ends all of the user's sessions. Admins only.
+// removes the user's passkeys and ends all of their sessions, so that nobody
+// stays in by an old way. Admins only.
 func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (string, error) {
 	if !by.Admin { // before hashing, which takes 64 MiB and a slot logins share
 		return "", fmt.Errorf("reset password of user %d: %w", id, ErrForbidden)
@@ -187,6 +191,9 @@ func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (strin
 	}
 	err = a.change(ctx, by, id, "reset password", func(tx *sql.Tx, u User) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM passkeys WHERE user_id = ?`, id); err != nil {
 			return err
 		}
 		if err := endSessions(ctx, tx, id); err != nil {
@@ -314,6 +321,12 @@ func endSessions(ctx context.Context, tx *sql.Tx, id int64) error {
 	return err
 }
 
+// endOtherSessions logs s's user out everywhere but in s.
+func endOtherSessions(ctx context.Context, tx *sql.Tx, s Session) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`, s.User.ID, []byte(s.tokenHash))
+	return err
+}
+
 // audit records that by did action, on no server; detail names what it
 // was done to.
 func audit(ctx context.Context, tx *sql.Tx, by Actor, action, detail string) error {
@@ -332,6 +345,18 @@ func auditOn(ctx context.Context, tx *sql.Tx, by Actor, serverID int64, action, 
 	_, err := tx.ExecContext(ctx, `INSERT INTO audit_log (user_id, server_id, action, detail) VALUES (?, ?, ?, ?)`,
 		user, server, action, detail)
 	return err
+}
+
+// oneRow is the error of a statement, given its results, that must change one
+// row; none is returned if it changed none.
+func oneRow(res sql.Result, err, none error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return errors.Join(err, none)
+	}
+	return nil
 }
 
 // inTx runs fn in a transaction and commits it if fn succeeds.

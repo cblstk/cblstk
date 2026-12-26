@@ -34,11 +34,8 @@ func (a *Accounts) EnableTOTP(ctx context.Context, s Session, password, secret, 
 	err = inTx(ctx, a.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ? AND totp_secret IS NULL`,
 			parsed.String(), step, s.User.ID)
-		if err != nil {
+		if err := oneRow(res, err, ErrTOTPOn); err != nil {
 			return err
-		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return errors.Join(err, ErrTOTPOn)
 		}
 		if codes, err = replaceRecoveryCodes(ctx, tx, s.User.ID); err != nil {
 			return err
@@ -192,11 +189,8 @@ func (a *Accounts) useCode(ctx context.Context, tx *sql.Tx, u User, code string)
 // it is not one of them.
 func useRecoveryCode(ctx context.Context, tx *sql.Tx, u User, code auth.RecoveryCode) error {
 	res, err := tx.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ?`, u.ID, code.Hash())
-	if err != nil {
+	if err := oneRow(res, err, ErrWrongCode); err != nil {
 		return err
-	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return errors.Join(err, ErrWrongCode)
 	}
 	return audit(ctx, tx, Actor{UserID: u.ID}, "recovery_code_used", "")
 }

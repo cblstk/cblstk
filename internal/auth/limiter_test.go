@@ -173,3 +173,26 @@ func TestLimiter_PrunesEveryMinute(t *testing.T) {
 		}
 	})
 }
+
+// TestLimiter_AllowIP checks that attempts without a username share the
+// address's limit with the others, and leave the usernames alone.
+func TestLimiter_AllowIP(t *testing.T) {
+	l := NewLimiter()
+	for l.Allow("alice", "10.0.0.1") {
+		continue // locks alice, after five of the address's twenty
+	}
+	for i := range ipAttempts - maxAttempts - 1 {
+		if !l.AllowIP("10.0.0.1") {
+			t.Fatalf("attempt %d without a username refused", i+1)
+		}
+	}
+	if l.AllowIP("10.0.0.1") {
+		t.Error("attempts without a username are not limited")
+	}
+	if !l.AllowIP("10.0.0.2") {
+		t.Error("another address is limited too")
+	}
+	if l.Allow("alice", "10.0.0.2") {
+		t.Error("attempts without a username unlocked alice")
+	}
+}

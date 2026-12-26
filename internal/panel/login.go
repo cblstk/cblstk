@@ -94,7 +94,7 @@ func (a *Accounts) Login(ctx context.Context, username, password, code, clientIP
 		}
 		return "", Session{}, ErrBadLogin
 	}
-	token, err := a.startSession(ctx, c)
+	token, err := a.startSession(ctx, c.user, "", c.unchanged)
 	if err != nil {
 		return "", Session{}, fmt.Errorf("login: %w", err)
 	}
@@ -139,12 +139,28 @@ func (a *Accounts) checkLogin(ctx context.Context, c credentials, found bool, pa
 	return err == nil, err
 }
 
-// startSession stores a new session for c's user and returns its token. It
+// proof checks once more, in the transaction that starts a session, that what
+// the user logged in with is still good; ErrBadLogin means it is not.
+type proof func(context.Context, *sql.Tx) error
+
+// unchanged is the proof of a login by password: the hash it was checked
+// against is still the user's.
+func (c credentials) unchanged(ctx context.Context, tx *sql.Tx) error {
+	var same bool
+	err := tx.QueryRowContext(ctx, `SELECT password_hash = ? FROM users WHERE id = ?`, c.hash, c.user.ID).Scan(&same)
+	if err == nil && !same {
+		return ErrBadLogin
+	}
+	return err
+}
+
+// startSession stores a new session for u and returns its token. It
 // first deletes every expired session, so the table holds only live ones.
-// The session is stored only if the password hash checked is still the
-// user's and the user is still enabled: a reset or disable that ran during
-// the check ends the user's sessions, and this login must not outlive it.
-func (a *Accounts) startSession(ctx context.Context, c credentials) (string, error) {
+// The session is stored only if still holds and the user is still enabled: a
+// reset or disable that ran during the check ends the user's sessions, and
+// this login must not outlive it. way tells the audit log how u logged in,
+// if not by password.
+func (a *Accounts) startSession(ctx context.Context, u User, way string, still proof) (string, error) {
 	token := auth.NewToken()
 	now := a.now().UTC()
 	err := inTx(ctx, a.db, func(tx *sql.Tx) error {
@@ -152,17 +168,17 @@ func (a *Accounts) startSession(ctx context.Context, c credentials) (string, err
 			now.Format(timeFormat), now.Add(-sessionIdle).Format(timeFormat)); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at)
-			SELECT ?, id, ?, ?, ? FROM users WHERE id = ? AND password_hash = ? AND disabled = 0`,
-			auth.HashToken(token), now.Format(timeFormat), now.Format(timeFormat), now.Add(SessionMaxAge).Format(timeFormat),
-			c.user.ID, c.hash)
-		if err != nil {
+		if err := still(ctx, tx); err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return errors.Join(err, ErrBadLogin)
+		res, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at)
+			SELECT ?, id, ?, ?, ? FROM users WHERE id = ? AND disabled = 0`,
+			auth.HashToken(token), now.Format(timeFormat), now.Format(timeFormat), now.Add(SessionMaxAge).Format(timeFormat),
+			u.ID)
+		if err := oneRow(res, err, ErrBadLogin); err != nil {
+			return err
 		}
-		return audit(ctx, tx, Actor{UserID: c.user.ID}, "login", "")
+		return audit(ctx, tx, Actor{UserID: u.ID}, "login", way)
 	})
 	return token, err
 }
@@ -219,13 +235,9 @@ func (a *Accounts) ChangePassword(ctx context.Context, s Session, current, code,
 	if err := auth.CheckPassword(next); err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
-	if err := a.checkPassword(ctx, s.User, current); err != nil {
+	if err := a.confirm(ctx, s, current, code); err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
-	if err := a.checkCode(ctx, s.User, code); err != nil {
-		return fmt.Errorf("change password: %w", err)
-	}
-	a.limiter.Succeeded(s.User.Username)
 	hash, err := a.hasher.Hash(ctx, next)
 	if err != nil {
 		return fmt.Errorf("change password: %w", err)
@@ -234,8 +246,7 @@ func (a *Accounts) ChangePassword(ctx context.Context, s Session, current, code,
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, s.User.ID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`,
-			s.User.ID, []byte(s.tokenHash)); err != nil {
+		if err := endOtherSessions(ctx, tx, s); err != nil {
 			return err
 		}
 		return audit(ctx, tx, s.Actor(), "password_change", "")
@@ -243,6 +254,19 @@ func (a *Accounts) ChangePassword(ctx context.Context, s Session, current, code,
 	if err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
+	return nil
+}
+
+// confirm checks the password of s's user and, with two-factor login on, a
+// code, which it uses up, before an account change.
+func (a *Accounts) confirm(ctx context.Context, s Session, password, code string) error {
+	if err := a.checkPassword(ctx, s.User, password); err != nil {
+		return err
+	}
+	if err := a.checkCode(ctx, s.User, code); err != nil {
+		return err
+	}
+	a.limiter.Succeeded(s.User.Username)
 	return nil
 }
 

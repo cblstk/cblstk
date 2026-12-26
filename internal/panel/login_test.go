@@ -396,7 +396,7 @@ func TestStartSession_RefusesChangedCredentials(t *testing.T) {
 			if err := tt.change(a, alice); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := a.startSession(t.Context(), c); !errors.Is(err, ErrBadLogin) {
+			if _, err := a.startSession(t.Context(), c.user, "", c.unchanged); !errors.Is(err, ErrBadLogin) {
 				t.Errorf("startSession after the change: %v, want ErrBadLogin", err)
 			}
 			if got := sessionCount(t, a, alice.ID); got != "0" {
