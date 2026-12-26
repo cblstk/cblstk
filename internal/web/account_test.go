@@ -26,7 +26,15 @@ func (f *fakeAccounts) ChangePassword(_ context.Context, s panel.Session, curren
 }
 
 func (f *fakeAccounts) EnableTOTP(_ context.Context, s panel.Session, password, secret, code string) ([]string, error) {
-	return nil, f.change(s, "totp on", password, secret, code)
+	return shownCodes, f.change(s, "totp on", password, secret, code)
+}
+
+func (f *fakeAccounts) NewRecoveryCodes(_ context.Context, s panel.Session, password, code string) ([]string, error) {
+	return shownCodes, f.change(s, "new codes", password, code)
+}
+
+func (f *fakeAccounts) RecoveryCodesLeft(context.Context, panel.Session) (int, error) {
+	return f.codesLeft, f.codesLeftErr
 }
 
 func (f *fakeAccounts) DisableTOTP(_ context.Context, s panel.Session, password, code string) error {
@@ -35,6 +43,9 @@ func (f *fakeAccounts) DisableTOTP(_ context.Context, s panel.Session, password,
 
 // A valid secret, as the page would have put in the form.
 const formSecret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+// shownCodes are the recovery codes the fake accounts make.
+var shownCodes = []string{"GEZD-GNBV-GY3T-QOJQ", "MFRG-GZDF-MZTW-Q2LK"}
 
 var (
 	keyPattern    = regexp.MustCompile(`data-testid="totp-key">([A-Z2-7]+)<`)
@@ -83,9 +94,9 @@ func TestAccountPage(t *testing.T) {
 
 	rec, _ = request(handlerWith(a), "GET", "/account", carolToken, nil, nil)
 	body = rec.Body.String()
-	wantBody(t, body, `action="/account/totp/off"`, `data-testid="totp-on"`)
-	if n := strings.Count(body, `name="code"`); n != 2 {
-		t.Errorf("with TOTP on, %d code fields, want one on each form", n)
+	wantBody(t, body, `action="/account/totp/off"`, `data-testid="totp-on"`, `action="/account/recovery"`)
+	if code, recovery := strings.Count(body, `name="code"`), strings.Count(body, `name="recovery"`); code != 3 || recovery != 3 {
+		t.Errorf("with TOTP on, %d code and %d recovery fields, want one of both on each form", code, recovery)
 	}
 	if strings.Contains(body, "data-otpauth") || strings.Contains(body, `name="secret"`) {
 		t.Error("with TOTP on, the page still offers a set-up key")
@@ -164,6 +175,25 @@ func TestAccountChanges(t *testing.T) {
 			name: "TOTP already off", giveToken: carolToken, givePath: "/account/totp/off", giveForm: off,
 			giveErr: fmt.Errorf("turn off TOTP: %w", panel.ErrTOTPOff), wantCode: http.StatusConflict,
 			wantChange: "carol|totp off|pw|123456", wantBody: "Two-factor login is already off.",
+		},
+		{
+			name: "a recovery code for the app's", giveToken: carolToken, givePath: "/account/totp/off",
+			giveForm: url.Values{"password": {"pw"}, "code": {""}, "recovery": {" gezd-gnbv-gy3t-qojq "}},
+			wantCode: http.StatusOK, wantChange: "carol|totp off|pw|gezd-gnbv-gy3t-qojq", wantBody: "Two-factor login is off.",
+		},
+		{
+			name: "password changed with a recovery code", giveToken: carolToken, givePath: "/account/password",
+			giveForm: url.Values{"current": {"old password"}, "recovery": {shownCodes[0]}, "next": {"new password!"}, "again": {"new password!"}},
+			wantCode: http.StatusOK, wantChange: "carol|password|old password|" + shownCodes[0] + "|new password!", wantBody: "Password changed.",
+		},
+		{
+			name: "new recovery codes", giveToken: carolToken, givePath: "/account/recovery", giveForm: off,
+			wantCode: http.StatusOK, wantChange: "carol|new codes|pw|123456", wantBody: "The old ones no longer work.",
+		},
+		{
+			name: "new recovery codes refused", giveToken: carolToken, givePath: "/account/recovery", giveForm: off,
+			giveErr: fmt.Errorf("new recovery codes: %w", panel.ErrWrongCode), wantCode: http.StatusBadRequest,
+			wantChange: "carol|new codes|pw|123456", wantBody: "Wrong or already used code.",
 		},
 		{
 			name: "panel failure", giveToken: carolToken, givePath: "/account/totp/off", giveForm: off,
@@ -245,7 +275,7 @@ func TestAccountTOTPAfterChanges(t *testing.T) {
 
 func TestAccountForms_Refused(t *testing.T) {
 	big := url.Values{"current": {strings.Repeat("x", maxAccountForm)}}
-	for _, path := range []string{"/account/password", "/account/totp/on", "/account/totp/off"} {
+	for _, path := range []string{"/account/password", "/account/totp/on", "/account/totp/off", "/account/recovery"} {
 		a := &fakeAccounts{}
 		if rec, _ := request(handlerWith(a), "POST", path, goodToken, big, nil); rec.Code != http.StatusBadRequest || len(a.changes) != 0 {
 			t.Errorf("POST %s with an oversized form: %d, changes %v; want 400 and none", path, rec.Code, a.changes)
@@ -279,5 +309,64 @@ func TestPasswordChangeWithRealAccounts(t *testing.T) {
 		if rec, _ := request(h, "POST", "/login", "", url.Values{"username": {"bob"}, "password": {tt.password}}, nil); rec.Code != tt.want {
 			t.Errorf("login with %q: %d, want %d", tt.password, rec.Code, tt.want)
 		}
+	}
+}
+
+// TestRecoveryCodes_ShownOnce checks that the codes are on the page that
+// answers the request that made them, and on no other.
+func TestRecoveryCodes_ShownOnce(t *testing.T) {
+	form := url.Values{"password": {"pw"}, "secret": {formSecret}, "code": {"123456"}}
+	tests := []struct {
+		name       string
+		giveMethod string
+		givePath   string
+		giveToken  string
+		giveErr    error
+		want       bool
+	}{
+		{name: "two-factor login turned on", giveMethod: "POST", givePath: "/account/totp/on", giveToken: goodToken, want: true},
+		{name: "new codes", giveMethod: "POST", givePath: "/account/recovery", giveToken: carolToken, want: true},
+		{name: "refused", giveMethod: "POST", givePath: "/account/recovery", giveToken: carolToken, giveErr: panel.ErrWrongCode},
+		{name: "the page later", giveMethod: "GET", givePath: "/account", giveToken: carolToken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// The answer that shows the codes needs no count: they can't be shown again.
+			a := &fakeAccounts{accountErr: tt.giveErr, codesLeft: 2}
+			if tt.want {
+				a.codesLeftErr = errors.New("database on fire")
+			}
+			rec, _ := request(handlerWith(a), tt.giveMethod, tt.givePath, tt.giveToken, form, nil)
+			for _, code := range shownCodes {
+				if got := strings.Contains(rec.Body.String(), code); got != tt.want {
+					t.Errorf("status %d, shows %s: %v, want %v", rec.Code, code, got, tt.want)
+				}
+			}
+			if rec.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", rec.Header().Get("Cache-Control"))
+			}
+		})
+	}
+}
+
+func TestRecoveryCodesLeft(t *testing.T) {
+	const makeSome = `data-testid="no-recovery-codes"`
+	rec, _ := request(handlerWith(&fakeAccounts{codesLeft: 7}), "GET", "/account", carolToken, nil, nil)
+	body := rec.Body.String()
+	wantBody(t, body, `Recovery codes left: <strong data-testid="recovery-left">7</strong>`)
+	if strings.Contains(body, makeSome) {
+		t.Error("with codes left, the page says that there are none")
+	}
+	rec, _ = request(handlerWith(&fakeAccounts{}), "GET", "/account", carolToken, nil, nil)
+	wantBody(t, rec.Body.String(), makeSome)
+
+	rec, _ = request(handlerWith(&fakeAccounts{}), "GET", "/account", goodToken, nil, nil)
+	if body := rec.Body.String(); strings.Contains(body, makeSome) || strings.Contains(body, "/account/recovery") {
+		t.Error("with two-factor login off, the page is about recovery codes")
+	}
+
+	rec, logs := request(handlerWith(&fakeAccounts{codesLeftErr: errors.New("database on fire")}), "GET", "/account", carolToken, nil, nil)
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "fire") || !strings.Contains(logs, "fire") {
+		t.Errorf("count failed: %d, logs %q; want 500 and the cause in the log only", rec.Code, logs)
 	}
 }

@@ -15,8 +15,8 @@ import (
 // most cblauth.MaxPasswordLength characters, a key and a code.
 const maxAccountForm = 8 << 10
 
-// account serves the logged-in user's account page: password change and
-// two-factor login on and off. Every change needs the current password,
+// account serves the logged-in user's account page: password change,
+// two-factor login on and off, and recovery codes. Every change needs the current password,
 // so a stolen session cannot take the account over.
 type account struct {
 	accounts Accounts
@@ -28,6 +28,7 @@ func (a *account) register(private *http.ServeMux) {
 	private.HandleFunc("POST /account/password", a.changePassword)
 	private.HandleFunc("POST /account/totp/on", a.totpOn)
 	private.HandleFunc("POST /account/totp/off", a.totpOff)
+	private.HandleFunc("POST /account/recovery", a.newRecoveryCodes)
 }
 
 func (a *account) page(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +47,8 @@ func (a *account) changePassword(w http.ResponseWriter, r *http.Request) {
 		a.render(w, r, http.StatusBadRequest, page, nil)
 		return
 	}
-	err := a.accounts.ChangePassword(r.Context(), s, form.Get("current"), form.Get("code"), form.Get("next"))
+	code, _ := secondFactor(form)
+	err := a.accounts.ChangePassword(r.Context(), s, form.Get("current"), code, form.Get("next"))
 	page.Notice = "Password changed. Your other sessions have ended."
 	a.render(w, r, http.StatusOK, page, err)
 }
@@ -57,13 +59,14 @@ func (a *account) totpOn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret := form.Get("secret")
-	_, err := a.accounts.EnableTOTP(r.Context(), s, form.Get("password"), secret, form.Get("code"))
+	codes, err := a.accounts.EnableTOTP(r.Context(), s, form.Get("password"), secret, form.Get("code"))
 	if err != nil {
 		// Keep the key the user has just scanned, unless it is no key.
 		a.render(w, r, http.StatusOK, accountPage(s.User, s.User.TOTP, secret), err)
 		return
 	}
 	page := accountPage(s.User, true, "")
+	page.RecoveryCodes = codes
 	page.Notice = "Two-factor login is on. Every login now needs a code from the app."
 	a.render(w, r, http.StatusOK, page, nil)
 }
@@ -73,9 +76,25 @@ func (a *account) totpOff(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := a.accounts.DisableTOTP(r.Context(), s, form.Get("password"), form.Get("code"))
+	code, _ := secondFactor(form)
+	err := a.accounts.DisableTOTP(r.Context(), s, form.Get("password"), code)
 	page := accountPage(s.User, err != nil && s.User.TOTP, "") // on failure, as it was
 	page.Notice = "Two-factor login is off."
+	a.render(w, r, http.StatusOK, page, err)
+}
+
+func (a *account) newRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	s, form, ok := a.form(w, r)
+	if !ok {
+		return
+	}
+	code, _ := secondFactor(form)
+	codes, err := a.accounts.NewRecoveryCodes(r.Context(), s, form.Get("password"), code)
+	page := accountPage(s.User, err == nil || s.User.TOTP, "")
+	if err == nil {
+		page.RecoveryCodes = codes
+	}
+	page.Notice = "You have new recovery codes. The old ones no longer work."
 	a.render(w, r, http.StatusOK, page, err)
 }
 
@@ -92,8 +111,8 @@ func (a *account) form(w http.ResponseWriter, r *http.Request) (panel.Session, u
 
 // render writes page with status, or, if err is not nil, with the status
 // and message err calls for in place of the notice. A cause the user
-// cannot act on goes to the log as a 500. The page can hold a TOTP key,
-// so no response is stored.
+// cannot act on goes to the log as a 500. The page can hold a TOTP key or
+// recovery codes, so no response is stored.
 func (a *account) render(w http.ResponseWriter, r *http.Request, status int, page templates.AccountPage, err error) {
 	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
@@ -103,6 +122,18 @@ func (a *account) render(w http.ResponseWriter, r *http.Request, status int, pag
 			internalError(w, r, a.log, err)
 			return
 		}
+	}
+	// New codes are all there still, and can't be shown again: don't let a
+	// failed count take their place.
+	page.RecoveryLeft = len(page.RecoveryCodes)
+	if page.TOTP && page.RecoveryLeft == 0 {
+		s, _ := sessionFrom(r.Context())
+		left, err := a.accounts.RecoveryCodesLeft(r.Context(), s)
+		if err != nil {
+			internalError(w, r, a.log, err)
+			return
+		}
+		page.RecoveryLeft = left
 	}
 	render(w, r, a.log, status, templates.Account(page))
 }

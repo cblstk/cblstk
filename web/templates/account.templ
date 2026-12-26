@@ -1,7 +1,8 @@
 package templates
 
-// Account is the logged-in user's account page: change the password, and
-// turn two-factor login on or off. Every change asks for the password.
+// Account is the logged-in user's account page: change the password, turn
+// two-factor login on or off, and make recovery codes. Every change asks for
+// the password.
 templ Account(page AccountPage) {
 	@Layout("Account - Cobblestack", totpAssets(page.TOTP)) {
 		<section class="settings" data-testid="settings">
@@ -12,6 +13,9 @@ templ Account(page AccountPage) {
 			if page.Error != "" {
 				<p class="error" role="alert" data-testid="account-error">{ page.Error }</p>
 			}
+			if len(page.RecoveryCodes) > 0 {
+				@newRecoveryCodes(page.RecoveryCodes)
+			}
 			<h2>Password</h2>
 			<form method="post" action="/account/password">
 				<label>
@@ -19,7 +23,7 @@ templ Account(page AccountPage) {
 					<input type="password" name="current" autocomplete="current-password" required/>
 				</label>
 				if page.TOTP {
-					@codeField()
+					@anyCode()
 				}
 				<label>
 					New password <span class="hint">(12 to 256 characters)</span>
@@ -34,6 +38,7 @@ templ Account(page AccountPage) {
 			<h2>Two-factor login</h2>
 			if page.TOTP {
 				@totpOff()
+				@recovery(page.RecoveryLeft)
 			} else {
 				@totpOn(page.TOTPKey, page.TOTPURI)
 			}
@@ -63,7 +68,11 @@ templ totpOn(key, uri string) {
 	<p>Key: <code class="totp-key" data-testid="totp-key">{ key }</code></p>
 	<form method="post" action="/account/totp/on">
 		<input type="hidden" name="secret" value={ key }/>
-		@passwordAndCode()
+		@passwordField()
+		<label>
+			Code from the app
+			<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required/>
+		</label>
 		<button type="submit">Turn on</button>
 	</form>
 }
@@ -72,24 +81,68 @@ templ totpOn(key, uri string) {
 templ totpOff() {
 	<p data-testid="totp-on">Two-factor login is on: every login needs a code from your app.</p>
 	<form method="post" action="/account/totp/off">
-		@passwordAndCode()
+		@passwordField()
+		@anyCode()
 		<button type="submit">Turn off</button>
 	</form>
 }
 
-// passwordAndCode are the fields that confirm a two-factor change.
-templ passwordAndCode() {
+// recovery says how many recovery codes are left, and makes new ones.
+templ recovery(left int) {
+	<h2>Recovery codes</h2>
+	<p>Each code logs you in once in place of a code from the app, for when you don't have your phone. The password is still needed.</p>
+	if left == 0 {
+		<p class="notice" data-testid="no-recovery-codes">You have no recovery codes: make some now, or only an admin can let you back in without your phone.</p>
+	} else {
+		<p>Recovery codes left: <strong data-testid="recovery-left">{ left }</strong></p>
+	}
+	<form method="post" action="/account/recovery">
+		@passwordField()
+		@anyCode()
+		<button type="submit">Make new codes</button>
+		<p class="hint">Making new codes ends the ones you have.</p>
+	</form>
+}
+
+// newRecoveryCodes shows codes, for the only time.
+templ newRecoveryCodes(codes []string) {
+	<div class="notice" data-testid="new-recovery-codes">
+		<p>These are your recovery codes. Keep them in a safe place that is not your phone: they are not shown again.</p>
+		<ul class="recovery-codes">
+			for _, code := range codes {
+				<li><code>{ code }</code></li>
+			}
+		</ul>
+	</div>
+}
+
+// passwordField asks for the current password, to confirm a change.
+templ passwordField() {
 	<label>
 		Password
 		<input type="password" name="password" autocomplete="current-password" required/>
 	</label>
-	@codeField()
 }
 
-// codeField asks for a current code from the authenticator app.
-templ codeField() {
+// anyCode asks for a current code from the authenticator app, or for a
+// recovery code. Neither is required on its own, so the server says what is
+// missing.
+templ anyCode() {
 	<label>
 		Code from the app
-		<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required/>
+		<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"/>
 	</label>
+	@recoveryField(false)
+}
+
+// recoveryField asks for a recovery code, folded away unless open. The app's
+// code has a field of its own, so that phones show a number pad for it.
+templ recoveryField(open bool) {
+	<details open?={ open }>
+		<summary>Lost your phone?</summary>
+		<label>
+			Recovery code
+			<input name="recovery" autocomplete="off" autocapitalize="characters" spellcheck="false"/>
+		</label>
+	</details>
 }

@@ -30,6 +30,8 @@ type Accounts interface {
 	ChangePassword(ctx context.Context, s panel.Session, current, code, next string) error
 	EnableTOTP(ctx context.Context, s panel.Session, password, secret, code string) ([]string, error)
 	DisableTOTP(ctx context.Context, s panel.Session, password, code string) error
+	NewRecoveryCodes(ctx context.Context, s panel.Session, password, code string) ([]string, error)
+	RecoveryCodesLeft(ctx context.Context, s panel.Session) (int, error)
 
 	// User management; the panel refuses these to anyone but an admin.
 	Users(ctx context.Context, by panel.Actor) ([]panel.User, error)
@@ -128,8 +130,9 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	page := templates.LoginPage{Next: localPath(r.PostForm.Get("next")), Username: r.PostForm.Get("username")}
-	token, _, err := a.accounts.Login(r.Context(), page.Username, r.PostForm.Get("password"), r.PostForm.Get("code"), clientIP(r, a.site))
+	code, recovery := secondFactor(r.PostForm)
+	page := templates.LoginPage{Next: localPath(r.PostForm.Get("next")), Username: r.PostForm.Get("username"), Recovery: recovery}
+	token, _, err := a.accounts.Login(r.Context(), page.Username, r.PostForm.Get("password"), code, clientIP(r, a.site))
 	switch {
 	case errors.Is(err, panel.ErrBadLogin):
 		page.Error = "Wrong username, password or code."
@@ -143,6 +146,16 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		a.setCookie(w, token, int(panel.SessionMaxAge.Seconds()))
 		http.Redirect(w, r, page.Next, http.StatusSeeOther)
 	}
+}
+
+// secondFactor is the code form was sent with: the recovery code if one is
+// filled in, else the app's. The panel tells the two apart itself; a form has
+// a field for each because phones show a number pad for the app's.
+func secondFactor(form url.Values) (code string, recovery bool) {
+	if code := strings.TrimSpace(form.Get("recovery")); code != "" {
+		return code, true
+	}
+	return form.Get("code"), false
 }
 
 func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
