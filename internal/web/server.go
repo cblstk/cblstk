@@ -21,9 +21,10 @@ const (
 )
 
 func init() {
-	// Go's built-in MIME table lacks .woff2, and /etc/mime.types differs between
+	// Go's built-in MIME table lacks these, and /etc/mime.types differs between
 	// machines. The only possible error is a malformed extension, so it is dropped.
 	_ = mime.AddExtensionType(".woff2", "font/woff2")
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 }
 
 // NewHandler returns the panel's HTTP handler for site. Every route is
@@ -45,6 +46,10 @@ func newHandler(site Site, p Panel, a Accounts, log *slog.Logger, recheck time.D
 	(&providers{accounts: a, log: log, site: site}).register(private)
 	(&alerts{panel: p, log: log}).register(private)
 	public.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
+	// A service worker only speaks for the pages below its own address.
+	public.HandleFunc("GET /worker.js", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, static.FS, "js/worker.js")
+	})
 	public.Handle("/", au.require(private))
 	return guard(public, site)
 }

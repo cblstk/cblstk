@@ -1,12 +1,14 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -64,7 +66,7 @@ type alerts struct {
 
 	mu     sync.Mutex
 	broken map[trouble]bool
-	places map[int64]*place // by the target's id
+	places map[placeID]*place
 }
 
 // trouble is something that goes wrong with a server, by the event that says
@@ -74,14 +76,20 @@ type trouble struct {
 	event  alert.Event
 }
 
-// place is what alerts knows of a target.
+// placeID is a row in alert_targets, or in push_browsers.
+type placeID struct {
+	browser bool
+	id      int64
+}
+
+// place is what alerts knows of where something is sent.
 type place struct {
 	last Delivery
 	busy <-chan struct{} // closes when what was sent there last is through; nil if nothing was
 }
 
 func newAlerts(client *alert.Client, log *slog.Logger) *alerts {
-	return &alerts{client: client, log: log, broken: map[trouble]bool{}, places: map[int64]*place{}}
+	return &alerts{client: client, log: log, broken: map[trouble]bool{}, places: map[placeID]*place{}}
 }
 
 // turns records if t is broken, and reports whether that is news.
@@ -95,17 +103,17 @@ func (a *alerts) turns(t trouble, broken bool) bool {
 	return true
 }
 
-// place returns the place of target id. The caller holds the lock.
-func (a *alerts) place(id int64) *place {
+// place returns the place id. The caller holds the lock.
+func (a *alerts) place(id placeID) *place {
 	if a.places[id] == nil {
 		a.places[id] = &place{}
 	}
 	return a.places[id]
 }
 
-// queue gives the caller its turn at target id: it waits until before closes,
+// queue gives the caller its turn at place id: it waits until before closes,
 // unless that is nil, sends, and calls done.
-func (a *alerts) queue(id int64) (before <-chan struct{}, done func()) {
+func (a *alerts) queue(id placeID) (before <-chan struct{}, done func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	mine := make(chan struct{})
@@ -114,8 +122,8 @@ func (a *alerts) queue(id int64) (before <-chan struct{}, done func()) {
 	return before, func() { close(mine) }
 }
 
-// delivered records how sending something to target id went, at at.
-func (a *alerts) delivered(id int64, err error, at time.Time) {
+// delivered records how sending something to place id went, at at.
+func (a *alerts) delivered(id placeID, err error, at time.Time) {
 	d := Delivery{At: at}
 	if err != nil {
 		d.Problem = err.Error()
@@ -125,7 +133,7 @@ func (a *alerts) delivered(id int64, err error, at time.Time) {
 	a.place(id).last = d
 }
 
-func (a *alerts) last(id int64) Delivery {
+func (a *alerts) last(id placeID) Delivery {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.place(id).last
@@ -149,9 +157,10 @@ func (s *Service) reportBackup(ctx context.Context, id int64, last nodeapi.LastT
 	}
 }
 
-// report tells every target that what m, a failure of server id, is about is
+// report tells every recipient that what m, a failure of server id, is about is
 // broken, or that it works again. It does so only when that has changed: a
-// failure that repeats is one alert. It doesn't wait for the targets.
+// failure that repeats is one alert. It doesn't wait for
+// them.
 func (s *Service) report(ctx context.Context, id int64, broken bool, m alert.Message) {
 	if !s.alerts.turns(trouble{server: id, event: m.Event}, broken) {
 		return
@@ -165,58 +174,86 @@ func (s *Service) report(ctx context.Context, id int64, broken bool, m alert.Mes
 		return
 	}
 	m.Server = srv.Name
-	targets, err := s.alertTargets(ctx)
-	if err != nil {
+	list, err := s.recipients(ctx)
+	if err != nil { // there may be some all the same
 		s.log.Error("send an alert", "event", m.Event, "server", srv.Name, "err", err)
-		return
 	}
-	for _, t := range targets {
-		before, done := s.alerts.queue(t.ID)
+	for _, r := range list {
+		before, done := s.alerts.queue(r.id)
 		s.tasks.Go(func() {
 			defer done()
 			if before != nil {
 				<-before
 			}
-			s.deliver(s.watching, t, m)
+			s.deliver(s.watching, r, m)
 		})
 	}
 }
 
-// deliver sends m to t, however long that takes, unless ctx ends.
-func (s *Service) deliver(ctx context.Context, t storedTarget, m alert.Message) {
-	err := s.alerts.client.Send(ctx, t.target, m)
+// recipient is a target or a browser that alerts go to.
+type recipient struct {
+	id    placeID
+	name  string
+	place string // what may be shown of where it is
+	to    alert.Receiver
+}
+
+// recipients returns all that alerts go to now. With an error, it returns those
+// that it could read.
+func (s *Service) recipients(ctx context.Context) ([]recipient, error) {
+	targets, targetsErr := s.alertTargets(ctx)
+	browsers, browsersErr := s.pushBrowsers(ctx)
+	return append(targets, browsers...), errors.Join(targetsErr, browsersErr)
+}
+
+// deliver sends m to r, however long that takes, unless ctx ends.
+func (s *Service) deliver(ctx context.Context, r recipient, m alert.Message) {
+	err := s.alerts.client.Send(ctx, r.to, m)
 	if ctx.Err() != nil {
 		return // the panel shuts down
 	}
-	s.alerts.delivered(t.ID, err, s.now())
+	s.delivered(ctx, r, err)
 	if err != nil {
-		s.log.Warn("an alert did not arrive", "event", m.Event, "server", m.Server, "target", t.Name, "at", t.Place, "err", err)
+		s.log.Warn("an alert did not arrive", "event", m.Event, "server", m.Server, "target", r.name, "at", r.place, "err", err)
 	}
 }
 
-// storedTarget is a target with what it takes to send something there.
-type storedTarget struct {
-	AlertTarget
-	target alert.Target
+// delivered records how sending something to r went. A browser that is gone is
+// forgotten.
+func (s *Service) delivered(ctx context.Context, r recipient, err error) {
+	s.alerts.delivered(r.id, err, s.now())
+	if !errors.Is(err, alert.ErrGone) {
+		return
+	}
+	if err := exec(ctx, s.db, `DELETE FROM push_browsers WHERE id = ?`, r.id.id); err != nil {
+		s.log.Error("forget a browser that is gone", "target", r.name, "err", err)
+	}
 }
 
-// alertTargets returns every target, in the order they were added.
-func (s *Service) alertTargets(ctx context.Context) ([]storedTarget, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, kind, address, secret, chat FROM alert_targets ORDER BY id`)
-	if err != nil {
-		return nil, fmt.Errorf("alert targets: %w", err)
-	}
-	defer rows.Close()
-	var list []storedTarget
-	for rows.Next() {
-		var t storedTarget
-		if err := rows.Scan(&t.ID, &t.Name, &t.target.Kind, &t.target.Address, &t.target.Secret, &t.target.Chat); err != nil {
-			return nil, fmt.Errorf("alert targets: %w", err)
+// eachTarget calls do with every target and where it is, in the order they were
+// added.
+func (s *Service) eachTarget(ctx context.Context, do func(AlertTarget, alert.Target)) error {
+	return eachRow(ctx, s.db, `SELECT id, name, kind, address, secret, chat FROM alert_targets ORDER BY id`, func(rows *sql.Rows) error {
+		var (
+			shown AlertTarget
+			t     alert.Target
+		)
+		if err := rows.Scan(&shown.ID, &shown.Name, &t.Kind, &t.Address, &t.Secret, &t.Chat); err != nil {
+			return err
 		}
-		t.Kind, t.Place, t.Last = t.target.Kind, t.target.String(), s.alerts.last(t.ID)
-		list = append(list, t)
-	}
-	if err := rows.Err(); err != nil {
+		shown.Kind, shown.Place, shown.Last = t.Kind, t.String(), s.alerts.last(placeID{id: shown.ID})
+		do(shown, t)
+		return nil
+	})
+}
+
+// alertTargets returns the targets as recipients.
+func (s *Service) alertTargets(ctx context.Context) ([]recipient, error) {
+	var list []recipient
+	err := s.eachTarget(ctx, func(shown AlertTarget, t alert.Target) {
+		list = append(list, recipient{id: placeID{id: shown.ID}, name: shown.Name, place: shown.Place, to: t})
+	})
+	if err != nil {
 		return nil, fmt.Errorf("alert targets: %w", err)
 	}
 	return list, nil
@@ -227,13 +264,9 @@ func (s *Service) AlertTargets(ctx context.Context, by Actor) ([]AlertTarget, er
 	if !by.Admin {
 		return nil, fmt.Errorf("alert targets: %w", ErrForbidden)
 	}
-	stored, err := s.alertTargets(ctx)
-	if err != nil {
-		return nil, err
-	}
-	list := make([]AlertTarget, len(stored))
-	for i, t := range stored {
-		list[i] = t.AlertTarget
+	var list []AlertTarget
+	if err := s.eachTarget(ctx, func(shown AlertTarget, _ alert.Target) { list = append(list, shown) }); err != nil {
+		return nil, fmt.Errorf("alert targets: %w", err)
 	}
 	return list, nil
 }
@@ -263,48 +296,30 @@ func (s *Service) AddAlertTarget(ctx context.Context, by Actor, name string, t a
 
 // RemoveAlertTarget has no more alerts go to target id. Admins only.
 func (s *Service) RemoveAlertTarget(ctx context.Context, by Actor, id int64) error {
-	if !by.Admin {
-		return fmt.Errorf("remove alert target %d: %w", id, ErrForbidden)
-	}
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		var name string
-		err := tx.QueryRowContext(ctx, `DELETE FROM alert_targets WHERE id = ? RETURNING name`, id).Scan(&name)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNoAlertTarget
-		}
-		if err != nil {
-			return err
-		}
-		return audit(ctx, tx, by, "alert_target_remove", name)
-	})
-	if err != nil {
-		return fmt.Errorf("remove alert target %d: %w", id, err)
-	}
-	return nil
+	return s.removePlace(ctx, by, `DELETE FROM alert_targets WHERE id = ? RETURNING name`, id, "alert_target_remove")
 }
 
 // TestAlertTarget sends a test to target id, once, and waits for it: if it
 // does not arrive, the error is an ErrUndelivered that says why. Admins only.
 func (s *Service) TestAlertTarget(ctx context.Context, by Actor, id int64) error {
+	return s.testAlert(ctx, by, placeID{id: id})
+}
+
+func (s *Service) testAlert(ctx context.Context, by Actor, id placeID) error {
 	if !by.Admin {
-		return fmt.Errorf("test alert target %d: %w", id, ErrForbidden)
+		return fmt.Errorf("test alerts: %w", ErrForbidden)
 	}
-	targets, err := s.alertTargets(ctx)
+	list, err := s.recipients(ctx)
+	i := slices.IndexFunc(list, func(r recipient) bool { return r.id == id })
+	if i < 0 {
+		return fmt.Errorf("test alerts: %w", cmp.Or(err, ErrNoAlertTarget))
+	}
+	err = s.alerts.client.Try(ctx, list[i].to, alert.Message{Event: alert.Test, At: s.now()})
+	s.delivered(ctx, list[i], err)
 	if err != nil {
-		return fmt.Errorf("test alert target %d: %w", id, err)
+		return fmt.Errorf("test alerts: %w", because(ErrUndelivered, err))
 	}
-	for _, t := range targets {
-		if t.ID != id {
-			continue
-		}
-		err := s.alerts.client.Try(ctx, t.target, alert.Message{Event: alert.Test, At: s.now()})
-		s.alerts.delivered(id, err, s.now())
-		if err != nil {
-			return fmt.Errorf("test alert target %d: %w", id, because(ErrUndelivered, err))
-		}
-		return nil
-	}
-	return fmt.Errorf("test alert target %d: %w", id, ErrNoAlertTarget)
+	return nil
 }
 
 // FindAlertBot asks Telegram for the bot with token, and returns it with a

@@ -212,6 +212,8 @@
 	cblstk calls the address that was typed in. Never console output, which can hold chat and IP addresses
 - Sent in the background, with `https` only (or `http` on loopback), no redirects and few tries. An address can
 	be a secret itself, so it is never logged or shown whole
+- A browser gets alerts through its maker's push service, encrypted for that browser alone. It belongs to the
+	admin who added it: nothing is sent once they are disabled or no longer an admin
 
 ## Creating, upgrading and deleting (M5, details in docs/plans/M5.md)
 - Loaders: Vanilla, Fabric and Paper are one jar, run with `-jar`. Forge (MC 1.17 on) and

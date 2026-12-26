@@ -375,9 +375,24 @@ func auditOn(ctx context.Context, tx *sql.Tx, by Actor, serverID int64, action, 
 }
 
 // exec runs a statement that may change any number of rows.
-func exec(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
-	_, err := tx.ExecContext(ctx, query, args...)
+func exec(ctx context.Context, db execer, query string, args ...any) error {
+	_, err := db.ExecContext(ctx, query, args...)
 	return err
+}
+
+// eachRow calls do, which scans, with every row that query finds.
+func eachRow(ctx context.Context, db *sql.DB, query string, do func(*sql.Rows) error) error {
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := do(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 // oneRow is the error of a statement, given its results, that must change one

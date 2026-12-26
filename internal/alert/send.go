@@ -2,6 +2,7 @@ package alert
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,10 +37,18 @@ type Client struct {
 // NewClient returns a client of the real Telegram.
 func NewClient() *Client { return &Client{telegram: "https://api.telegram.org"} }
 
+// Receiver is where a message can go: a Target, or a Browser with its key.
+type Receiver interface {
+	// String is what may be shown and logged of it.
+	String() string
+	// send sends m there once.
+	send(ctx context.Context, c *Client, m Message) error
+}
+
 // refusal is an answer that isn't a success.
 type refusal struct {
 	status int
-	why    string        // as Telegram says it, "" if nothing did
+	why    string        // as Telegram or Apple says it, "" if nothing did
 	wait   time.Duration // how long it wants no other request
 	moved  int64         // the id that a Telegram group has now, 0 if that isn't why
 }
@@ -56,13 +65,13 @@ func (r refusal) passes() bool {
 	return r.status == http.StatusTooManyRequests || r.status >= http.StatusInternalServerError
 }
 
-// Send sends m to t. It tries again when that may help, so it can take a few
-// minutes to fail.
-func (c *Client) Send(ctx context.Context, t Target, m Message) error {
+// Send sends m to a receiver. It tries again when that may help, so it can take
+// a few minutes to fail.
+func (c *Client) Send(ctx context.Context, to Receiver, m Message) error {
 	for left := tries - 1; ; left-- {
-		err := c.Try(ctx, t, m)
-		if err == nil {
-			return nil
+		err := c.Try(ctx, to, m)
+		if err == nil || errors.Is(err, ErrGone) {
+			return err
 		}
 		wait := retryWait
 		if r, ok := errors.AsType[refusal](err); ok {
@@ -82,9 +91,11 @@ func (c *Client) Send(ctx context.Context, t Target, m Message) error {
 	}
 }
 
-// Try sends m to t once, which takes 10 seconds at most: for someone who
-// waits to see if it works.
-func (c *Client) Try(ctx context.Context, t Target, m Message) error {
+// Try sends m to a receiver once, which takes 10 seconds at most: for someone
+// who waits to see if it works.
+func (c *Client) Try(ctx context.Context, to Receiver, m Message) error { return to.send(ctx, c, m) }
+
+func (t Target) send(ctx context.Context, c *Client, m Message) error {
 	switch t.Kind {
 	case Telegram:
 		return c.sendTelegram(ctx, t, m)
@@ -149,21 +160,22 @@ func withoutAddress(err error) error {
 	return err
 }
 
-// refused reads why resp is no success, from its header or as Telegram has it
-// in the answer.
+// refused reads why resp is no success, from its header or as Telegram and
+// Apple have it in the answer.
 func refused(resp *http.Response) refusal {
 	var said struct {
 		Description string `json:"description"`
+		Reason      string `json:"reason"`
 		Parameters  struct {
 			RetryAfter      int   `json:"retry_after"`
 			MigrateToChatID int64 `json:"migrate_to_chat_id"`
 		} `json:"parameters"`
 	}
-	_ = decode(resp.Body, &said) // others than Telegram say something else, or nothing
+	_ = decode(resp.Body, &said) // others say something else, or nothing
 	seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
 	seconds = min(max(seconds, said.Parameters.RetryAfter), int(maxWait/time.Second)) // more would overflow
 	return refusal{
-		status: resp.StatusCode, why: fmt.Sprintf("%.200s", said.Description),
+		status: resp.StatusCode, why: fmt.Sprintf("%.200s", cmp.Or(said.Description, said.Reason)),
 		wait: time.Duration(seconds) * time.Second, moved: said.Parameters.MigrateToChatID,
 	}
 }

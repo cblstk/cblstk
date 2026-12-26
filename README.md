@@ -25,6 +25,8 @@ What works today:
 	Forgejo, Codeberg or Nextcloud, and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
+- **Alerts:** when a server crashes or a scheduled backup fails, by Telegram, ntfy, JSON to any address
+	or a notification in the browser
 - **Running it:** on a systemd machine, such as a Raspberry Pi, each server is its own unit with
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
 	on loopback or on a Unix socket, behind a TLS reverse proxy
@@ -391,6 +393,32 @@ is told to join again in a minute while the server starts. Any login wakes it: c
 read `whitelist.json`. A server whose player count cannot be read (it does not answer the
 ping, or `server-ip` binds it to another address) never sleeps. Stop on a sleeping server
 lets the port go; a server that was sleeping when cblstk stopped sleeps again when it starts.
+
+## Alerts
+
+cblstk can tell you when a server crashes and when a scheduled backup fails, and tells you once more when
+it works again. A failure that repeats is one alert. Admins choose where alerts go on the Users page,
+**Alerts**; each place gets the alerts of all servers, and has a button that sends it a test.
+
+| Where | What it needs |
+|---|---|
+| Telegram | A bot of its own, made with [@BotFather](https://t.me/BotFather). Paste its token, open the link that the page shows (to a chat with the bot, or to add it to a group), then press "Find my chat" |
+| [ntfy](https://ntfy.sh) | The topic's address, on ntfy.sh or your own server, and an access token if it wants one. On ntfy.sh whoever guesses the topic's name reads your alerts |
+| Any address | It gets a POST of JSON with `event`, `server`, `time` and `text`: for Home Assistant, n8n or a script |
+| A browser | Press "Notify this browser" in each. It works with the panel closed |
+
+- **Browsers** show notifications only for the panel at its `https` [public URL](#behind-a-reverse-proxy),
+	or at `http://localhost`. On an iPhone or iPad, first add the panel to the home screen and open it from
+	there. The alert goes through the push service of the browser's maker, which can't read it. Some
+	browsers have no such service, such as ungoogled-chromium
+- A browser belongs to the admin who added it, and gets nothing once they are disabled or no longer an admin
+- Addresses must be `https`, or `http` on the same machine. Each alert is tried three times, and the page
+	says how the last one went
+- cblstk stores tokens and addresses in its database as they are, since it needs them to send. The page
+	never shows them again
+- **If cblstk itself or its machine is down, nothing is sent.** Have a monitor on another machine, such as
+	Uptime Kuma, ask for the login page
+- After a restart of cblstk, a failure may be reported once more
 
 ## Behind a reverse proxy
 

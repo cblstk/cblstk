@@ -343,7 +343,8 @@ type ProviderForm struct {
 
 // AlertsPage is where admins set where alerts go.
 type AlertsPage struct {
-	Targets []AlertRow
+	Targets []AlertRow    // browsers too
+	PushKey string        // what a browser needs to subscribe
 	Bot     *AlertBotView // nil unless a Telegram bot waits for its chat
 	Name    string        // as typed, after a target could not be added
 	Notice  string        // what the last change did
@@ -356,6 +357,7 @@ type AlertRow struct {
 	Place  string // the kind, and the host or the bot
 	Last   string // how the last alert went, as a sentence
 	Failed bool   // it did not arrive
+	Paused bool   // nothing is sent there
 	URL    string // POST URL/test sends a test there, and URL/remove removes it
 }
 

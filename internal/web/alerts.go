@@ -12,7 +12,10 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
-const alertsURL = "/admin/alerts"
+const (
+	alertsURL   = "/admin/alerts"
+	browsersURL = alertsURL + "/browsers"
+)
 
 // The fields of the forms that add a place where alerts go; the address is
 // fieldAddress.
@@ -20,7 +23,12 @@ const (
 	fieldAlertName = "name"
 	fieldToken     = "token"
 	fieldCode      = "code"
+	fieldBrowser   = "subscription"
 )
+
+// maxBrowserForm caps the body of the form that adds a browser: some push
+// services have long addresses.
+const maxBrowserForm = 16 << 10
 
 // deliveryTime is how the page says when an alert was sent.
 const deliveryTime = "2006-01-02 15:04 UTC"
@@ -40,6 +48,9 @@ func (a *alerts) register(private *http.ServeMux) {
 	private.HandleFunc("POST "+alertsURL+"/json", a.add(func(address, _ string) (alert.Target, error) {
 		return alert.ParseJSON(address)
 	}))
+	private.HandleFunc("POST "+browsersURL, a.addBrowser)
+	private.HandleFunc("POST "+browsersURL+"/{id}/test", a.change(Panel.TestAlertBrowser, "The browser's push service took the test. If no notification shows, look at the browser's and the system's settings for notifications."))
+	private.HandleFunc("POST "+browsersURL+"/{id}/remove", a.change(Panel.RemoveAlertBrowser, "Removed. That browser gets no more alerts."))
 	private.HandleFunc("POST "+alertsURL+"/{id}/test", a.change(Panel.TestAlertTarget, "The test arrived."))
 	private.HandleFunc("POST "+alertsURL+"/{id}/remove", a.change(Panel.RemoveAlertTarget, "Removed. No more alerts go there."))
 }
@@ -59,12 +70,29 @@ func (a *alerts) add(parse func(address, token string) (alert.Target, error)) ht
 		if err == nil {
 			err = a.panel.AddAlertTarget(r.Context(), actor(r), name, target)
 		}
-		page := templates.AlertsPage{Notice: "Alerts go to " + name + " now. Send a test to see if they arrive."}
-		if err != nil {
-			page.Name = name // the address can be a secret, so it is not shown again
-		}
-		a.render(w, r, page, err)
+		a.added(w, r, name, err)
 	}
+}
+
+func (a *alerts) addBrowser(w http.ResponseWriter, r *http.Request) {
+	if !readFormOf(w, r, maxBrowserForm) {
+		return
+	}
+	name := r.PostForm.Get(fieldAlertName)
+	browser, err := alert.ParseBrowser(r.PostForm.Get(fieldBrowser))
+	if err == nil {
+		err = a.panel.AddAlertBrowser(r.Context(), actor(r), name, browser)
+	}
+	a.added(w, r, name, err)
+}
+
+// added says that alerts go to name now, or why not.
+func (a *alerts) added(w http.ResponseWriter, r *http.Request, name string, err error) {
+	page := templates.AlertsPage{Notice: "Alerts go to " + name + " now. Send a test to see if they arrive."}
+	if err != nil {
+		page.Name = name // the address can be a secret, so it is not shown again
+	}
+	a.render(w, r, page, err)
 }
 
 func (a *alerts) findBot(w http.ResponseWriter, r *http.Request) {
@@ -109,18 +137,46 @@ func (a *alerts) render(w http.ResponseWriter, r *http.Request, page templates.A
 		}
 		status, page.Notice, page.Error = alertStatus(err), "", capitalized(message)+"."
 	}
-	list, err := a.panel.AlertTargets(r.Context(), actor(r))
-	if err != nil {
+	if err := a.list(r, &page); err != nil {
 		fail(w, r, a.log, err)
 		return
 	}
-	for _, t := range list {
+	render(w, r, a.log, status, templates.Alerts(page))
+}
+
+// list puts on page where alerts go, and the key that a browser needs to become
+// one of those places.
+func (a *alerts) list(r *http.Request, page *templates.AlertsPage) error {
+	targets, err := a.panel.AlertTargets(r.Context(), actor(r))
+	if err != nil {
+		return err
+	}
+	for _, t := range targets {
 		page.Targets = append(page.Targets, templates.AlertRow{
 			Name: t.Name, Place: kindName(t.Kind) + ", " + t.Place, Last: lastDelivery(t.Last), Failed: t.Last.Problem != "",
 			URL: alertsURL + "/" + strconv.FormatInt(t.ID, 10),
 		})
 	}
-	render(w, r, a.log, status, templates.Alerts(page))
+	browsers, err := a.panel.AlertBrowsers(r.Context(), actor(r))
+	if err != nil {
+		return err
+	}
+	for _, b := range browsers {
+		page.Targets = append(page.Targets, browserRow(b))
+	}
+	page.PushKey, err = a.panel.PushKey(r.Context(), actor(r))
+	return err
+}
+
+func browserRow(b panel.AlertBrowser) templates.AlertRow {
+	row := templates.AlertRow{
+		Name: b.Name, Place: "Browser of " + b.User + ", " + b.Place, Last: lastDelivery(b.Last), Failed: b.Last.Problem != "",
+		Paused: b.Paused, URL: browsersURL + "/" + strconv.FormatInt(b.ID, 10),
+	}
+	if b.Paused {
+		row.Last, row.Failed = "Nothing is sent there: "+b.User+" is disabled or no longer an admin.", false
+	}
+	return row
 }
 
 // alertStatus is the status for a change that err refused.

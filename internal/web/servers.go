@@ -85,6 +85,11 @@ type Panel interface {
 	RemoveAlertTarget(ctx context.Context, by panel.Actor, id int64) error
 	TestAlertTarget(ctx context.Context, by panel.Actor, id int64) error
 	FindAlertBot(ctx context.Context, by panel.Actor, token string) (panel.AlertBot, error)
+	PushKey(ctx context.Context, by panel.Actor) (string, error)
+	AlertBrowsers(ctx context.Context, by panel.Actor) ([]panel.AlertBrowser, error)
+	AddAlertBrowser(ctx context.Context, by panel.Actor, name string, b alert.Browser) error
+	RemoveAlertBrowser(ctx context.Context, by panel.Actor, id int64) error
+	TestAlertBrowser(ctx context.Context, by panel.Actor, id int64) error
 	AddAlertChat(ctx context.Context, by panel.Actor, code string) (panel.AlertBot, error)
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)

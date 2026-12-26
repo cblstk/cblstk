@@ -59,6 +59,36 @@ func (f *fakePanel) AddAlertChat(_ context.Context, by panel.Actor, code string)
 	return panel.AlertBot{}, err
 }
 
+func (f *fakePanel) PushKey(_ context.Context, by panel.Actor) (string, error) {
+	if !by.Admin {
+		return "", panel.ErrForbidden
+	}
+	return "PU8L1C", nil
+}
+
+func (f *fakePanel) AlertBrowsers(_ context.Context, by panel.Actor) ([]panel.AlertBrowser, error) {
+	if !by.Admin {
+		return nil, panel.ErrForbidden
+	}
+	return f.browsers, nil
+}
+
+func (f *fakePanel) AddAlertBrowser(_ context.Context, by panel.Actor, name string, b alert.Browser) error {
+	return f.alerts(by, "add browser %s|%s|%d", name, b.Address, len(b.Auth))
+}
+
+func (f *fakePanel) RemoveAlertBrowser(_ context.Context, by panel.Actor, id int64) error {
+	return f.alerts(by, "remove browser %d", id)
+}
+
+func (f *fakePanel) TestAlertBrowser(_ context.Context, by panel.Actor, id int64) error {
+	return f.alerts(by, "test browser %d", id)
+}
+
+// subscription is what a browser says; its key is the one in RFC 8291's example.
+const subscription = `{"endpoint":"https://push.example/s3cret","expirationTime":null,"keys":{` +
+	`"p256dh":"BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4","auth":"BTBZMqHH6r4Tts7J_aSIgg"}}`
+
 func alertsPanel() *fakePanel {
 	p := demoPanel()
 	at := time.Date(2026, 12, 26, 10, 30, 0, 0, time.UTC)
@@ -66,6 +96,10 @@ func alertsPanel() *fakePanel {
 		{ID: 1, Name: "<b>Anna</b>", Kind: alert.Telegram, Place: "@my_bot"},
 		{ID: 2, Name: "phone", Kind: alert.Ntfy, Place: "ntfy.sh", Last: panel.Delivery{At: at}},
 		{ID: 5, Name: "n8n", Kind: alert.JSON, Place: "n8n.example", Last: panel.Delivery{At: at, Problem: "403 <Forbidden>"}},
+	}
+	p.browsers = []panel.AlertBrowser{
+		{ID: 1, Name: "<i>phone</i>", Place: "push.example", User: "anna", Last: panel.Delivery{At: at}},
+		{ID: 2, Name: "old", Place: "push.example", User: "bob", Paused: true, Last: panel.Delivery{At: at, Problem: "x"}},
 	}
 	return p
 }
@@ -82,9 +116,12 @@ func TestAlertsPage(t *testing.T) {
 		"ntfy, ntfy.sh", "The last alert arrived on 2026-12-26 10:30 UTC.",
 		"JSON, n8n.example", "The last alert, on 2026-12-26 10:30 UTC, did not arrive: 403 &lt;Forbidden&gt;.",
 		`action="/admin/alerts/5/test"`, `action="/admin/alerts/5/remove"`,
+		"&lt;i&gt;phone&lt;/i&gt;", "Browser of anna, push.example", `action="/admin/alerts/browsers/1/test"`, `action="/admin/alerts/browsers/1/remove"`,
+		"Nothing is sent there: bob is disabled or no longer an admin.", `action="/admin/alerts/browsers/2/remove"`,
+		`action="/admin/alerts/browsers"`, `data-push-key="PU8L1C"`, `src="/static/js/alerts.js"`,
 		`action="/admin/alerts/telegram"`, `action="/admin/alerts/ntfy"`, `action="/admin/alerts/json"`,
 	)
-	for _, not := range []string{"admin-notice", "admin-error", "alert-bot"} {
+	for _, not := range []string{"admin-notice", "admin-error", "alert-bot", "/browsers/2/test"} {
 		if strings.Contains(body, not) {
 			t.Errorf("the plain page has %q", not)
 		}
@@ -122,6 +159,10 @@ func TestAlertChanges(t *testing.T) {
 		{name: "a bad address", path: "/ntfy", form: bad, wantCode: 400, want: []string{"Invalid address: use https://", `value="My phone"`}},
 		{name: "a bad address for JSON", path: "/json", form: bad, wantCode: 400, want: []string{"Invalid address: use https://"}},
 		{name: "a bad name", path: "/json", form: hook, err: fmt.Errorf("add: %w", panel.ErrAlertName), wantCode: 400, wantTask: "add n8n|json|https://n8n.example/s3cret|", want: []string{"The name must have 1 to", `value="n8n"`}},
+		{name: "a browser", path: "/browsers", form: url.Values{"name": {"phone"}, "subscription": {subscription}}, wantCode: 200, wantTask: "add browser phone|https://push.example/s3cret|16", want: []string{"Alerts go to phone now."}},
+		{name: "a browser that said nothing", path: "/browsers", form: url.Values{"name": {"phone"}}, wantCode: 400, want: []string{"The browser did not say where to send notifications.", `value="phone"`}},
+		{name: "a test to a browser", path: "/browsers/2/test", wantCode: 200, wantTask: "test browser 2", want: []string{"took the test."}},
+		{name: "remove a browser", path: "/browsers/2/remove", wantCode: 200, wantTask: "remove browser 2", want: []string{"Removed."}},
 		{name: "a bot", path: "/telegram", form: url.Values{"token": {"1:s3cret"}}, wantCode: 200, wantTask: "bot 1:s3cret", want: bot},
 		{name: "a bad token", path: "/telegram", form: url.Values{"token": {"1:s3cret"}}, err: alert.ErrToken, wantCode: 400, wantTask: "bot 1:s3cret", want: []string{"Invalid token."}},
 		{name: "a chat", path: "/telegram/chat", form: url.Values{"code": {"C0DE"}}, wantCode: 200, wantTask: "chat C0DE", want: []string{"Alerts go to that chat now."}},
@@ -162,11 +203,12 @@ func orEmpty(form url.Values) url.Values {
 }
 
 func TestAlertPages_Refused(t *testing.T) {
-	good := url.Values{"name": {"x"}, "address": {"https://ntfy.sh/x"}, "token": {"1:a"}, "code": {"C0DE"}}
+	good := url.Values{"name": {"x"}, "address": {"https://ntfy.sh/x"}, "token": {"1:a"}, "code": {"C0DE"}, "subscription": {subscription}}
 	for _, tt := range []struct {
 		method, path string
 	}{
 		{"GET", ""}, {"POST", "/ntfy"}, {"POST", "/json"}, {"POST", "/telegram"}, {"POST", "/telegram/chat"}, {"POST", "/1/test"}, {"POST", "/1/remove"},
+		{"POST", "/browsers"}, {"POST", "/browsers/1/test"}, {"POST", "/browsers/1/remove"},
 	} {
 		for token, want := range map[string]int{bobToken: http.StatusForbidden, "": http.StatusSeeOther} {
 			p := alertsPanel()
@@ -176,11 +218,25 @@ func TestAlertPages_Refused(t *testing.T) {
 			}
 		}
 	}
-	big := url.Values{"token": {strings.Repeat("x", maxForm)}}
-	for path, want := range map[string]int{"/telegram": 400, "/telegram/chat": 400, "/ntfy": 400, "/json": 400, "/x/test": 404, "/0/remove": 404} {
+	big := url.Values{"token": {strings.Repeat("x", maxBrowserForm)}}
+	for path, want := range map[string]int{"/telegram": 400, "/telegram/chat": 400, "/ntfy": 400, "/json": 400, "/browsers": 400, "/browsers/x/test": 404, "/x/test": 404, "/0/remove": 404} {
 		p := alertsPanel()
 		if rec, _ := request(panelHandler(p), "POST", "/admin/alerts"+path, goodToken, big, nil); rec.Code != want || len(p.tasks) != 0 {
 			t.Errorf("%s: %d, asked for %q; want %d and nothing", path, rec.Code, p.tasks, want)
+		}
+	}
+}
+
+// What a browser needs before it can show alerts is there without a session,
+// like every static file: it asks for a manifest without one.
+func TestAlertAssets(t *testing.T) {
+	for path, want := range map[string]string{
+		"/worker.js": "text/javascript; charset=utf-8", "/static/js/alerts.js": "text/javascript; charset=utf-8",
+		"/static/site.webmanifest": "application/manifest+json", "/static/icon-192.png": "image/png",
+	} {
+		rec, _ := request(panelHandler(demoPanel()), "GET", path, "", nil, nil)
+		if got := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || got != want {
+			t.Errorf("%s: %d, %q; want %q", path, rec.Code, got, want)
 		}
 	}
 }

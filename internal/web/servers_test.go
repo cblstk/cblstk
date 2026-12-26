@@ -107,6 +107,7 @@ type fakePanel struct {
 
 	targets    []panel.AlertTarget // what AlertTargets returns
 	targetsErr error
+	browsers   []panel.AlertBrowser
 	alertErr   error // returned by the changes to where alerts go when set
 
 	mu     sync.Mutex

@@ -45,7 +45,12 @@ func (t Target) String() string {
 	if t.Kind == Telegram {
 		return "@" + t.Address
 	}
-	u, err := url.Parse(t.Address)
+	return host(t.Address)
+}
+
+// host is the host in an address that was parsed before.
+func host(address string) string {
+	u, err := url.Parse(address)
 	if err != nil {
 		return ""
 	}

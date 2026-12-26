@@ -28,7 +28,7 @@ var refusals = []struct {
 	{err: modrinth.ErrInvalidPack, detail: true}, {err: ErrPackPending}, {err: ErrNoPack}, {err: ErrPackGone}, {err: ErrPackUnfinished},
 	{err: ErrInstalled}, {err: ErrNothingChosen}, {err: ErrInvalidProperties, detail: true},
 	{err: ErrNoAlertTarget}, {err: ErrAlertName}, {err: ErrUndelivered, detail: true}, {err: ErrTelegram, detail: true}, {err: ErrBotForgotten},
-	{err: alert.ErrNoChat}, {err: alert.ErrToken, detail: true}, {err: alert.ErrAddress}, {err: alert.ErrTopic},
+	{err: alert.ErrNoChat}, {err: alert.ErrToken, detail: true}, {err: alert.ErrAddress}, {err: alert.ErrTopic}, {err: alert.ErrBrowser},
 }
 
 // Refusal returns what to tell whoever asked for a change that err refused. ok is false if err is no refusal but a failure, whose cause is
