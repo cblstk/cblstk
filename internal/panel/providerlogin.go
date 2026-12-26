@@ -49,7 +49,8 @@ type ProviderButton struct {
 
 // ToProvider sends a browser to a provider.
 type ToProvider struct {
-	URL string
+	Provider string // its name
+	URL      string
 	// Browser is what only this browser may bring back: the caller keeps it in
 	// a cookie of ProviderTimeout, for FromProvider.
 	Browser string
@@ -152,7 +153,7 @@ func (a *Accounts) BeginLink(ctx context.Context, s Session, provider int64, pas
 
 // toProvider begins a login at begun's provider and keeps begun in waiting.
 func (a *Accounts) toProvider(ctx context.Context, waiting *pending[atProvider], begun atProvider, callback string) (ToProvider, error) {
-	p, _, err := a.loginProvider(ctx, begun.provider)
+	p, name, err := a.loginProvider(ctx, begun.provider)
 	if err != nil {
 		return ToProvider{}, err
 	}
@@ -162,7 +163,7 @@ func (a *Accounts) toProvider(ctx context.Context, waiting *pending[atProvider],
 	}
 	now := a.now()
 	waiting.put(begun.login.State, begun, now, now.Add(ProviderTimeout))
-	return ToProvider{URL: begun.login.URL, Browser: begun.login.State}, nil
+	return ToProvider{Provider: name, URL: begun.login.URL, Browser: begun.login.State}, nil
 }
 
 // AnswerFromProvider finishes what BeginProviderLogin or BeginLink began: it

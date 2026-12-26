@@ -44,6 +44,9 @@ func fromLink(t *testing.T, a *Accounts, fake *oidctest.Provider, provider int64
 	if err != nil {
 		t.Fatalf("BeginLink: %v", err)
 	}
+	if to.Provider == "" {
+		t.Error("BeginLink doesn't say what the provider is called")
+	}
 	return comeBack(t, fake, provider, to)
 }
 

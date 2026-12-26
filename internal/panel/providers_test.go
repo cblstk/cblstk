@@ -102,6 +102,26 @@ func TestLoginProviders(t *testing.T) {
 	}
 }
 
+// TestNextLoginProvider checks the id that the callback address to register at a
+// new provider needs, before there is one.
+func TestNextLoginProvider(t *testing.T) {
+	a := newAccounts(t)
+	root, _ := mustCreate(t, a, "root", true)
+	next := func(want int64) {
+		t.Helper()
+		if id, err := a.NextLoginProvider(t.Context(), CLI); err != nil || id != want {
+			t.Errorf("NextLoginProvider = %d, %v; want %d", id, err, want)
+		}
+	}
+	next(1)
+	addProviders(t, a, "Forgejo", "Codeberg")
+	next(3)
+	if err := a.RemoveLoginProvider(t.Context(), sessionOf(t, a, root), 2); err != nil {
+		t.Fatal(err)
+	}
+	next(3) // an id is never used again
+}
+
 func TestLoginProviders_AdminsOnly(t *testing.T) {
 	a := newAccounts(t)
 	fakes := addProviders(t, a, "Forgejo")
@@ -109,9 +129,10 @@ func TestLoginProviders_AdminsOnly(t *testing.T) {
 	bob, _ := passkeyUser(t, a, "bob")
 	by := bob.Actor()
 	_, listErr := a.LoginProviders(t.Context(), by)
+	_, nextErr := a.NextLoginProvider(t.Context(), by)
 	_, addErr := a.AddLoginProvider(t.Context(), by, fakes[0].URL, providerSettings("x"))
 	for what, err := range map[string]error{
-		"list": listErr, "add": addErr,
+		"list": listErr, "next": nextErr, "add": addErr,
 		"change": a.SetLoginProvider(t.Context(), by, 1, providerSettings("x")),
 		"remove": a.RemoveLoginProvider(t.Context(), bob, 1),
 	} {

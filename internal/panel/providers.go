@@ -106,6 +106,20 @@ func (a *Accounts) LoginProviders(ctx context.Context, by Actor) ([]LoginProvide
 	return list, nil
 }
 
+// NextLoginProvider returns the id that the next new login provider gets. The
+// callback address has it, and a provider wants that address before it gives
+// the client ID and secret that AddLoginProvider needs. Admins only.
+func (a *Accounts) NextLoginProvider(ctx context.Context, by Actor) (int64, error) {
+	if !by.Admin {
+		return 0, fmt.Errorf("next login provider: %w", ErrForbidden)
+	}
+	var id int64
+	if err := a.db.QueryRowContext(ctx, `SELECT coalesce(max(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'oidc_providers'`).Scan(&id); err != nil {
+		return 0, fmt.Errorf("next login provider: %w", err)
+	}
+	return id, nil
+}
+
 // AddLoginProvider adds the provider at address, after asking it who it is, and
 // returns its id. An address that can't be a provider's is oidc.ErrAddress,
 // and one where none answers oidc.ErrUnavailable. Admins only.
