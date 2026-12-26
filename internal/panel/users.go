@@ -205,7 +205,7 @@ func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (strin
 // one may be who has the authenticator now. Admins only.
 func (a *Accounts) ResetTOTP(ctx context.Context, by Actor, id int64) error {
 	return a.change(ctx, by, id, "reset TOTP", func(tx *sql.Tx, u User) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret = NULL, totp_last_step = 0 WHERE id = ?`, id); err != nil {
+		if err := removeTOTP(ctx, tx, id); err != nil {
 			return err
 		}
 		if err := endSessions(ctx, tx, id); err != nil {

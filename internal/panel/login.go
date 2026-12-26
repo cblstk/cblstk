@@ -57,10 +57,8 @@ func (s Session) Actor() Actor { return Actor{UserID: s.User.ID, Admin: s.User.A
 
 // credentials is what a login is checked against.
 type credentials struct {
-	user     User
-	hash     string
-	secret   string // TOTP secret, "" when off
-	lastStep int64
+	user User
+	hash string
 }
 
 // Login checks a username, password and, if the user has TOTP on, code,
@@ -110,9 +108,9 @@ func (a *Accounts) credentials(ctx context.Context, name string, valid bool) (cr
 		return credentials{}, false, nil
 	}
 	var c credentials
-	err := a.db.QueryRowContext(ctx, `SELECT `+userColumns+`, password_hash, coalesce(totp_secret, ''), totp_last_step
+	err := a.db.QueryRowContext(ctx, `SELECT `+userColumns+`, password_hash
 		FROM users WHERE username = ?`, name).Scan(
-		&c.user.ID, &c.user.Username, &c.user.Admin, &c.user.Disabled, &c.user.TOTP, &c.hash, &c.secret, &c.lastStep)
+		&c.user.ID, &c.user.Username, &c.user.Admin, &c.user.Disabled, &c.user.TOTP, &c.hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return credentials{}, false, nil
 	}
@@ -133,46 +131,11 @@ func (a *Accounts) checkLogin(ctx context.Context, c credentials, found bool, pa
 	if err != nil || !ok || !found || c.user.Disabled {
 		return false, err
 	}
-	if !c.user.TOTP {
-		return true, nil
-	}
-	err = a.useCode(ctx, c.user.ID, c.secret, c.lastStep, code, keepStep)
+	err = a.checkCode(ctx, c.user.ID, code)
 	if errors.Is(err, ErrWrongCode) {
 		return false, nil
 	}
 	return err == nil, err
-}
-
-// keepStep is useCode's update for a code that only confirms an action:
-// it records the code's step, so the code cannot be used again.
-const keepStep = `UPDATE users SET totp_last_step = ?2 WHERE id = ?1 AND totp_last_step < ?2`
-
-// useCode checks code against user id's secret and, if it is valid and
-// newer than lastStep, runs update with ?1 the user and ?2 the code's
-// step. update must change the row only while totp_last_step < ?2: two
-// requests with one code then cannot both succeed, since only the first
-// changes a row. A wrong or already used code is ErrWrongCode.
-func (a *Accounts) useCode(ctx context.Context, id int64, stored string, lastStep int64, code, update string) error {
-	secret, err := auth.ParseTOTPSecret(stored)
-	if err != nil {
-		return fmt.Errorf("user %d: stored %w", id, err)
-	}
-	step, ok := auth.VerifyTOTP(secret, code, a.now(), lastStep)
-	if !ok {
-		return ErrWrongCode
-	}
-	res, err := a.db.ExecContext(ctx, update, id, step)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n != 1 {
-		return ErrWrongCode
-	}
-	return nil
 }
 
 // startSession stores a new session for c's user and returns its token. It
@@ -280,95 +243,6 @@ func (a *Accounts) ChangePassword(ctx context.Context, s Session, current, code,
 		return fmt.Errorf("change password: %w", err)
 	}
 	return nil
-}
-
-// EnableTOTP turns two-factor login on for s's user with secret, after
-// checking the password and a code made with secret. The code's step is
-// stored, so the set-up code cannot log in.
-func (a *Accounts) EnableTOTP(ctx context.Context, s Session, password, secret, code string) error {
-	parsed, err := auth.ParseTOTPSecret(secret)
-	if err != nil {
-		return fmt.Errorf("turn on TOTP: %w", err)
-	}
-	if err := a.checkPassword(ctx, s.User, password); err != nil {
-		return fmt.Errorf("turn on TOTP: %w", err)
-	}
-	// With TOTP on, the code below is made with a secret the caller chose,
-	// so it proves nothing: refuse before it can count as a success.
-	if err := a.checkTOTPOff(ctx, s.User.ID); err != nil {
-		return fmt.Errorf("turn on TOTP: %w", err)
-	}
-	step, ok := auth.VerifyTOTP(parsed, code, a.now(), 0)
-	if !ok {
-		return fmt.Errorf("turn on TOTP: %w", ErrWrongCode)
-	}
-	err = inTx(ctx, a.db, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ? AND totp_secret IS NULL`,
-			parsed.String(), step, s.User.ID)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return errors.Join(err, ErrTOTPOn)
-		}
-		return audit(ctx, tx, s.Actor(), "totp_on", "")
-	})
-	if err != nil {
-		return fmt.Errorf("turn on TOTP: %w", err)
-	}
-	a.limiter.Succeeded(s.User.Username) // only now has every factor passed
-	return nil
-}
-
-// DisableTOTP turns two-factor login off for s's user, after checking the
-// password and a current code.
-func (a *Accounts) DisableTOTP(ctx context.Context, s Session, password, code string) error {
-	if err := a.checkPassword(ctx, s.User, password); err != nil {
-		return fmt.Errorf("turn off TOTP: %w", err)
-	}
-	stored, lastStep, err := a.storedTOTP(ctx, s.User.ID)
-	if err != nil {
-		return fmt.Errorf("turn off TOTP: %w", err)
-	}
-	if stored == "" {
-		return fmt.Errorf("turn off TOTP: %w", ErrTOTPOff)
-	}
-	if err := a.useCode(ctx, s.User.ID, stored, lastStep, code,
-		`UPDATE users SET totp_secret = NULL, totp_last_step = 0 WHERE id = ?1 AND totp_last_step < ?2`); err != nil {
-		return fmt.Errorf("turn off TOTP: %w", err)
-	}
-	a.limiter.Succeeded(s.User.Username)
-	if err := inTx(ctx, a.db, func(tx *sql.Tx) error { return audit(ctx, tx, s.Actor(), "totp_off", "") }); err != nil {
-		return fmt.Errorf("turn off TOTP: %w", err)
-	}
-	return nil
-}
-
-// storedTOTP returns user id's TOTP secret, "" with two-factor login off,
-// and the step of the last code used.
-func (a *Accounts) storedTOTP(ctx context.Context, id int64) (secret string, lastStep int64, err error) {
-	err = a.db.QueryRowContext(ctx, `SELECT coalesce(totp_secret, ''), totp_last_step FROM users WHERE id = ?`,
-		id).Scan(&secret, &lastStep)
-	return secret, lastStep, err
-}
-
-// checkTOTPOff returns ErrTOTPOn if user id has two-factor login on.
-func (a *Accounts) checkTOTPOff(ctx context.Context, id int64) error {
-	stored, _, err := a.storedTOTP(ctx, id)
-	if err == nil && stored != "" {
-		return ErrTOTPOn
-	}
-	return err
-}
-
-// checkCode confirms an account change with a current code, if user id
-// has two-factor login on, and uses the code up.
-func (a *Accounts) checkCode(ctx context.Context, id int64, code string) error {
-	stored, lastStep, err := a.storedTOTP(ctx, id)
-	if err != nil || stored == "" {
-		return err
-	}
-	return a.useCode(ctx, id, stored, lastStep, code, keepStep)
 }
 
 // checkPassword confirms an account change with u's password. The checks
