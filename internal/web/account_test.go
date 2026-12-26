@@ -25,8 +25,8 @@ func (f *fakeAccounts) ChangePassword(_ context.Context, s panel.Session, curren
 	return f.change(s, "password", current, code, next)
 }
 
-func (f *fakeAccounts) EnableTOTP(_ context.Context, s panel.Session, password, secret, code string) error {
-	return f.change(s, "totp on", password, secret, code)
+func (f *fakeAccounts) EnableTOTP(_ context.Context, s panel.Session, password, secret, code string) ([]string, error) {
+	return nil, f.change(s, "totp on", password, secret, code)
 }
 
 func (f *fakeAccounts) DisableTOTP(_ context.Context, s panel.Session, password, code string) error {

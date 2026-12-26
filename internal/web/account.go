@@ -57,7 +57,7 @@ func (a *account) totpOn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret := form.Get("secret")
-	err := a.accounts.EnableTOTP(r.Context(), s, form.Get("password"), secret, form.Get("code"))
+	_, err := a.accounts.EnableTOTP(r.Context(), s, form.Get("password"), secret, form.Get("code"))
 	if err != nil {
 		// Keep the key the user has just scanned, unless it is no key.
 		a.render(w, r, http.StatusOK, accountPage(s.User, s.User.TOTP, secret), err)

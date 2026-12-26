@@ -33,7 +33,8 @@ var (
 	// ErrWrongPassword means the current password given to confirm an
 	// account change is wrong.
 	ErrWrongPassword = errors.New("wrong password")
-	// ErrWrongCode means a TOTP code is wrong or was already used.
+	// ErrWrongCode means a code, from the app or a recovery code, is wrong or
+	// was already used.
 	ErrWrongCode = errors.New("wrong or already used code")
 	// ErrTOTPOn means two-factor login is already on.
 	ErrTOTPOn = errors.New("two-factor login is already on")
@@ -61,8 +62,8 @@ type credentials struct {
 	hash string
 }
 
-// Login checks a username, password and, if the user has TOTP on, code,
-// and starts a session. It returns the session's token, for the cookie;
+// Login checks a username, password and, if the user has TOTP on, code (from
+// the app, or a recovery code), and starts a session. It returns the session's token, for the cookie;
 // the database keeps only its hash. Every failure is ErrBadLogin and costs
 // one password hash, so the answer and its timing tell nothing about which
 // part was wrong or whether the user exists. clientIP feeds the limiter.
@@ -131,7 +132,7 @@ func (a *Accounts) checkLogin(ctx context.Context, c credentials, found bool, pa
 	if err != nil || !ok || !found || c.user.Disabled {
 		return false, err
 	}
-	err = a.checkCode(ctx, c.user.ID, code)
+	err = a.checkCode(ctx, c.user, code)
 	if errors.Is(err, ErrWrongCode) {
 		return false, nil
 	}
@@ -221,7 +222,7 @@ func (a *Accounts) ChangePassword(ctx context.Context, s Session, current, code,
 	if err := a.checkPassword(ctx, s.User, current); err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
-	if err := a.checkCode(ctx, s.User.ID, code); err != nil {
+	if err := a.checkCode(ctx, s.User, code); err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
 	a.limiter.Succeeded(s.User.Username)

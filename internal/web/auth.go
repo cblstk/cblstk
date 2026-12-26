@@ -28,7 +28,7 @@ type Accounts interface {
 	Logout(ctx context.Context, s panel.Session) error
 	HasUsers(ctx context.Context) (bool, error)
 	ChangePassword(ctx context.Context, s panel.Session, current, code, next string) error
-	EnableTOTP(ctx context.Context, s panel.Session, password, secret, code string) error
+	EnableTOTP(ctx context.Context, s panel.Session, password, secret, code string) ([]string, error)
 	DisableTOTP(ctx context.Context, s panel.Session, password, code string) error
 
 	// User management; the panel refuses these to anyone but an admin.
