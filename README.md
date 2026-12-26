@@ -8,9 +8,9 @@
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
 > **Status:** early development, before 1.0. Milestones M0 to M7 are done, M7 checked on a
-> Raspberry Pi 5; the latest release is v0.7.4, which switches mods off without removing
-> them, updates everything on a server at once, and updates a server's modpack. Update if yours is
-> older than v0.5.3, a [security fix](#updating). See the [roadmap](#roadmap).
+> Raspberry Pi 5; the latest release is v0.8.0, which adds recovery codes for two-factor
+> login, and passkeys. Update if yours is older than v0.5.3, a [security fix](#updating). See the
+> [roadmap](#roadmap).
 
 What works today:
 
@@ -443,8 +443,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless   # or the version your servers need
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.8.0/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.8.0/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -512,7 +512,7 @@ why one failed.
 ### Updating
 
 ```sh
-sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.7.4
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.8.0
 ```
 
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
@@ -575,7 +575,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then fuller project pages (v0.7.1) and modpacks (v0.7.2) | done, released as v0.7.0, v0.7.1 and v0.7.2 |
 | [v0.7.3](docs/plans/v0.7.3.md) | Sorting Modrinth's search (most downloads, newest and so on), and a notice for admins when a new cblstk is out, with the commands that update it and a button to turn it off | done, released as v0.7.3 |
 | [v0.7.4](docs/plans/v0.7.4.md) | Mods: switch one off without removing it, update everything at once (mods or plugins, data packs and the resource pack), update a server's modpack | done, released as v0.7.4 |
-| [M8](docs/plans/M8.md) | Logging in: recovery codes and passkeys (v0.8.0), then OIDC with Forgejo, Codeberg and Nextcloud (v0.8.1) | in progress |
+| [M8](docs/plans/M8.md) | Logging in: recovery codes and passkeys (v0.8.0), then OIDC with Forgejo, Codeberg and Nextcloud (v0.8.1) | in progress, v0.8.0 released |
 | M9 | A Docker image | later |
 | M10 | Off-site backups, and alerts such as a crashed server | later |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |
