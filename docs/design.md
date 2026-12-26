@@ -308,12 +308,19 @@
 
 ## Later milestones (not now)
 In this order; each gets a plan before any code:
-- M9 the Docker image
-- M10 off-site backups (such as S3 or rsync) and alerts (such as a webhook when a server crashes)
+- M9 off-site backups (such as S3 or rsync) and alerts (such as a webhook when a server crashes)
+- M10 portable Java: creating or upgrading a server downloads the Java its Minecraft version needs
+	(Adoptium's builds) into cblstk's own directory, never system-wide. An admin can still set a
+	Java path, and a setting turns the downloads off
+- M11 the Docker image. With M10 it needs no Java inside
+- M12 packages, attached to each GitHub release: Arch Linux (also on the AUR) and .deb, for amd64
+	and arm64. They set up what install.sh does. No Windows installer: cblstk runs only on Linux
 
 - Optional, if someone wants them: CurseForge (its API needs a key, which an open-source binary
 	can't keep secret, and authors can forbid downloads by other apps; its files can be uploaded
 	by hand in the file manager), applying a modpack to a server that wasn't made of one, updating
-	mods without being asked to, and content in the CLI
+	mods without being asked to, content in the CLI, and an .rpm package (it needs testing with
+	SELinux)
 
-None of these depends on the one before it, so any can move up
+Only M11 builds on the one before it; any other can move up. Plans written before 2026-12-26 use the
+old numbers: M9 for the Docker image, M10 for off-site backups and alerts

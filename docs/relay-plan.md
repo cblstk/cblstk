@@ -32,7 +32,7 @@ I followed the repo in each case.
 - There is no `cblstk serve`: the daemon is `cblstk all`
 - Settings are flags, with an env file for the systemd unit, not a config file. The relay does the
 	same
-- There is no Docker image yet: it is milestone M9. The relay's image waits for it
+- There is no Docker image yet: it is milestone M11. The relay's image waits for it
 - Sleep and wake live in the node (`internal/node`, `internal/mcproto`), not in the panel. The
 	agent belongs there too: the panel never touches connections
 - "A node keeps no server configuration of its own" (`internal/nodeapi/api.go`), so the relay's
@@ -568,11 +568,11 @@ Accepted when: a fresh Debian machine with another domain works by following onl
 to a second machine needs only the copy and the DNS change.
 
 ### R6 - Docker image
-- The relay in the image M9 brings, tested with the same end-to-end steps
+- The relay in the image M11 brings, tested with the same end-to-end steps
 
 ## Prerequisites
 Before R1:
-- M5 to M9 done. The relay itself needs only servers that run on real Java, checked on the Pi in
+- M5 to M11 done. The relay itself needs only servers that run on real Java, checked on the Pi in
 	M5, and the sleeper, there since M4; the rest is the order you chose
 - By hand: the VM, the DNS record, an online-mode and an offline-mode test server with a whitelist, one
 	friend
@@ -591,7 +591,7 @@ Before R1:
 - **Latency:** every packet makes a detour through the relay. The region decides it
 
 ## Decided by you on 2026-12-23
-- The relay starts near version 0.9 or 1.0, after M9
+- The relay starts near version 0.9 or 1.0, after the Docker image (M11; it was M9 when you decided this)
 - A server's owner enables the relay and enters the token; the admin chooses the relay with the flag
 - The relay writes down no IP addresses
 - PROXY protocol comes right after R1, and R1 tests EasyAuth
