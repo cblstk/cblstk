@@ -42,7 +42,7 @@ var userActions = map[string]userAction{
 		do: func(ctx context.Context, a Accounts, by panel.Actor, id int64) (string, error) {
 			return a.ResetPassword(ctx, by, id)
 		}},
-	"reset-totp": {notice: "Turned two-factor login off for %s and ended their sessions. Any passkeys still work: Reset password removes them.",
+	"reset-totp": {notice: "Turned two-factor login off for %s and ended their sessions. Any passkeys and linked accounts still work: Reset password removes them.",
 		do: func(ctx context.Context, a Accounts, by panel.Actor, id int64) (string, error) {
 			return "", a.ResetTOTP(ctx, by, id)
 		}},
@@ -114,7 +114,7 @@ func (a *admin) render(w http.ResponseWriter, r *http.Request, status int, page 
 			who = u.Username
 		}
 		page.Users = append(page.Users, templates.UserRow{
-			Username: u.Username, Admin: u.Admin, Disabled: u.Disabled, TOTP: u.TOTP,
+			Username: u.Username, Admin: u.Admin, Disabled: u.Disabled, TOTP: u.TOTP, NoPassword: u.NoPassword,
 			Self: u.ID == by.UserID, ActionURL: "/admin/users/" + strconv.FormatInt(u.ID, 10),
 		})
 	}

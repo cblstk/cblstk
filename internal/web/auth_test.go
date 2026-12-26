@@ -30,11 +30,12 @@ import (
 )
 
 // goodToken is alice's session token, bobToken bob's and carolToken
-// carol's; brokenToken makes the session lookup fail.
+// carol's, daveToken dave's; brokenToken makes the session lookup fail.
 const (
 	goodToken   = "good-token"
 	bobToken    = "bob-token"
 	carolToken  = "carol-token"
+	daveToken   = "dave-token"
 	brokenToken = "broken-token"
 )
 
@@ -42,6 +43,7 @@ var (
 	alice = panel.User{ID: 1, Username: "alice", Admin: true}
 	bob   = panel.User{ID: 2, Username: "bob"}
 	carol = panel.User{ID: 3, Username: "carol", TOTP: true}
+	dave  = panel.User{ID: 4, Username: "dave", NoPassword: true}
 )
 
 // fakeAccounts logs alice in with "right password" and knows her session
@@ -55,7 +57,8 @@ type fakeAccounts struct {
 	codesLeftErr error // returned by RecoveryCodesLeft when set
 	passkeys     []panel.Passkey
 	passkeysErr  error // returned by Passkeys when set
-	providersErr error // returned by LoginProviders when set
+	links        []panel.ProviderLink
+	providersErr error // returned by the lists of login providers when set
 	grants       []panel.Grant
 	grantsErr    error       // returned by Roles when set
 	roleErr      error       // returned by GrantRole and RevokeRole when set
@@ -90,6 +93,8 @@ func (f *fakeAccounts) Session(_ context.Context, token string) (panel.Session, 
 		return panel.Session{User: bob}, nil
 	case token == carolToken:
 		return panel.Session{User: carol}, nil
+	case token == daveToken:
+		return panel.Session{User: dave}, nil
 	case token == brokenToken:
 		return panel.Session{}, errors.New("database on fire")
 	}

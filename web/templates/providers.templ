@@ -17,7 +17,7 @@ templ Providers(page ProvidersPage) {
 			}
 			<p>
 				With a provider, users log in with the account they have there: Forgejo, Codeberg, or
-				Nextcloud with its app "OIDC Identity Provider". They link it on their Account page first.
+				Nextcloud with its app "OIDC Identity Provider". They link it on their Account page first, unless you let the provider make accounts.
 			</p>
 			for _, p := range page.Providers {
 				@provider(p)

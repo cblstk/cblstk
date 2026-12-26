@@ -255,8 +255,28 @@ type AccountPage struct {
 	Passkeys      []PasskeyRow
 	PasskeyHost   string // the host name passkeys are for; "" if none work at this address
 	NewPasskey    string // the browser's options for the passkey to make now, in JSON
-	Notice        string // what the last change did
-	Error         string // why the last change failed
+	NoPassword    bool   // a login provider made the account: it can confirm no change, so offer none
+	LoginBy       string // the providers where the user has linked an account
+	Linked        []LinkRow
+	Linkable      []LinkRow      // providers where the user has linked none yet
+	LinkOnlyAt    string         // the one address where linking works, if it isn't this one
+	Continue      ProviderButton // where to go now to link an account, if URL is not ""
+	Notice        string         // what the last change did
+	Error         string         // why the last change failed
+}
+
+// LinkRow is a login provider and, if the user has linked an account there,
+// what they are called there.
+type LinkRow struct {
+	ID   int64
+	Name string
+	As   string // "" if not linked or not known
+}
+
+// ProviderButton is a link that goes to a login provider.
+type ProviderButton struct {
+	Name string
+	URL  string
 }
 
 // PasskeyRow is one of the user's passkeys.
@@ -283,12 +303,13 @@ type UsersPage struct {
 
 // UserRow is one user in the list.
 type UserRow struct {
-	Username  string
-	Admin     bool
-	Disabled  bool
-	TOTP      bool
-	Self      bool   // the viewer: no disable or admin removal offered
-	ActionURL string // the user's actions are POSTed to ActionURL/<action>
+	Username   string
+	Admin      bool
+	Disabled   bool
+	TOTP       bool
+	NoPassword bool   // only a login provider logs them in
+	Self       bool   // the viewer: no disable or admin removal offered
+	ActionURL  string // the user's actions are POSTed to ActionURL/<action>
 }
 
 // ProvidersPage is where admins set up login providers.
@@ -335,12 +356,13 @@ func viewerFrom(ctx context.Context) (Viewer, bool) {
 
 // LoginPage is the login form.
 type LoginPage struct {
-	Next     string // a local path to go to after logging in
-	Username string // kept after a failed attempt; the password never is
-	Recovery bool   // the failed attempt had a recovery code: show that field
-	Passkeys bool   // they work at this address: offer to log in with one
-	Error    string
-	NoUsers  bool // nobody can log in yet: say how to make the first admin
+	Next      string // a local path to go to after logging in
+	Username  string // kept after a failed attempt; the password never is
+	Recovery  bool   // the failed attempt had a recovery code: show that field
+	Passkeys  bool   // they work at this address: offer to log in with one
+	Error     string
+	Providers []ProviderButton
+	NoUsers   bool // nobody can log in yet: say how to make the first admin
 }
 
 func yesNo(b bool) string {

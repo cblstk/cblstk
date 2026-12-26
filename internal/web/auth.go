@@ -35,6 +35,12 @@ type Accounts interface {
 	DisableTOTP(ctx context.Context, s panel.Session, password, code string) error
 	NewRecoveryCodes(ctx context.Context, s panel.Session, password, code string) ([]string, error)
 	RecoveryCodesLeft(ctx context.Context, s panel.Session) (int, error)
+	ProviderButtons(ctx context.Context) ([]panel.ProviderButton, error)
+	BeginProviderLogin(ctx context.Context, provider int64, callback, clientIP string) (panel.ToProvider, error)
+	AnswerFromProvider(ctx context.Context, from panel.FromProvider, current panel.Session) (panel.ProviderAnswer, error)
+	ProviderLinks(ctx context.Context, s panel.Session) ([]panel.ProviderLink, error)
+	BeginLink(ctx context.Context, s panel.Session, provider int64, password, code, callback string) (panel.ToProvider, error)
+	Unlink(ctx context.Context, s panel.Session, provider int64, password, code string) error
 	Passkeys(ctx context.Context, s panel.Session) ([]panel.Passkey, error)
 	BeginPasskey(ctx context.Context, s panel.Session, site cblauth.PasskeyOrigin, password, code, name string) (string, error)
 	AddPasskey(ctx context.Context, s panel.Session, answer []byte) error
@@ -100,10 +106,14 @@ func (a *auth) require(next http.Handler) http.Handler {
 			internalError(w, r, a.log, err)
 			return
 		}
-		ctx := context.WithValue(r.Context(), sessionKey{}, s)
-		ctx = templates.WithViewer(ctx, templates.Viewer{Username: s.User.Username, Admin: s.User.Admin})
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, withSession(r, s))
 	})
+}
+
+// withSession is r with s, its live session, for handlers and pages.
+func withSession(r *http.Request, s panel.Session) *http.Request {
+	ctx := context.WithValue(r.Context(), sessionKey{}, s)
+	return r.WithContext(templates.WithViewer(ctx, templates.Viewer{Username: s.User.Username, Admin: s.User.Admin}))
 }
 
 // session looks up the session r's cookie names.
@@ -191,14 +201,16 @@ func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // setCookie sets the session cookie to token for maxAge seconds, or
-// deletes it when maxAge is negative. JavaScript cannot read it, and
-// browsers do not send it with requests other sites start, except plain
-// links.
+// deletes it when maxAge is negative.
 func (a *auth) setCookie(w http.ResponseWriter, token string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: a.site.behindProxy(),
-	})
+	a.site.setCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge})
+}
+
+// setCookie sets c. JavaScript cannot read it, and browsers do not send it with
+// requests other sites start, except plain links.
+func (s Site) setCookie(w http.ResponseWriter, c *http.Cookie) {
+	c.HttpOnly, c.SameSite, c.Secure = true, http.SameSiteLaxMode, s.behindProxy()
+	http.SetCookie(w, c)
 }
 
 // renderLogin renders the login form with status, saying how to make the
@@ -210,6 +222,14 @@ func (a *auth) renderLogin(w http.ResponseWriter, r *http.Request, status int, p
 		return
 	}
 	page.NoUsers = !has
+	if _, ok := a.site.origin(r); ok { // elsewhere no provider could send the browser back
+		list, err := a.accounts.ProviderButtons(r.Context())
+		if err != nil {
+			internalError(w, r, a.log, err)
+			return
+		}
+		page.Providers = providerButtons(list, page.Next)
+	}
 	_, page.Passkeys = a.site.passkeyOrigin(r)
 	render(w, r, a.log, status, templates.Login(page))
 }

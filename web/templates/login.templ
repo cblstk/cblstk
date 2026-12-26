@@ -41,6 +41,9 @@ templ Login(page LoginPage) {
 					<p class="error" role="alert" hidden></p>
 				</form>
 			}
+			for _, p := range page.Providers {
+				<p><a class="button" href={ templ.URL(p.URL) } data-testid="provider-login">Log in with { p.Name }</a></p>
+			}
 		</section>
 	}
 }

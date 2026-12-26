@@ -91,7 +91,7 @@ func Providers(page ProvidersPage) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<p>With a provider, users log in with the account they have there: Forgejo, Codeberg, or Nextcloud with its app \"OIDC Identity Provider\". They link it on their Account page first.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<p>With a provider, users log in with the account they have there: Forgejo, Codeberg, or Nextcloud with its app \"OIDC Identity Provider\". They link it on their Account page first, unless you let the provider make accounts.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

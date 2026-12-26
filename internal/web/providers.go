@@ -13,11 +13,7 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
-const (
-	providersURL = "/admin/providers"
-	// providerLoginURL and a provider's id is where a login with it begins.
-	providerLoginURL = "/login/provider/"
-)
+const providersURL = "/admin/providers"
 
 // The login provider form's fields.
 const (
@@ -27,11 +23,6 @@ const (
 	fieldClientSecret = "client_secret"
 	fieldAccounts     = "accounts"
 )
-
-// callbackURL is the address at origin that provider id sends browsers back to.
-func callbackURL(origin string, id int64) string {
-	return origin + providerLoginURL + strconv.FormatInt(id, 10) + "/callback"
-}
 
 // providers serves the page where admins set up login providers. As with admin,
 // the panel decides who may.

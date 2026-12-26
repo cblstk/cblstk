@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	cblauth "git.h0stb3rry.org/cblstk/cblstk/internal/auth"
@@ -111,12 +112,20 @@ func (a *account) removePasskey(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, _ := strconv.ParseInt(form.Get("passkey"), 10, 64) // 0, which no passkey has, if it is no number
 	code, _ := secondFactor(form)
-	err := a.accounts.RemovePasskey(r.Context(), s, id, form.Get("password"), code)
+	err := a.accounts.RemovePasskey(r.Context(), s, formID(form, "passkey"), form.Get("password"), code)
 	page := accountPage(s.User, s.User.TOTP, "")
 	page.Notice = "Passkey removed. Your other sessions have ended."
 	a.render(w, r, http.StatusOK, page, err)
+}
+
+// formID is the id in form's field, or 0, which nothing has, if it is no number.
+func formID(form url.Values, field string) int64 {
+	id, err := strconv.ParseInt(form.Get(field), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
 }
 
 // passkeyRows is list as the Account page shows it.
