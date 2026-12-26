@@ -49,7 +49,7 @@ func (a *account) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	code, _ := secondFactor(form)
 	err := a.accounts.ChangePassword(r.Context(), s, form.Get("current"), code, form.Get("next"))
-	page.Notice = "Password changed. Your other sessions have ended."
+	page.Notice = "Password changed. Your other sessions have ended. Passkeys still work: remove any below that you do not know."
 	a.render(w, r, http.StatusOK, page, err)
 }
 

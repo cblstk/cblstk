@@ -131,7 +131,7 @@ func TestAccountChanges(t *testing.T) {
 		{
 			name: "password changed", giveToken: goodToken, givePath: "/account/password", giveForm: password,
 			wantCode: http.StatusOK, wantChange: "alice|password|old password|654321|new password!",
-			wantBody: "Password changed. Your other sessions have ended.",
+			wantBody: "Password changed. Your other sessions have ended. Passkeys still work: remove any below that you do not know.",
 		},
 		{
 			name: "new passwords differ", giveToken: goodToken, givePath: "/account/password", giveForm: mismatch,

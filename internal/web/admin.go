@@ -42,7 +42,7 @@ var userActions = map[string]userAction{
 		do: func(ctx context.Context, a Accounts, by panel.Actor, id int64) (string, error) {
 			return a.ResetPassword(ctx, by, id)
 		}},
-	"reset-totp": {notice: "Turned two-factor login off for %s and ended their sessions.",
+	"reset-totp": {notice: "Turned two-factor login off for %s and ended their sessions. Any passkeys still work: Reset password removes them.",
 		do: func(ctx context.Context, a Accounts, by panel.Actor, id int64) (string, error) {
 			return "", a.ResetTOTP(ctx, by, id)
 		}},
