@@ -247,11 +247,24 @@ type GrantRow struct {
 
 // AccountPage is the logged-in user's account page.
 type AccountPage struct {
-	TOTP    bool   // two-factor login is on: offer to turn it off
-	TOTPKey string // with it off, the set-up key, in base32
-	TOTPURI string // the otpauth link for TOTPKey, drawn as a QR code
-	Notice  string // what the last change did
-	Error   string // why the last change failed
+	TOTP          bool     // two-factor login is on: offer to turn it off
+	TOTPKey       string   // with it off, the set-up key, in base32
+	TOTPURI       string   // the otpauth link for TOTPKey, drawn as a QR code
+	RecoveryCodes []string // the codes just made, shown this once
+	RecoveryLeft  int      // with it on, how many codes are not used yet
+	Passkeys      []PasskeyRow
+	PasskeyHost   string // the host name passkeys are for; "" if none work at this address
+	NewPasskey    string // the browser's options for the passkey to make now, in JSON
+	Notice        string // what the last change did
+	Error         string // why the last change failed
+}
+
+// PasskeyRow is one of the user's passkeys.
+type PasskeyRow struct {
+	ID       int64
+	Name     string
+	Added    string // a day
+	LastUsed string // a day, or never
 }
 
 // Viewer is the logged-in user, for the page header.
@@ -295,6 +308,8 @@ func viewerFrom(ctx context.Context) (Viewer, bool) {
 type LoginPage struct {
 	Next     string // a local path to go to after logging in
 	Username string // kept after a failed attempt; the password never is
+	Recovery bool   // the failed attempt had a recovery code: show that field
+	Passkeys bool   // they work at this address: offer to log in with one
 	Error    string
 	NoUsers  bool // nobody can log in yet: say how to make the first admin
 }

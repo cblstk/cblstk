@@ -133,7 +133,7 @@ func userPasswd(fs *flag.FlagSet) userAction {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "new password for %q, whose sessions have ended\npassword: %s\n", u.Username, password)
+		fmt.Fprintf(stdout, "new password for %q, whose sessions and passkeys are gone\npassword: %s\n", u.Username, password)
 		return nil
 	}
 }

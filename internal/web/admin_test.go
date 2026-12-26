@@ -149,7 +149,7 @@ func TestAdminActions(t *testing.T) {
 		{
 			name: "reset TOTP", givePath: "/admin/users/3/reset-totp", giveForm: url.Values{},
 			wantCode: http.StatusOK, wantChange: "reset-totp|1|3",
-			wantBody: "Turned two-factor login off for carol and ended their sessions.",
+			wantBody: "Turned two-factor login off for carol and ended their sessions. Any passkeys still work: Reset password removes them.",
 		},
 		{
 			name: "make admin", givePath: "/admin/users/2/make-admin", giveForm: url.Values{},

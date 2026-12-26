@@ -3,7 +3,7 @@ package templates
 // Login is the login form. The code field is always there, so the form
 // does not tell whether a user has two-factor login on.
 templ Login(page LoginPage) {
-	@Layout("Log in - Cobblestack", nil) {
+	@Layout("Log in - Cobblestack", passkeyAssets()) {
 		<section class="login" data-testid="login">
 			<h1>Log in</h1>
 			if page.NoUsers {
@@ -30,8 +30,17 @@ templ Login(page LoginPage) {
 					Code <span class="hint">(with two-factor login on)</span>
 					<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"/>
 				</label>
+				@recoveryField(page.Recovery)
 				<button type="submit">Log in</button>
 			</form>
+			if page.Passkeys {
+				<form method="post" action="/login/passkey" data-passkey data-passkey-login data-testid="passkey-login" hidden>
+					<input type="hidden" name="next" value={ page.Next }/>
+					<input type="hidden" name="answer"/>
+					<button type="submit">Log in with a passkey</button>
+					<p class="error" role="alert" hidden></p>
+				</form>
+			}
 		</section>
 	}
 }

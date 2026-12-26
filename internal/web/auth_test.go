@@ -2,8 +2,13 @@ package web
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
 	"database/sql"
+	"encoding/base32"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -13,10 +18,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/db"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
@@ -40,14 +47,18 @@ var (
 // fakeAccounts logs alice in with "right password" and knows her session
 // and bob's.
 type fakeAccounts struct {
-	noUsers    bool
-	loginErr   error // returned by Login when set
-	accountErr error // returned by every account change when set
-	adminErr   error // returned by every user-management call when set
-	grants     []panel.Grant
-	grantsErr  error       // returned by Roles when set
-	roleErr    error       // returned by GrantRole and RevokeRole when set
-	ended      atomic.Bool // every session has ended, as after a logout
+	noUsers      bool
+	loginErr     error // returned by Login when set
+	accountErr   error // returned by every account change when set
+	adminErr     error // returned by every user-management call when set
+	codesLeft    int   // recovery codes every user has left
+	codesLeftErr error // returned by RecoveryCodesLeft when set
+	passkeys     []panel.Passkey
+	passkeysErr  error // returned by Passkeys when set
+	grants       []panel.Grant
+	grantsErr    error       // returned by Roles when set
+	roleErr      error       // returned by GrantRole and RevokeRole when set
+	ended        atomic.Bool // every session has ended, as after a logout
 
 	mu      sync.Mutex
 	logins  []string // username|code|clientIP of every attempt
@@ -184,6 +195,7 @@ func TestLoginPage(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	wantBody(t, rec.Body.String(), `action="/login"`, `name="username"`, `type="password"`, `name="code"`,
+		"Lost your phone?", `name="recovery"`,
 		`name="next" value="/servers/1"`, "<title>Log in - Cobblestack</title>")
 	if strings.Contains(rec.Body.String(), "cblstk user add") || strings.Contains(rec.Body.String(), `action="/logout"`) {
 		t.Error("the login page shows the no-users hint or a logout button")
@@ -265,6 +277,38 @@ func TestLoginPost_KeepsTheForm(t *testing.T) {
 	wantBody(t, body, `value="alice"`, `name="next" value="/servers/1"`, `role="alert"`)
 	if strings.Contains(body, "wrong") || strings.Contains(body, "123456") {
 		t.Error("the failed form echoes the password or the code")
+	}
+}
+
+// TestLoginPost_Recovery checks which of the two code fields counts, and that
+// a failed login shows the recovery field again, without what was typed.
+func TestLoginPost_Recovery(t *testing.T) {
+	tests := []struct {
+		name         string
+		giveCode     string
+		giveRecovery string
+		want         string
+	}{
+		{name: "a recovery code", giveRecovery: "GEZD-GNBV-GY3T-QOJQ", want: "GEZD-GNBV-GY3T-QOJQ"},
+		{name: "both", giveCode: "123456", giveRecovery: "GEZD-GNBV-GY3T-QOJQ", want: "GEZD-GNBV-GY3T-QOJQ"},
+		{name: "only spaces", giveCode: "123456", giveRecovery: "  ", want: "123456"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &fakeAccounts{}
+			form := url.Values{"username": {"alice"}, "password": {"wrong"}, "code": {tt.giveCode}, "recovery": {tt.giveRecovery}}
+			rec, _ := request(handlerWith(a), "POST", "/login", "", form, nil)
+			if want := "alice|" + tt.want + "|192.0.2.7"; len(a.logins) != 1 || a.logins[0] != want {
+				t.Errorf("Login calls = %q, want %q", a.logins, want)
+			}
+			body := rec.Body.String()
+			if got, want := strings.Contains(body, "<details open"), tt.want != tt.giveCode; got != want {
+				t.Errorf("the recovery field is open: %v, want %v", got, want)
+			}
+			if strings.Contains(body, "GEZD") {
+				t.Error("the failed form echoes the recovery code")
+			}
+		})
 	}
 }
 
@@ -413,4 +457,52 @@ func realAccountsOn(t *testing.T, database *sql.DB, name string) (*panel.Account
 		t.Fatal(err)
 	}
 	return a, password
+}
+
+// TestRecoveryCodeWithRealAccounts turns two-factor login on through the
+// pages, then logs in with a recovery code from the page, once.
+func TestRecoveryCodeWithRealAccounts(t *testing.T) {
+	a, password := realAccounts(t, "bob")
+	h := handlerWith(a)
+	login := func(recovery string) *httptest.ResponseRecorder {
+		rec, _ := request(h, "POST", "/login", "", url.Values{"username": {"bob"}, "password": {password}, "recovery": {recovery}}, nil)
+		return rec
+	}
+	token := login("").Result().Cookies()[0].Value
+	page, _ := request(h, "GET", "/account", token, nil, nil)
+	key := setUpKey(t, page.Body.String(), "bob")
+	form := url.Values{"password": {password}, "secret": {key}, "code": {totpCode(t, key)}}
+	rec, _ := request(h, "POST", "/account/totp/on", token, form, nil)
+	codes := regexp.MustCompile(`<li><code>([A-Z2-7-]{19})</code></li>`).FindAllStringSubmatch(rec.Body.String(), -1)
+	if rec.Code != http.StatusOK || len(codes) != 10 {
+		t.Fatalf("turning two-factor login on: %d with %d codes, want 10", rec.Code, len(codes))
+	}
+	for _, tt := range []struct {
+		name, code string
+		want       int
+	}{
+		{name: "no code", want: http.StatusUnauthorized},
+		{name: "a recovery code", code: codes[3][1], want: http.StatusSeeOther},
+		{name: "the same again", code: codes[3][1], want: http.StatusUnauthorized},
+	} {
+		if rec := login(tt.code); rec.Code != tt.want {
+			t.Errorf("login with %s: %d, want %d", tt.name, rec.Code, tt.want)
+		}
+	}
+	page, _ = request(h, "GET", "/account", token, nil, nil)
+	wantBody(t, page.Body.String(), `data-testid="recovery-left">9<`)
+}
+
+// totpCode is what an authenticator app shows for key now (RFC 6238).
+func totpCode(t *testing.T, key string) string {
+	t.Helper()
+	raw, err := base32.StdEncoding.DecodeString(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha1.New, raw)
+	_ = binary.Write(mac, binary.BigEndian, time.Now().Unix()/30)
+	sum := mac.Sum(nil)
+	at := sum[len(sum)-1] & 0x0f
+	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(sum[at:at+4])&0x7fffffff)%1000000)
 }

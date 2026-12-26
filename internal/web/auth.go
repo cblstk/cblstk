@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	cblauth "git.h0stb3rry.org/cblstk/cblstk/internal/auth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
@@ -24,12 +25,20 @@ const (
 // *panel.Accounts implements it.
 type Accounts interface {
 	Login(ctx context.Context, username, password, code, clientIP string) (string, panel.Session, error)
+	BeginPasskeyLogin(site cblauth.PasskeyOrigin, clientIP string) (string, error)
+	PasskeyLogin(ctx context.Context, answer []byte) (string, panel.Session, error)
 	Session(ctx context.Context, token string) (panel.Session, error)
 	Logout(ctx context.Context, s panel.Session) error
 	HasUsers(ctx context.Context) (bool, error)
 	ChangePassword(ctx context.Context, s panel.Session, current, code, next string) error
-	EnableTOTP(ctx context.Context, s panel.Session, password, secret, code string) error
+	EnableTOTP(ctx context.Context, s panel.Session, password, secret, code string) ([]string, error)
 	DisableTOTP(ctx context.Context, s panel.Session, password, code string) error
+	NewRecoveryCodes(ctx context.Context, s panel.Session, password, code string) ([]string, error)
+	RecoveryCodesLeft(ctx context.Context, s panel.Session) (int, error)
+	Passkeys(ctx context.Context, s panel.Session) ([]panel.Passkey, error)
+	BeginPasskey(ctx context.Context, s panel.Session, site cblauth.PasskeyOrigin, password, code, name string) (string, error)
+	AddPasskey(ctx context.Context, s panel.Session, answer []byte) error
+	RemovePasskey(ctx context.Context, s panel.Session, id int64, password, code string) error
 
 	// User management; the panel refuses these to anyone but an admin.
 	Users(ctx context.Context, by panel.Actor) ([]panel.User, error)
@@ -64,6 +73,8 @@ type auth struct {
 func (a *auth) register(public, private *http.ServeMux) {
 	public.HandleFunc("GET /login", a.loginPage)
 	public.HandleFunc("POST /login", a.login)
+	public.HandleFunc("POST /login/passkey/begin", a.beginPasskeyLogin)
+	public.HandleFunc("POST /login/passkey", a.passkeyLogin)
 	private.HandleFunc("POST /logout", a.logout)
 }
 
@@ -128,8 +139,9 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	page := templates.LoginPage{Next: localPath(r.PostForm.Get("next")), Username: r.PostForm.Get("username")}
-	token, _, err := a.accounts.Login(r.Context(), page.Username, r.PostForm.Get("password"), r.PostForm.Get("code"), clientIP(r, a.site))
+	code, recovery := secondFactor(r.PostForm)
+	page := templates.LoginPage{Next: localPath(r.PostForm.Get("next")), Username: r.PostForm.Get("username"), Recovery: recovery}
+	token, _, err := a.accounts.Login(r.Context(), page.Username, r.PostForm.Get("password"), code, clientIP(r, a.site))
 	switch {
 	case errors.Is(err, panel.ErrBadLogin):
 		page.Error = "Wrong username, password or code."
@@ -140,9 +152,25 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		internalError(w, r, a.log, err)
 	default:
-		a.setCookie(w, token, int(panel.SessionMaxAge.Seconds()))
-		http.Redirect(w, r, page.Next, http.StatusSeeOther)
+		a.startSession(w, r, token, page.Next)
 	}
+}
+
+// startSession gives the browser its new session's token and sends it to
+// next, a local path.
+func (a *auth) startSession(w http.ResponseWriter, r *http.Request, token, next string) {
+	a.setCookie(w, token, int(panel.SessionMaxAge.Seconds()))
+	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// secondFactor is the code form was sent with: the recovery code if one is
+// filled in, else the app's. The panel tells the two apart itself; a form has
+// a field for each because phones show a number pad for the app's.
+func secondFactor(form url.Values) (code string, recovery bool) {
+	if code := strings.TrimSpace(form.Get("recovery")); code != "" {
+		return code, true
+	}
+	return form.Get("code"), false
 }
 
 func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
@@ -175,6 +203,7 @@ func (a *auth) renderLogin(w http.ResponseWriter, r *http.Request, status int, p
 		return
 	}
 	page.NoUsers = !has
+	_, page.Passkeys = a.site.passkeyOrigin(r.Host)
 	render(w, r, a.log, status, templates.Login(page))
 }
 

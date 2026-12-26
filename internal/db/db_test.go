@@ -44,8 +44,8 @@ func TestOpenSettings(t *testing.T) {
 		{query: "PRAGMA foreign_keys", want: "1"},
 		{query: "PRAGMA journal_mode", want: "wal"},
 		{query: "PRAGMA busy_timeout", want: "5000"},
-		{query: "PRAGMA user_version", want: "7"},
-		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
+		{query: "PRAGMA user_version", want: "9"},
+		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,passkeys,recovery_codes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
 		{query: "SELECT group_concat(name, ',') FROM nodes", want: "local"},
 	}
 	for _, tt := range tests {
@@ -575,5 +575,18 @@ func TestMigration0007(t *testing.T) {
 	}
 	if got := queryString(t, db, "SELECT group_concat(id || ':' || pack || ':' || next_pack, ' ') FROM servers"); got != "1:pVersi01: 2:: 3:: 4:: 9::" {
 		t.Errorf("packs = %s, want only the first server's", got)
+	}
+}
+
+// TestMigration0008: whoever had two-factor login on keeps it, and has no
+// recovery codes yet.
+func TestMigration0008(t *testing.T) {
+	db := keysDB(t)
+	before := []string{"0001_init.sql", "0002_auth.sql", "0003_m4.sql", "0004_m5.sql", "0005_packs.sql", "0006_settings.sql", "0007_pack_updates.sql"}
+	migrateWith(t, db, before...)
+	mustExecAll(t, db, `INSERT INTO users (id, username, password_hash, totp_secret, totp_last_step) VALUES (1, 'ana', 'x', 'S', 7)`)
+	migrateWith(t, db, append(before, "0008_recovery_codes.sql")...)
+	if got := queryString(t, db, "SELECT totp_secret || totp_last_step || (SELECT count(*) FROM recovery_codes) FROM users"); got != "S70" {
+		t.Errorf("secret, step and codes = %s, want S, 7 and 0", got)
 	}
 }

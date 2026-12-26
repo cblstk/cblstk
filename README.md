@@ -8,9 +8,9 @@
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
 > **Status:** early development, before 1.0. Milestones M0 to M7 are done, M7 checked on a
-> Raspberry Pi 5; the latest release is v0.7.4, which switches mods off without removing
-> them, updates everything on a server at once, and updates a server's modpack. Update if yours is
-> older than v0.5.3, a [security fix](#updating). See the [roadmap](#roadmap).
+> Raspberry Pi 5; the latest release is v0.8.0, which adds recovery codes for two-factor
+> login, and passkeys. Update if yours is older than v0.5.3, a [security fix](#updating). See the
+> [roadmap](#roadmap).
 
 What works today:
 
@@ -21,14 +21,14 @@ What works today:
 - **Mods and packs:** find, install, update, switch off and remove mods, plugins and data packs
 	from [Modrinth](https://modrinth.com), choose a resource pack, and create a server from a
 	modpack and update it
-- **Users:** local accounts, two-factor login and per-server roles
+- **Users:** local accounts, two-factor login with recovery codes, passkeys, and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
 - **Running it:** on a systemd machine, such as a Raspberry Pi, each server is its own unit with
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
 	on loopback or on a Unix socket, behind a TLS reverse proxy
 
-Not there yet: OIDC login and a Docker image.
+Not there yet: logging in with Forgejo and other providers (OIDC), and a Docker image.
 
 ## Targets
 
@@ -173,15 +173,15 @@ go run ./cmd/cblstk user add -name alice -admin     # prints a generated passwor
 ```
 
 Passwords are generated (26 random characters) and shown once; change yours on the Account page, where
-you can also turn on two-factor login with an authenticator app. The same commands are the way
-back in when an admin is locked out:
+you can also turn on [two-factor login and add passkeys](#two-factor-login-and-passkeys). The same
+commands are the way back in when an admin is locked out:
 
 | Command | Does |
 |---|---|
 | `user add -name N [-admin]` | add a user, with a generated password |
 | `user list` | list users |
-| `user passwd -name N` | give a user a new generated password and end their sessions |
-| `user reset-totp -name N` | turn off a user's two-factor login |
+| `user passwd -name N` | give a user a new generated password, remove their passkeys and end their sessions |
+| `user reset-totp -name N` | turn off a user's two-factor login, which deletes their recovery codes |
 | `user disable -name N`, `user enable -name N` | disable a user (ending their sessions), or enable them |
 | `user grant -name N -server S -role R`, `user revoke -name N -server S` | give or take a role on a server |
 
@@ -204,6 +204,29 @@ give that user's shell.
 Admins see and do everything on every server, create and delete servers, change their memory,
 port and Java, grant and revoke owner, and manage users on the
 Users page. Users are disabled, never deleted, so the audit log keeps who did what.
+
+### Two-factor login and passkeys
+
+Both are on the Account page, and every change there asks for the password. The username and
+password always keep working, so no lost device locks anyone out for good.
+
+**Two-factor login** asks for a code from an authenticator app at every login. Turning it on also
+makes ten **recovery codes**, shown once: each works once in place of the app's code, under "Lost
+your phone?" at the login. Keep them somewhere that isn't the phone. The page says how many are
+left and makes new ones, which ends the old. If you turned two-factor login on before v0.8.0, make
+some now.
+
+**Passkeys** log you in without a username, password or code: the phone, computer or security key
+asks for its PIN, a fingerprint or a face instead. Good to know:
+
+- They need the panel's `https` [public URL](#behind-a-reverse-proxy) with a name, not an IP
+	address. Without a public URL they work at `http://localhost:8080`, but not at
+	`http://127.0.0.1:8080`
+- They belong to the panel's host name: if it gets another one, log in with the password and add
+	new ones
+- The page needs JavaScript and a browser from 2025 or later; in an older one the button isn't there
+- Lost the device? Remove its passkey on the Account page, which also ends your other sessions. An
+	admin's "Reset password" removes all of a user's passkeys
 
 ## Files and properties
 
@@ -420,8 +443,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless   # or the version your servers need
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.7.4/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.8.0/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.8.0/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -489,7 +512,7 @@ why one failed.
 ### Updating
 
 ```sh
-sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.7.4
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.8.0
 ```
 
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
@@ -552,7 +575,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [M7](docs/plans/M7.md) | Modrinth: mods, plugins, data packs and resource packs (v0.7.0), then fuller project pages (v0.7.1) and modpacks (v0.7.2) | done, released as v0.7.0, v0.7.1 and v0.7.2 |
 | [v0.7.3](docs/plans/v0.7.3.md) | Sorting Modrinth's search (most downloads, newest and so on), and a notice for admins when a new cblstk is out, with the commands that update it and a button to turn it off | done, released as v0.7.3 |
 | [v0.7.4](docs/plans/v0.7.4.md) | Mods: switch one off without removing it, update everything at once (mods or plugins, data packs and the resource pack), update a server's modpack | done, released as v0.7.4 |
-| M8 | Logging in: OIDC (Forgejo), passkeys and recovery codes | later |
+| [M8](docs/plans/M8.md) | Logging in: recovery codes and passkeys (v0.8.0), then OIDC with Forgejo, Codeberg and Nextcloud (v0.8.1) | in progress, v0.8.0 released |
 | M9 | A Docker image | later |
 | M10 | Off-site backups, and alerts such as a crashed server | later |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |

@@ -293,16 +293,16 @@ func TestEnableTOTP(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := a.EnableTOTP(t.Context(), s, tt.givePass, tt.giveSecret, tt.giveCode); !errors.Is(err, tt.wantErr) {
+			if _, err := a.EnableTOTP(t.Context(), s, tt.givePass, tt.giveSecret, tt.giveCode); !errors.Is(err, tt.wantErr) {
 				t.Errorf("EnableTOTP: %v, want %v", err, tt.wantErr)
 			}
 		})
 	}
 	a.limiter.Succeeded("alice")
-	if err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); err != nil {
+	if _, err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); err != nil {
 		t.Fatalf("EnableTOTP: %v", err)
 	}
-	if err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); !errors.Is(err, ErrTOTPOn) {
+	if _, err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); !errors.Is(err, ErrTOTPOn) {
 		t.Errorf("EnableTOTP twice: %v, want ErrTOTPOn", err)
 	}
 	// The code used to turn TOTP on cannot log in.
@@ -396,7 +396,7 @@ func TestStartSession_RefusesChangedCredentials(t *testing.T) {
 			if err := tt.change(a, alice); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := a.startSession(t.Context(), c); !errors.Is(err, ErrBadLogin) {
+			if _, err := a.startSession(t.Context(), c.user, "", c.unchanged); !errors.Is(err, ErrBadLogin) {
 				t.Errorf("startSession after the change: %v, want ErrBadLogin", err)
 			}
 			if got := sessionCount(t, a, alice.ID); got != "0" {
@@ -419,7 +419,8 @@ func TestTOTPChanges_CountWrongCodes(t *testing.T) {
 			return a.DisableTOTP(context.Background(), s, password, code)
 		}},
 		{name: "turn on", giveCode: func(a *Accounts, s Session, password, code string) error {
-			return a.EnableTOTP(context.Background(), s, password, rfcSecret, code)
+			_, err := a.EnableTOTP(context.Background(), s, password, rfcSecret, code)
+			return err
 		}},
 	}
 	for _, tt := range tests {
@@ -496,7 +497,7 @@ func TestEnableTOTP_FirstSteps(t *testing.T) {
 	at(a, time.Unix(59, 0))
 	_, password := mustCreate(t, a, "alice", false)
 	_, s := mustLogin(t, a, "alice", password, "")
-	if err := a.EnableTOTP(t.Context(), s, password, rfcSecret, "287082"); err != nil {
+	if _, err := a.EnableTOTP(t.Context(), s, password, rfcSecret, "287082"); err != nil {
 		t.Errorf("EnableTOTP with step 1's code: %v", err)
 	}
 }
@@ -577,7 +578,7 @@ func TestEnableTOTP_KeepsTheLockout(t *testing.T) {
 	for range 4 {
 		_, _, _ = a.Login(t.Context(), "alice", password, "000000", "10.0.0.1")
 	}
-	if err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); !errors.Is(err, ErrTOTPOn) {
+	if _, err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); !errors.Is(err, ErrTOTPOn) {
 		t.Fatalf("EnableTOTP while on: %v, want ErrTOTPOn", err)
 	}
 	if _, _, err := a.Login(t.Context(), "alice", password, rfcCode, "10.0.0.1"); !errors.Is(err, ErrTooManyAttempts) {
@@ -593,7 +594,7 @@ func TestEnableTOTP_RefusesWhileOn(t *testing.T) {
 	alice, password := mustCreate(t, a, "alice", false)
 	withTOTP(t, a, alice.ID)
 	_, s := mustLogin(t, a, "alice", password, rfcEarlyCode)
-	if err := a.EnableTOTP(t.Context(), s, password, rfcSecret, "000000"); !errors.Is(err, ErrTOTPOn) {
+	if _, err := a.EnableTOTP(t.Context(), s, password, rfcSecret, "000000"); !errors.Is(err, ErrTOTPOn) {
 		t.Errorf("EnableTOTP with a wrong code while on: %v, want ErrTOTPOn", err)
 	}
 }
@@ -613,7 +614,7 @@ func TestEnableTOTP_LostRace(t *testing.T) {
 	for range 3 {
 		_, _, _ = a.Login(t.Context(), "alice", "wrong password", "", "10.0.0.1")
 	}
-	if err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); !errors.Is(err, ErrTOTPOn) {
+	if _, err := a.EnableTOTP(t.Context(), s, password, rfcSecret, rfcCode); !errors.Is(err, ErrTOTPOn) {
 		t.Fatalf("EnableTOTP losing the race: %v, want ErrTOTPOn", err)
 	}
 	if got := scalar(t, a.db, `SELECT count(*) FROM audit_log WHERE action = 'totp_on'`); got != "0" {

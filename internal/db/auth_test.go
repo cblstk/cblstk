@@ -29,6 +29,10 @@ func mustExec(t *testing.T, db *sql.DB, query string, args ...any) {
 	}
 }
 
+// passkeyRow inserts a passkey: user, name, credential, count, synced.
+const passkeyRow = `INSERT INTO passkeys (user_id, name, credential_id, public_key, sign_count, backup_eligible, created_at)
+	VALUES (?1, ?2, CAST(?3 AS BLOB), x'01', ?4, ?5, 'c')`
+
 func TestAuthSchemaConstraints(t *testing.T) {
 	token := strings.Repeat("t", 32)
 	tests := []struct {
@@ -51,6 +55,18 @@ func TestAuthSchemaConstraints(t *testing.T) {
 		{name: "session hash not 32 bytes", query: `INSERT INTO sessions VALUES (?, 1, 'c', 'l', 'e')`, args: []any{[]byte("short")}, wantErr: true},
 		{name: "session hash as text", query: `INSERT INTO sessions VALUES (?, 1, 'c', 'l', 'e')`, args: []any{token}, wantErr: true},
 		{name: "session for unknown user", query: `INSERT INTO sessions VALUES (?, 99, 'c', 'l', 'e')`, args: []any{[]byte(token)}, wantErr: true},
+		{name: "recovery code", query: `INSERT INTO recovery_codes VALUES (1, ?)`, args: []any{[]byte(token)}},
+		{name: "recovery code not a hash", query: `INSERT INTO recovery_codes VALUES (1, ?)`, args: []any{[]byte("short")}, wantErr: true},
+		{name: "recovery code for unknown user", query: `INSERT INTO recovery_codes VALUES (99, ?)`, args: []any{[]byte(token)}, wantErr: true},
+		{name: "one recovery code twice", query: `INSERT INTO recovery_codes VALUES (1, ?1); INSERT INTO recovery_codes VALUES (1, ?1)`, args: []any{[]byte(token)}, wantErr: true},
+		{name: "passkey", query: passkeyRow, args: []any{1, "phone", "id", 0, 1}},
+		{name: "passkey for unknown user", query: passkeyRow, args: []any{99, "phone", "id", 0, 1}, wantErr: true},
+		{name: "passkey without a name", query: passkeyRow, args: []any{1, "", "id", 0, 1}, wantErr: true},
+		{name: "passkey without a credential", query: passkeyRow, args: []any{1, "phone", "", 0, 1}, wantErr: true},
+		{name: "passkey with the largest count", query: passkeyRow, args: []any{1, "phone", "id", 1<<32 - 1, 1}},
+		{name: "passkey with too large a count", query: passkeyRow, args: []any{1, "phone", "id", 1 << 32, 1}, wantErr: true},
+		{name: "passkey synced flag 2", query: passkeyRow, args: []any{1, "phone", "id", 0, 2}, wantErr: true},
+		{name: "one passkey twice", query: passkeyRow + "; " + passkeyRow, args: []any{1, "phone", "id", 0, 1}, wantErr: true},
 		{name: "role", query: `INSERT INTO server_roles VALUES (1, 1, 'viewer')`},
 		{name: "unknown role", query: `INSERT INTO server_roles VALUES (1, 1, 'admin')`, wantErr: true},
 		{name: "role on unknown server", query: `INSERT INTO server_roles VALUES (1, 99, 'viewer')`, wantErr: true},
@@ -119,8 +135,8 @@ func TestUpgradeFromV1(t *testing.T) {
 	if err := migrate(ctx, db, migrations.FS); err != nil {
 		t.Fatalf("migrate v1 -> current: %v", err)
 	}
-	if got := queryString(t, db, "PRAGMA user_version"); got != "7" {
-		t.Errorf("user_version = %s, want 7", got)
+	if got := queryString(t, db, "PRAGMA user_version"); got != "9" {
+		t.Errorf("user_version = %s, want 9", got)
 	}
 	if got := queryString(t, db, "SELECT (SELECT count(*) FROM servers) || ' ' || (SELECT count(*) FROM usage) || ' ' || (SELECT count(*) FROM users)"); got != "1 1 0" {
 		t.Errorf("servers, usage, users after the upgrade = %q, want %q", got, "1 1 0")

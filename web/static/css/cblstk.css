@@ -320,13 +320,32 @@ button:disabled {
 	gap: 1rem;
 }
 
+.login form + form,
 .settings form + form,
 .settings .fields + form {
 	margin-top: 1rem;
 }
 
-.settings .fields p {
+/* Or the display above would show what passkey.js has not. */
+.login form[hidden],
+.settings form[hidden] {
+	display: none;
+}
+
+.settings .fields p,
+.settings form p {
 	margin: 0;
+}
+
+.login summary,
+.settings summary {
+	color: var(--subtle);
+	cursor: pointer;
+}
+
+.login details label,
+.settings details label {
+	margin-top: 0.5rem;
 }
 
 .login label,
@@ -376,6 +395,12 @@ button:disabled {
 
 .notice code {
 	color: var(--accent);
+}
+
+.recovery-codes {
+	list-style: none;
+	margin: 0.5rem 0;
+	padding: 0;
 }
 
 .notice pre {

@@ -173,3 +173,54 @@ func TestLimiter_PrunesEveryMinute(t *testing.T) {
 		}
 	})
 }
+
+// TestLimiter_AllowIP checks that attempts without a username share the
+// address's limit with the others, and leave the usernames alone.
+func TestLimiter_AllowIP(t *testing.T) {
+	l := NewLimiter()
+	for l.Allow("alice", "10.0.0.1") {
+		continue // locks alice, after five of the address's twenty
+	}
+	for i := range ipAttempts - maxAttempts - 1 {
+		if !l.AllowIP("10.0.0.1") {
+			t.Fatalf("attempt %d without a username refused", i+1)
+		}
+	}
+	if l.AllowIP("10.0.0.1") {
+		t.Error("attempts without a username are not limited")
+	}
+	if !l.AllowIP("10.0.0.2") {
+		t.Error("another address is limited too")
+	}
+	if l.Allow("alice", "10.0.0.2") {
+		t.Error("attempts without a username unlocked alice")
+	}
+}
+
+// TestLimiter_CountsAnIPv6NetworkOnce checks that a client can't get a limit
+// of its own for every address of its network, which over IPv6 are many.
+func TestLimiter_CountsAnIPv6NetworkOnce(t *testing.T) {
+	tests := []struct {
+		name       string
+		give, next string
+		wantShared bool
+	}{
+		{name: "one /64", give: "2001:db8:1:2::1", next: "2001:db8:1:2:ffff::9", wantShared: true},
+		{name: "two /64s", give: "2001:db8:1:2::1", next: "2001:db8:1:3::1"},
+		{name: "two IPv4 addresses", give: "192.0.2.1", next: "192.0.2.2"},
+		{name: "IPv4 written as IPv6", give: "::ffff:192.0.2.1", next: "::ffff:192.0.2.2"},
+		{name: "IPv4 in both forms", give: "::ffff:192.0.2.1", next: "192.0.2.1", wantShared: true},
+		{name: "keys that are no address", give: "account:alice", next: "account:bob"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := NewLimiter()
+			for l.AllowIP(tt.give) {
+				continue
+			}
+			if got := !l.AllowIP(tt.next); got != tt.wantShared {
+				t.Errorf("%s shares the limit of %s: %v, want %v", tt.next, tt.give, got, tt.wantShared)
+			}
+		})
+	}
+}

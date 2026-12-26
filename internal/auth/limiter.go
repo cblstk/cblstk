@@ -2,6 +2,7 @@ package auth
 
 import (
 	"maps"
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -10,8 +11,8 @@ import (
 // successful login; each further lock lasts twice as long, up to
 // maxLockout. A successful login, or a day without attempts, starts the
 // username afresh.
-// Each client IP gets ipAttempts attempts per ipWindow, whatever the
-// usernames.
+// Each client IP, or IPv6 /64 network, gets ipAttempts attempts per ipWindow,
+// whatever the usernames.
 const (
 	maxAttempts  = 5
 	firstLockout = time.Minute
@@ -82,6 +83,16 @@ func (l *Limiter) Allow(username, ip string) bool {
 	return true
 }
 
+// AllowIP counts an attempt from ip that names no user, such as a passkey's,
+// and reports whether it may go ahead. It locks and unlocks no username.
+func (l *Limiter) AllowIP(ip string) bool {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.prune(now)
+	return l.countAttempt(ip, now)
+}
+
 // Succeeded records a successful login for username, clearing its attempts
 // and locks. The caller calls it only once every factor has passed.
 func (l *Limiter) Succeeded(username string) {
@@ -93,6 +104,7 @@ func (l *Limiter) Succeeded(username string) {
 // countAttempt counts an attempt from ip in its current window and reports
 // whether the window still has room.
 func (l *Limiter) countAttempt(ip string, now time.Time) bool {
+	ip = client(ip)
 	s, known := l.ips[ip]
 	if !known || !now.Before(s.windowStart.Add(ipWindow)) {
 		s = &ipState{windowStart: now}
@@ -100,6 +112,21 @@ func (l *Limiter) countAttempt(ip string, now time.Time) bool {
 	}
 	s.attempts++
 	return s.attempts <= ipAttempts
+}
+
+// client is what an attempt from ip counts against: ip itself, or its /64 for
+// IPv6, where one client has the whole network's addresses to choose from.
+func client(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip // a key that is no address, such as an account's
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	network, _ := addr.Prefix(64) // can't fail: an IPv6 address has 128 bits
+	return network.String()
 }
 
 // prune forgets, at most once per pruneEvery, usernames that are not locked

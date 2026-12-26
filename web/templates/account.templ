@@ -1,9 +1,10 @@
 package templates
 
-// Account is the logged-in user's account page: change the password, and
-// turn two-factor login on or off. Every change asks for the password.
+// Account is the logged-in user's account page: change the password, turn
+// two-factor login on or off, make recovery codes, and add and remove passkeys.
+// Every change asks for the password.
 templ Account(page AccountPage) {
-	@Layout("Account - Cobblestack", totpAssets(page.TOTP)) {
+	@Layout("Account - Cobblestack", accountAssets(page.TOTP)) {
 		<section class="settings" data-testid="settings">
 			<h1>Account</h1>
 			if page.Notice != "" {
@@ -12,6 +13,12 @@ templ Account(page AccountPage) {
 			if page.Error != "" {
 				<p class="error" role="alert" data-testid="account-error">{ page.Error }</p>
 			}
+			if len(page.RecoveryCodes) > 0 {
+				@newRecoveryCodes(page.RecoveryCodes)
+			}
+			if page.NewPasskey != "" {
+				@newPasskey(page.NewPasskey)
+			}
 			<h2>Password</h2>
 			<form method="post" action="/account/password">
 				<label>
@@ -19,7 +26,7 @@ templ Account(page AccountPage) {
 					<input type="password" name="current" autocomplete="current-password" required/>
 				</label>
 				if page.TOTP {
-					@codeField()
+					@anyCode()
 				}
 				<label>
 					New password <span class="hint">(12 to 256 characters)</span>
@@ -34,15 +41,19 @@ templ Account(page AccountPage) {
 			<h2>Two-factor login</h2>
 			if page.TOTP {
 				@totpOff()
+				@recovery(page.RecoveryLeft)
 			} else {
 				@totpOn(page.TOTPKey, page.TOTPURI)
 			}
+			@passkeys(page)
 		</section>
 	}
 }
 
-// totpAssets loads the QR code drawing while set-up is on the page.
-templ totpAssets(on bool) {
+// accountAssets loads the page's scripts: passkeys, and the QR code drawing
+// while two-factor set-up is on the page.
+templ accountAssets(on bool) {
+	@passkeyAssets()
 	if !on {
 		<script src="/static/vendor/qrcode-generator/qrcode.js" defer></script>
 		<script src="/static/js/totp.js" defer></script>
@@ -63,7 +74,11 @@ templ totpOn(key, uri string) {
 	<p>Key: <code class="totp-key" data-testid="totp-key">{ key }</code></p>
 	<form method="post" action="/account/totp/on">
 		<input type="hidden" name="secret" value={ key }/>
-		@passwordAndCode()
+		@passwordField()
+		<label>
+			Code from the app
+			<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required/>
+		</label>
 		<button type="submit">Turn on</button>
 	</form>
 }
@@ -72,24 +87,126 @@ templ totpOn(key, uri string) {
 templ totpOff() {
 	<p data-testid="totp-on">Two-factor login is on: every login needs a code from your app.</p>
 	<form method="post" action="/account/totp/off">
-		@passwordAndCode()
+		@passwordField()
+		@anyCode()
 		<button type="submit">Turn off</button>
 	</form>
 }
 
-// passwordAndCode are the fields that confirm a two-factor change.
-templ passwordAndCode() {
+// recovery says how many recovery codes are left, and makes new ones.
+templ recovery(left int) {
+	<h2>Recovery codes</h2>
+	<p>Each code logs you in once in place of a code from the app, for when you don't have your phone. The password is still needed.</p>
+	if left == 0 {
+		<p class="notice" data-testid="no-recovery-codes">You have no recovery codes: make some now, or only an admin can let you back in without your phone.</p>
+	} else {
+		<p>Recovery codes left: <strong data-testid="recovery-left">{ left }</strong></p>
+	}
+	<form method="post" action="/account/recovery">
+		@passwordField()
+		@anyCode()
+		<button type="submit">Make new codes</button>
+		<p class="hint">Making new codes ends the ones you have.</p>
+	</form>
+}
+
+// newRecoveryCodes shows codes, for the only time.
+templ newRecoveryCodes(codes []string) {
+	<div class="notice" data-testid="new-recovery-codes">
+		<p>These are your recovery codes. Keep them in a safe place that is not your phone: they are not shown again.</p>
+		<ul class="recovery-codes">
+			for _, code := range codes {
+				<li><code>{ code }</code></li>
+			}
+		</ul>
+	</div>
+}
+
+// passkeyAssets loads the script without which a page has no passkeys.
+templ passkeyAssets() {
+	<script src="/static/js/passkey.js" defer></script>
+}
+
+// newPasskey is the button that makes a passkey with options, once the
+// password has been checked.
+templ newPasskey(options string) {
+	<form method="post" action="/account/passkeys" class="notice" data-passkey data-passkey-new={ options } data-testid="new-passkey" hidden>
+		<p>One more step: your device makes the passkey. It asks for your PIN, fingerprint or face.</p>
+		<input type="hidden" name="answer"/>
+		<button type="submit">Create the passkey</button>
+		<p class="error" role="alert" hidden></p>
+	</form>
+}
+
+// passkeys lists the user's passkeys, to remove one, and starts to add one.
+templ passkeys(page AccountPage) {
+	<h2>Passkeys</h2>
+	<p>A passkey logs you in without your password or a code: your phone, computer or security key asks for its PIN, your fingerprint or your face.</p>
+	if len(page.Passkeys) > 0 {
+		<form method="post" action="/account/passkeys/remove" data-testid="passkeys">
+			for _, k := range page.Passkeys {
+				<label class="checkbox">
+					<input type="radio" name="passkey" value={ k.ID } required/>
+					<span>{ k.Name } <span class="hint">(added { k.Added }, last used { k.LastUsed })</span></span>
+				</label>
+			}
+			@passwordField()
+			if page.TOTP {
+				@anyCode()
+			}
+			<button type="submit">Remove the selected passkey</button>
+			<p class="hint">Remove it on the device too. Your other sessions end.</p>
+		</form>
+	}
+	if page.PasskeyHost == "" {
+		<p class="hint" data-testid="no-passkeys-here">
+			Passkeys don't work at this address. They need the panel's https address, with a name and not
+			an IP address, or http://localhost on the machine that runs it.
+		</p>
+	} else {
+		<form method="post" action="/account/passkeys/begin" data-passkey data-testid="add-passkey" hidden>
+			<label>
+				Name <span class="hint">(such as the device it is on)</span>
+				<input name="name" maxlength="64" autocomplete="off" required/>
+			</label>
+			@passwordField()
+			if page.TOTP {
+				@anyCode()
+			}
+			<button type="submit">Add a passkey</button>
+			<p class="hint">It works only at { page.PasskeyHost }: if the panel gets another name, add new ones there.</p>
+		</form>
+		<p class="hint" data-passkey-missing>To add one you need JavaScript and a browser that knows passkeys.</p>
+	}
+}
+
+// passwordField asks for the current password, to confirm a change.
+templ passwordField() {
 	<label>
 		Password
 		<input type="password" name="password" autocomplete="current-password" required/>
 	</label>
-	@codeField()
 }
 
-// codeField asks for a current code from the authenticator app.
-templ codeField() {
+// anyCode asks for a current code from the authenticator app, or for a
+// recovery code. Neither is required on its own, so the server says what is
+// missing.
+templ anyCode() {
 	<label>
 		Code from the app
-		<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required/>
+		<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"/>
 	</label>
+	@recoveryField(false)
+}
+
+// recoveryField asks for a recovery code, folded away unless open. The app's
+// code has a field of its own, so that phones show a number pad for it.
+templ recoveryField(open bool) {
+	<details open?={ open }>
+		<summary>Lost your phone?</summary>
+		<label>
+			Recovery code
+			<input name="recovery" autocomplete="off" autocapitalize="characters" spellcheck="false"/>
+		</label>
+	</details>
 }

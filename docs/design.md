@@ -1,4 +1,4 @@
-# Design - M0 to v0.7.4
+# Design - M0 to M8
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -22,10 +22,18 @@
 	docs/plans/v0.7.3.md
 - v0.7.4: switching mods off without removing them, updating everything at once, and updating the
 	modpack a server was made of; details in docs/plans/v0.7.4.md
+- M8: recovery codes and passkeys (v0.8.0), then logging in with Forgejo, Codeberg or Nextcloud
+	(v0.8.1); details in docs/plans/M8.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
-	disabled, created_at)  -- users are disabled, never deleted
+	disabled, has_password, created_at)  -- users are disabled, never deleted. has_password is 0
+	for an account that a login provider made (M8). oidc_sub was never used
+- recovery_codes(user_id, code_hash)  -- SHA-256; a used one is deleted (M8)
+- passkeys(id, user_id, name, credential_id, public_key, sign_count, backup_eligible, created_at,
+	last_used_at)  -- M8. backup_eligible: it can be synced; a login must say the same
+- oidc_providers(id, name, issuer, client_id, client_secret, make_accounts)  -- M8
+- oidc_links(user_id, provider_id, sub, name)  -- who a user is at a provider (M8)
 - sessions(token_hash, user_id, created_at, last_seen_at, expires_at)  -- SHA-256 of the token
 - servers(id, name, node_id, dir, jar, java_path, java_args, port, mem_limit_mb,
 	state, sleep_after_min, backup_every_h, backup_keep, loader, game_version, build,
@@ -53,7 +61,7 @@
 - Sessions: random 32-byte token in an HttpOnly, SameSite=Lax cookie (Secure behind
 	`-public-url`); 7 days idle, 30 days at most; a new token on every login
 - Logins are rate-limited per username (lockout doubling from 1 to 15 minutes) and per
-	client IP; every failure looks the same
+	client IP, or /64 network for IPv6; every failure looks the same
 - Permissions are decided in the panel only: every Service method the web calls takes the
 	acting user. No role on a server means 404; too weak a role means 403
 
@@ -75,6 +83,7 @@
 | change memory, port, Java path and arguments | | | | yes |
 | delete a server | | | | yes |
 | manage users | | | | yes |
+| add, change and remove login providers (M8) | | | | yes |
 | see that a new cblstk is out, turn the check for it off and on (v0.7.3) | | | | yes |
 
 - Exposure: loopback only by default. With `-public-url https://...` cblstk listens on any
@@ -88,6 +97,22 @@
 	`-socket-group`) that only the proxy can open and server units can't reach
 	(`InaccessiblePaths=`); a request on it counts against `X-Forwarded-For`. Over TCP
 	the limit stays
+
+## Other ways to log in (M8, details in docs/plans/M8.md)
+- The username and password always keeps working, so no device or provider that fails locks everyone out
+- **Recovery codes:** ten, made with two-factor login, each good once in place of the app's code. The
+	password is still needed
+- **Passkeys** log in alone, without username or code: user verification is required, so the device has asked
+	for a PIN or fingerprint. They are bound to the public URL's host name
+- **Providers** (OIDC: Forgejo, Codeberg, Nextcloud) are set up by an admin on a page, several at once.
+	A user links an account there with password and code; from then on that login asks for nothing more here.
+	Users are known by provider and `sub`, never by name or email
+- A provider may make accounts at the first login, if an admin ticks it: never an admin, no role on any
+	server, no password. A username that is taken is refused, never merged
+- Adding, removing and linking need the password and a code. An admin's password reset removes passkeys
+	and links too, but not the link of an account without a password
+- Challenges and states are single-use, expire, and are kept in memory. These logins count per IP in the
+	limiter, never against a username
 
 ## Runner interface (internal/runner)
 	type Runner interface {
@@ -281,7 +306,6 @@
 
 ## Later milestones (not now)
 In this order; each gets a plan before any code:
-- M8 logging in: OIDC (Forgejo), passkeys and recovery codes
 - M9 the Docker image
 - M10 off-site backups (such as S3 or rsync) and alerts (such as a webhook when a server crashes)
 

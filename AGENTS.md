@@ -32,7 +32,8 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 ### Layout
 - cmd/cblstk: entrypoint and subcommands (`all`, `server`, `user`, `version`, and
 	`run-server`, `run-files` and `set-limit`, which only a server's systemd units run)
-- internal/auth: passwords, TOTP, session tokens, the login limiter (pure functions)
+- internal/auth: passwords, TOTP, recovery codes, passkeys, session tokens, the login limiter (pure
+	functions); authtest is a passkey authenticator in software, for tests
 - internal/db: SQLite and its migrations
 - internal/panel: the control plane; the only place permissions are decided
 - internal/nodeapi: the panel-node contract (API, server states and their transitions)
