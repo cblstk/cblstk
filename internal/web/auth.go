@@ -48,6 +48,13 @@ type Accounts interface {
 	SetDisabled(ctx context.Context, by panel.Actor, id int64, disabled bool) error
 	SetAdmin(ctx context.Context, by panel.Actor, id int64, admin bool) error
 
+	// Login providers; the panel refuses these to anyone but an admin.
+	LoginProviders(ctx context.Context, by panel.Actor) ([]panel.LoginProvider, error)
+	NextLoginProvider(ctx context.Context, by panel.Actor) (int64, error)
+	AddLoginProvider(ctx context.Context, by panel.Actor, address string, st panel.ProviderSettings) (int64, error)
+	SetLoginProvider(ctx context.Context, by panel.Actor, id int64, st panel.ProviderSettings) error
+	RemoveLoginProvider(ctx context.Context, s panel.Session, id int64) error
+
 	// Server roles; the panel refuses these to anyone but the server's
 	// owners and admins.
 	Roles(ctx context.Context, by panel.Actor, serverID int64) ([]panel.Grant, error)
@@ -203,7 +210,7 @@ func (a *auth) renderLogin(w http.ResponseWriter, r *http.Request, status int, p
 		return
 	}
 	page.NoUsers = !has
-	_, page.Passkeys = a.site.passkeyOrigin(r.Host)
+	_, page.Passkeys = a.site.passkeyOrigin(r)
 	render(w, r, a.log, status, templates.Login(page))
 }
 

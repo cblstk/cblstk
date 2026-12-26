@@ -1,0 +1,89 @@
+package templates
+
+// Providers is where admins add, change and remove login providers.
+templ Providers(page ProvidersPage) {
+	@Layout("Login providers - Cobblestack", nil) {
+		<section class="settings" data-testid="providers">
+			<h1>Login providers</h1>
+			if page.Notice != "" {
+				<p class="notice" role="status" data-testid="admin-notice">{ page.Notice }</p>
+			}
+			if len(page.Problems) > 0 {
+				<ul class="error" role="alert">
+					for _, problem := range page.Problems {
+						<li data-testid="provider-problem">{ problem }</li>
+					}
+				</ul>
+			}
+			<p>
+				With a provider, users log in with the account they have there: Forgejo, Codeberg, or
+				Nextcloud with its app "OIDC Identity Provider". They link it on their Account page first.
+			</p>
+			for _, p := range page.Providers {
+				@provider(p)
+			}
+			<h2>Add a provider</h2>
+			<p>First make an OAuth2 application at the provider, with this callback address:</p>
+			<p><code class="address" data-testid="next-callback">{ page.NewCallback }</code></p>
+			<form method="post" action="/admin/providers">
+				<label>
+					Address <span class="hint">(such as https://codeberg.org; it can't be changed later)</span>
+					<input type="url" name="address" value={ page.New.Address } maxlength="255" autocomplete="off" required/>
+				</label>
+				@providerFields(page.New)
+				<button type="submit">Add provider</button>
+			</form>
+		</section>
+	}
+}
+
+// provider is one login provider, to change or remove.
+templ provider(p ProviderRow) {
+	<div data-testid="provider">
+		<h2>{ p.Name }</h2>
+		<p>Address: <code class="address">{ p.Address }</code></p>
+		<p>Callback address: <code class="address">{ p.Callback }</code></p>
+		<p>{ p.Links }</p>
+		<form method="post" action={ templ.URL(p.URL) }>
+			@providerFields(p.Form)
+			<button type="submit">Save</button>
+		</form>
+		<details>
+			<summary>Remove</summary>
+			<p>
+				This removes everyone's link to it and logs them out. Whoever has no password here can't log in
+				any more, until you give them one with "Reset password" on the Users page.
+			</p>
+			<form method="post" action={ templ.URL(p.URL + "/remove") }>
+				<button type="submit">Remove this provider</button>
+			</form>
+		</details>
+	</div>
+}
+
+// providerFields are what can be changed of a login provider. The secret that
+// is stored is never shown.
+templ providerFields(f ProviderForm) {
+	<label>
+		Name <span class="hint">(on the login button)</span>
+		<input name="name" value={ f.Name } maxlength="64" autocomplete="off" required/>
+	</label>
+	<label>
+		Client ID
+		<input name="client_id" value={ f.ClientID } maxlength="512" autocomplete="off" spellcheck="false" required/>
+	</label>
+	<label>
+		Client secret
+		if f.ID != 0 {
+			<span class="hint">(leave it empty to keep the one that is stored)</span>
+		}
+		<input type="password" name="client_secret" maxlength="512" autocomplete="off" required?={ f.ID == 0 }/>
+	</label>
+	<label class="checkbox">
+		<input type="checkbox" name="accounts" checked?={ f.MakesAccounts }/>
+		<span>
+			Make an account for everyone who logs in with it
+			<span class="hint">(without a role on any server; leave it off where anyone can register, as at Codeberg)</span>
+		</span>
+	</label>
+}

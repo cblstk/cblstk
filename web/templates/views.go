@@ -291,6 +291,35 @@ type UserRow struct {
 	ActionURL string // the user's actions are POSTed to ActionURL/<action>
 }
 
+// ProvidersPage is where admins set up login providers.
+type ProvidersPage struct {
+	Providers   []ProviderRow
+	New         ProviderForm
+	NewCallback string   // the callback address of the next provider added
+	Notice      string   // what the last change did
+	Problems    []string // why the last change failed
+}
+
+// ProviderRow is a login provider that is set up.
+type ProviderRow struct {
+	Name     string
+	Address  string
+	Callback string // what to register there
+	Links    string // how many users have linked an account there, as a sentence
+	URL      string // changes are POSTed to URL, and URL/remove removes it
+	Form     ProviderForm
+}
+
+// ProviderForm holds the values of a login provider's form, but for the client
+// secret, which is never shown.
+type ProviderForm struct {
+	ID            int64  // 0 for a new one
+	Address       string // of a new one: it can't be changed
+	Name          string
+	ClientID      string
+	MakesAccounts bool
+}
+
 type viewerKey struct{}
 
 // WithViewer returns ctx with the logged-in user, for the header of any

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	cblauth "git.h0stb3rry.org/cblstk/cblstk/internal/auth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
@@ -16,24 +15,22 @@ import (
 // a few passwords and codes, are smaller.
 const maxPasskeyForm = 32 << 10
 
-// passkeyOrigin is where a browser that sent host, which guard has let
-// through, can use passkeys: the public URL, or localhost without one. It
-// reports false for one that reaches the panel in any other way.
-func (s Site) passkeyOrigin(host string) (cblauth.PasskeyOrigin, bool) {
-	if !s.behindProxy() {
-		return cblauth.ParsePasskeyOrigin("http://" + strings.ToLower(host))
-	}
-	if !strings.EqualFold(host, s.Public.host) {
+// passkeyOrigin is where the browser that sent r, which guard has let through,
+// can use passkeys: the public URL, or localhost without one. It reports false
+// for one that reaches the panel in any other way.
+func (s Site) passkeyOrigin(r *http.Request) (cblauth.PasskeyOrigin, bool) {
+	origin, ok := s.origin(r)
+	if !ok {
 		return cblauth.PasskeyOrigin{}, false
 	}
-	return cblauth.ParsePasskeyOrigin(s.Public.String())
+	return cblauth.ParsePasskeyOrigin(origin)
 }
 
 // beginPasskeyLogin answers passkey.js with the options for
 // navigator.credentials.get, or with the text to show.
 func (a *auth) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	origin, ok := a.site.passkeyOrigin(r.Host)
+	origin, ok := a.site.passkeyOrigin(r)
 	if !ok {
 		http.Error(w, "Passkeys don't work at this address.", http.StatusNotFound)
 		return
@@ -82,7 +79,7 @@ func (a *account) beginPasskey(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	origin, ok := a.site.passkeyOrigin(r.Host)
+	origin, ok := a.site.passkeyOrigin(r)
 	if !ok {
 		http.Error(w, "passkeys don't work at this address", http.StatusNotFound)
 		return

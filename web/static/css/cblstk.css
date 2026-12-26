@@ -438,7 +438,8 @@ button:disabled {
 	fill: var(--qr-dark);
 }
 
-.totp-key {
+.totp-key,
+.address {
 	overflow-wrap: anywhere;
 }
 

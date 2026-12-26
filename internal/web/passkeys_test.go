@@ -72,7 +72,9 @@ func TestSitePasskeyOrigin(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			o, ok := tt.site.passkeyOrigin(tt.give)
+			req := httptest.NewRequest("GET", "/", nil)
+			req.Host = tt.give
+			o, ok := tt.site.passkeyOrigin(req)
 			if o.Host() != tt.want || ok != (tt.want != "") {
 				t.Errorf("passkeyOrigin(%q) = host %q, %v; want %q", tt.give, o.Host(), ok, tt.want)
 			}

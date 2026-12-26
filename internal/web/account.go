@@ -137,7 +137,7 @@ func (a *account) render(w http.ResponseWriter, r *http.Request, status int, pag
 // load fills in what every account page shows: the recovery codes left and the
 // passkeys.
 func (a *account) load(r *http.Request, page *templates.AccountPage) error {
-	if origin, ok := a.site.passkeyOrigin(r.Host); ok {
+	if origin, ok := a.site.passkeyOrigin(r); ok {
 		page.PasskeyHost = origin.Host()
 	}
 	s, _ := sessionFrom(r.Context())

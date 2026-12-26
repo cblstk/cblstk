@@ -55,6 +55,7 @@ type fakeAccounts struct {
 	codesLeftErr error // returned by RecoveryCodesLeft when set
 	passkeys     []panel.Passkey
 	passkeysErr  error // returned by Passkeys when set
+	providersErr error // returned by LoginProviders when set
 	grants       []panel.Grant
 	grantsErr    error       // returned by Roles when set
 	roleErr      error       // returned by GrantRole and RevokeRole when set
