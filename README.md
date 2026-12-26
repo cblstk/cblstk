@@ -21,14 +21,14 @@ What works today:
 - **Mods and packs:** find, install, update, switch off and remove mods, plugins and data packs
 	from [Modrinth](https://modrinth.com), choose a resource pack, and create a server from a
 	modpack and update it
-- **Users:** local accounts, two-factor login and per-server roles
+- **Users:** local accounts, two-factor login with recovery codes, passkeys, and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
 - **Running it:** on a systemd machine, such as a Raspberry Pi, each server is its own unit with
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
 	on loopback or on a Unix socket, behind a TLS reverse proxy
 
-Not there yet: OIDC login and a Docker image.
+Not there yet: logging in with Forgejo and other providers (OIDC), and a Docker image.
 
 ## Targets
 
@@ -173,15 +173,15 @@ go run ./cmd/cblstk user add -name alice -admin     # prints a generated passwor
 ```
 
 Passwords are generated (26 random characters) and shown once; change yours on the Account page, where
-you can also turn on two-factor login with an authenticator app. The same commands are the way
-back in when an admin is locked out:
+you can also turn on [two-factor login and add passkeys](#two-factor-login-and-passkeys). The same
+commands are the way back in when an admin is locked out:
 
 | Command | Does |
 |---|---|
 | `user add -name N [-admin]` | add a user, with a generated password |
 | `user list` | list users |
-| `user passwd -name N` | give a user a new generated password and end their sessions |
-| `user reset-totp -name N` | turn off a user's two-factor login |
+| `user passwd -name N` | give a user a new generated password, remove their passkeys and end their sessions |
+| `user reset-totp -name N` | turn off a user's two-factor login, which deletes their recovery codes |
 | `user disable -name N`, `user enable -name N` | disable a user (ending their sessions), or enable them |
 | `user grant -name N -server S -role R`, `user revoke -name N -server S` | give or take a role on a server |
 
@@ -204,6 +204,29 @@ give that user's shell.
 Admins see and do everything on every server, create and delete servers, change their memory,
 port and Java, grant and revoke owner, and manage users on the
 Users page. Users are disabled, never deleted, so the audit log keeps who did what.
+
+### Two-factor login and passkeys
+
+Both are on the Account page, and every change there asks for the password. The username and
+password always keep working, so no lost device locks anyone out for good.
+
+**Two-factor login** asks for a code from an authenticator app at every login. Turning it on also
+makes ten **recovery codes**, shown once: each works once in place of the app's code, under "Lost
+your phone?" at the login. Keep them somewhere that isn't the phone. The page says how many are
+left and makes new ones, which ends the old. If you turned two-factor login on before v0.8.0, make
+some now.
+
+**Passkeys** log you in without a username, password or code: the phone, computer or security key
+asks for its PIN, a fingerprint or a face instead. Good to know:
+
+- They need the panel's `https` [public URL](#behind-a-reverse-proxy) with a name, not an IP
+	address. Without a public URL they work at `http://localhost:8080`, but not at
+	`http://127.0.0.1:8080`
+- They belong to the panel's host name: if it gets another one, log in with the password and add
+	new ones
+- The page needs JavaScript and a browser from 2025 or later; in an older one the button isn't there
+- Lost the device? Remove its passkey on the Account page, which also ends your other sessions. An
+	admin's "Reset password" removes all of a user's passkeys
 
 ## Files and properties
 
