@@ -30,7 +30,8 @@
 	disabled, has_password, created_at)  -- users are disabled, never deleted. has_password is 0
 	for an account that a login provider made (M8). oidc_sub was never used
 - recovery_codes(user_id, code_hash)  -- SHA-256; a used one is deleted (M8)
-- passkeys(id, user_id, name, credential_id, public_key, sign_count, created_at, last_used_at)  -- M8
+- passkeys(id, user_id, name, credential_id, public_key, sign_count, backup_eligible, created_at,
+	last_used_at)  -- M8. backup_eligible: it can be synced; a login must say the same
 - oidc_providers(id, name, issuer, client_id, client_secret, make_accounts)  -- M8
 - oidc_links(user_id, provider_id, sub, name)  -- who a user is at a provider (M8)
 - sessions(token_hash, user_id, created_at, last_seen_at, expires_at)  -- SHA-256 of the token
