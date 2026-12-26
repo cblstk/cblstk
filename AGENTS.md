@@ -34,6 +34,8 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 	`run-server`, `run-files` and `set-limit`, which only a server's systemd units run)
 - internal/auth: passwords, TOTP, recovery codes, passkeys, session tokens, the login limiter (pure
 	functions); authtest is a passkey authenticator in software, for tests
+- internal/oidc: asking a login provider (Forgejo, Codeberg, Nextcloud) who someone is; oidctest is
+	such a provider in software, for tests
 - internal/db: SQLite and its migrations
 - internal/panel: the control plane; the only place permissions are decided
 - internal/nodeapi: the panel-node contract (API, server states and their transitions)

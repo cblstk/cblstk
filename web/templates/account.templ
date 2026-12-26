@@ -1,10 +1,11 @@
 package templates
 
 // Account is the logged-in user's account page: change the password, turn
-// two-factor login on or off, make recovery codes, and add and remove passkeys.
-// Every change asks for the password.
+// two-factor login on or off, make recovery codes, add and remove passkeys, and
+// link accounts at login providers. Every change asks for the password, so an
+// account without one is offered none.
 templ Account(page AccountPage) {
-	@Layout("Account - Cobblestack", accountAssets(page.TOTP)) {
+	@Layout("Account - Cobblestack", accountAssets(page)) {
 		<section class="settings" data-testid="settings">
 			<h1>Account</h1>
 			if page.Notice != "" {
@@ -19,42 +20,134 @@ templ Account(page AccountPage) {
 			if page.NewPasskey != "" {
 				@newPasskey(page.NewPasskey)
 			}
-			<h2>Password</h2>
-			<form method="post" action="/account/password">
-				<label>
-					Current password
-					<input type="password" name="current" autocomplete="current-password" required/>
-				</label>
-				if page.TOTP {
-					@anyCode()
-				}
-				<label>
-					New password <span class="hint">(12 to 256 characters)</span>
-					<input type="password" name="next" autocomplete="new-password" minlength="12" maxlength="256" required/>
-				</label>
-				<label>
-					New password again
-					<input type="password" name="again" autocomplete="new-password" minlength="12" maxlength="256" required/>
-				</label>
-				<button type="submit">Change password</button>
-			</form>
-			<h2>Two-factor login</h2>
-			if page.TOTP {
-				@totpOff()
-				@recovery(page.RecoveryLeft)
-			} else {
-				@totpOn(page.TOTPKey, page.TOTPURI)
+			if page.Continue.URL != "" {
+				<div class="notice" data-testid="continue-link">
+					<p>One more step: log in there with the account to link.</p>
+					<p><a class="button" href={ templ.URL(page.Continue.URL) }>Continue to { page.Continue.Name }</a></p>
+				</div>
 			}
-			@passkeys(page)
+			if page.NoPassword {
+				@noPassword(page)
+			} else {
+				@accountForms(page)
+			}
 		</section>
 	}
 }
 
-// accountAssets loads the page's scripts: passkeys, and the QR code drawing
-// while two-factor set-up is on the page.
-templ accountAssets(on bool) {
-	@passkeyAssets()
-	if !on {
+// noPassword says who logs the user in instead.
+templ noPassword(page AccountPage) {
+	<p data-testid="no-password">
+		if page.LoginBy == "" {
+			Your account has no password here and no linked account, so you can't log in again: ask an
+			admin for "Reset password".
+		} else {
+			Your account has no password here: { page.LoginBy } handles your login. If you want a password,
+			two-factor login or passkeys here, ask an admin for "Reset password".
+		}
+	</p>
+	@linkedAccounts(page.Linked)
+}
+
+// linkedAccounts lists what the user is called at each provider.
+templ linkedAccounts(list []LinkRow) {
+	<ul data-testid="linked-accounts">
+		for _, l := range list {
+			<li>@linkName(l)</li>
+		}
+	</ul>
+}
+
+templ linkName(l LinkRow) {
+	<span>
+		{ l.Name }
+		if l.As != "" {
+			<span class="hint">(as { l.As })</span>
+		}
+	</span>
+}
+
+// accountForms are the changes a user with a password can make.
+templ accountForms(page AccountPage) {
+	<h2>Password</h2>
+	<form method="post" action="/account/password">
+		<label>
+			Current password
+			<input type="password" name="current" autocomplete="current-password" required/>
+		</label>
+		if page.TOTP {
+			@anyCode()
+		}
+		<label>
+			New password <span class="hint">(12 to 256 characters)</span>
+			<input type="password" name="next" autocomplete="new-password" minlength="12" maxlength="256" required/>
+		</label>
+		<label>
+			New password again
+			<input type="password" name="again" autocomplete="new-password" minlength="12" maxlength="256" required/>
+		</label>
+		<button type="submit">Change password</button>
+	</form>
+	<h2>Two-factor login</h2>
+	if page.TOTP {
+		@totpOff()
+		@recovery(page.RecoveryLeft)
+	} else {
+		@totpOn(page.TOTPKey, page.TOTPURI)
+	}
+	@passkeys(page)
+	if len(page.Linked) + len(page.Linkable) > 0 {
+		@links(page)
+	}
+}
+
+// links lists the accounts linked at login providers, to remove one, and starts
+// to link one.
+templ links(page AccountPage) {
+	<h2>Other logins</h2>
+	<p>Link an account that you have at one of these, and it logs you in without your password or a code.</p>
+	if len(page.Linked) > 0 {
+		<form method="post" action="/account/providers/unlink">
+			for _, l := range page.Linked {
+				<label class="checkbox">
+					<input type="radio" name="provider" value={ l.ID } required/>
+					@linkName(l)
+				</label>
+			}
+			@passwordField()
+			if page.TOTP {
+				@anyCode()
+			}
+			<button type="submit">Remove the selected link</button>
+			<p class="hint">Your other sessions end.</p>
+		</form>
+	}
+	if page.LinkOnlyAt != "" {
+		<p class="hint">You can link an account only at { page.LinkOnlyAt }.</p>
+	} else if len(page.Linkable) > 0 {
+		<form method="post" action="/account/providers/link">
+			for _, l := range page.Linkable {
+				<label class="checkbox">
+					<input type="radio" name="provider" value={ l.ID } required checked?={ len(page.Linkable) == 1 }/>
+					@linkName(l)
+				</label>
+			}
+			@passwordField()
+			if page.TOTP {
+				@anyCode()
+			}
+			<button type="submit">Link an account</button>
+		</form>
+	}
+}
+
+// accountAssets loads the scripts of the forms on the page: passkeys, and the QR
+// code drawing while two-factor set-up is there.
+templ accountAssets(page AccountPage) {
+	if !page.NoPassword {
+		@passkeyAssets()
+	}
+	if page.TOTPKey != "" {
 		<script src="/static/vendor/qrcode-generator/qrcode.js" defer></script>
 		<script src="/static/js/totp.js" defer></script>
 	}

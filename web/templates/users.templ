@@ -5,6 +5,7 @@ package templates
 templ Users(page UsersPage) {
 	@Layout("Users - Cobblestack", nil) {
 		<h1>Users</h1>
+		<p><a href="/admin/providers">Login providers</a>: let users log in with Forgejo, Codeberg or Nextcloud.</p>
 		if page.Notice != "" {
 			<p class="notice" role="status" data-testid="admin-notice">
 				{ page.Notice }
@@ -47,7 +48,12 @@ templ Users(page UsersPage) {
 // userRow is one user and the actions on them.
 templ userRow(u UserRow) {
 	<tr data-testid="user-row">
-		<td>{ u.Username }</td>
+		<td>
+			{ u.Username }
+			if u.NoPassword {
+				<span class="hint">(no password)</span>
+			}
+		</td>
 		<td>{ yesNo(u.Admin) }</td>
 		<td>{ onOff(u.TOTP) }</td>
 		<td>

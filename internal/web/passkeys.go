@@ -3,8 +3,8 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
-	"strings"
 
 	cblauth "git.h0stb3rry.org/cblstk/cblstk/internal/auth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
@@ -16,24 +16,22 @@ import (
 // a few passwords and codes, are smaller.
 const maxPasskeyForm = 32 << 10
 
-// passkeyOrigin is where a browser that sent host, which guard has let
-// through, can use passkeys: the public URL, or localhost without one. It
-// reports false for one that reaches the panel in any other way.
-func (s Site) passkeyOrigin(host string) (cblauth.PasskeyOrigin, bool) {
-	if !s.behindProxy() {
-		return cblauth.ParsePasskeyOrigin("http://" + strings.ToLower(host))
-	}
-	if !strings.EqualFold(host, s.Public.host) {
+// passkeyOrigin is where the browser that sent r, which guard has let through,
+// can use passkeys: the public URL, or localhost without one. It reports false
+// for one that reaches the panel in any other way.
+func (s Site) passkeyOrigin(r *http.Request) (cblauth.PasskeyOrigin, bool) {
+	origin, ok := s.origin(r)
+	if !ok {
 		return cblauth.PasskeyOrigin{}, false
 	}
-	return cblauth.ParsePasskeyOrigin(s.Public.String())
+	return cblauth.ParsePasskeyOrigin(origin)
 }
 
 // beginPasskeyLogin answers passkey.js with the options for
 // navigator.credentials.get, or with the text to show.
 func (a *auth) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	origin, ok := a.site.passkeyOrigin(r.Host)
+	origin, ok := a.site.passkeyOrigin(r)
 	if !ok {
 		http.Error(w, "Passkeys don't work at this address.", http.StatusNotFound)
 		return
@@ -82,7 +80,7 @@ func (a *account) beginPasskey(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	origin, ok := a.site.passkeyOrigin(r.Host)
+	origin, ok := a.site.passkeyOrigin(r)
 	if !ok {
 		http.Error(w, "passkeys don't work at this address", http.StatusNotFound)
 		return
@@ -109,17 +107,13 @@ func (a *account) addPasskey(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, http.StatusOK, page, err)
 }
 
-func (a *account) removePasskey(w http.ResponseWriter, r *http.Request) {
-	s, form, ok := a.form(w, r)
-	if !ok {
-		return
+// formID is the id in form's field, or 0, which nothing has, if it is no number.
+func formID(form url.Values, field string) int64 {
+	id, err := strconv.ParseInt(form.Get(field), 10, 64)
+	if err != nil {
+		return 0
 	}
-	id, _ := strconv.ParseInt(form.Get("passkey"), 10, 64) // 0, which no passkey has, if it is no number
-	code, _ := secondFactor(form)
-	err := a.accounts.RemovePasskey(r.Context(), s, id, form.Get("password"), code)
-	page := accountPage(s.User, s.User.TOTP, "")
-	page.Notice = "Passkey removed. Your other sessions have ended."
-	a.render(w, r, http.StatusOK, page, err)
+	return id
 }
 
 // passkeyRows is list as the Account page shows it.

@@ -33,7 +33,7 @@ func (f *fakeAccounts) Users(_ context.Context, by panel.Actor) ([]panel.User, e
 	if !by.Admin {
 		return nil, panel.ErrForbidden
 	}
-	return []panel.User{alice, bob, carol}, nil
+	return []panel.User{alice, bob, carol, dave}, nil
 }
 
 func (f *fakeAccounts) CreateUser(_ context.Context, by panel.Actor, name string, admin bool) (panel.User, string, error) {
@@ -68,8 +68,8 @@ func TestAdminUsersPage(t *testing.T) {
 		t.Fatalf("status %d, Cache-Control %q; want 200 and no-store", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 	body := rec.Body.String()
-	if n := strings.Count(body, `data-testid="user-row"`); n != 3 {
-		t.Errorf("%d user rows, want 3", n)
+	if n := strings.Count(body, `data-testid="user-row"`); n != 4 {
+		t.Errorf("%d user rows, want 4", n)
 	}
 	wantBody(t, body,
 		"<title>Users - Cobblestack</title>",
@@ -149,7 +149,7 @@ func TestAdminActions(t *testing.T) {
 		{
 			name: "reset TOTP", givePath: "/admin/users/3/reset-totp", giveForm: url.Values{},
 			wantCode: http.StatusOK, wantChange: "reset-totp|1|3",
-			wantBody: "Turned two-factor login off for carol and ended their sessions. Any passkeys still work: Reset password removes them.",
+			wantBody: "Turned two-factor login off for carol and ended their sessions. Any passkeys and linked accounts still work: Reset password removes them.",
 		},
 		{
 			name: "make admin", givePath: "/admin/users/2/make-admin", giveForm: url.Values{},

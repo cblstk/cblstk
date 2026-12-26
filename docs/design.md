@@ -106,9 +106,11 @@
 	for a PIN or fingerprint. They are bound to the public URL's host name
 - **Providers** (OIDC: Forgejo, Codeberg, Nextcloud) are set up by an admin on a page, several at once.
 	A user links an account there with password and code; from then on that login asks for nothing more here.
-	Users are known by provider and `sub`, never by name or email
+	Users are known by provider and `sub`, never by name or email. Removing a provider ends the sessions
+	of the users who had linked it, but for the one it is removed in
 - A provider may make accounts at the first login, if an admin ticks it: never an admin, no role on any
-	server, no password. A username that is taken is refused, never merged
+	server, no password. A username that is taken is refused, never merged. Without a password the account
+	can't confirm any change to itself, until an admin's password reset gives it one
 - Adding, removing and linking need the password and a code. An admin's password reset removes passkeys
 	and links too, but not the link of an account without a password
 - Challenges and states are single-use, expire, and are kept in memory. These logins count per IP in the

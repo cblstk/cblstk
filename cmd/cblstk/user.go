@@ -133,7 +133,11 @@ func userPasswd(fs *flag.FlagSet) userAction {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "new password for %q, whose sessions and passkeys are gone\npassword: %s\n", u.Username, password)
+		gone := "sessions, passkeys and links to login providers"
+		if u.NoPassword {
+			gone = "sessions" // it had no passkeys, and keeps its link
+		}
+		fmt.Fprintf(stdout, "new password for %q, whose %s are gone\npassword: %s\n", u.Username, gone, password)
 		return nil
 	}
 }

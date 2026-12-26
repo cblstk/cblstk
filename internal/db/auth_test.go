@@ -33,6 +33,13 @@ func mustExec(t *testing.T, db *sql.DB, query string, args ...any) {
 const passkeyRow = `INSERT INTO passkeys (user_id, name, credential_id, public_key, sign_count, backup_eligible, created_at)
 	VALUES (?1, ?2, CAST(?3 AS BLOB), x'01', ?4, ?5, 'c')`
 
+// aProvider is login provider 1, and aLink links a user to a sub there.
+const (
+	aProvider = `INSERT INTO oidc_providers (name, issuer, client_id, client_secret) VALUES ('Forgejo', 'https://git.example', 'id', 's'); `
+	aLink     = `INSERT INTO oidc_links VALUES (?1, ?2, ?3, 'alice')`
+	bobToo    = `; INSERT INTO users (id, username, password_hash) VALUES (2, 'bob', 'h'); INSERT INTO oidc_links VALUES (2, 1, ?4, 'bob')`
+)
+
 func TestAuthSchemaConstraints(t *testing.T) {
 	token := strings.Repeat("t", 32)
 	tests := []struct {
@@ -67,6 +74,19 @@ func TestAuthSchemaConstraints(t *testing.T) {
 		{name: "passkey with too large a count", query: passkeyRow, args: []any{1, "phone", "id", 1 << 32, 1}, wantErr: true},
 		{name: "passkey synced flag 2", query: passkeyRow, args: []any{1, "phone", "id", 0, 2}, wantErr: true},
 		{name: "one passkey twice", query: passkeyRow + "; " + passkeyRow, args: []any{1, "phone", "id", 0, 1}, wantErr: true},
+		{name: "password flag 2", query: `UPDATE users SET has_password = 2 WHERE id = 1`, wantErr: true},
+		{name: "login provider", query: aProvider},
+		{name: "login provider with a name taken in another case", query: aProvider + `INSERT INTO oidc_providers (name, issuer, client_id, client_secret) VALUES ('FORGEJO', 'https://b.example', 'id', 's')`, wantErr: true},
+		{name: "login provider with an address taken", query: aProvider + `INSERT INTO oidc_providers (name, issuer, client_id, client_secret) VALUES ('b', 'https://git.example', 'id', 's')`, wantErr: true},
+		{name: "login provider without https", query: `INSERT INTO oidc_providers (name, issuer, client_id, client_secret) VALUES ('b', 'http://git.example', 'id', 's')`, wantErr: true},
+		{name: "login provider without a secret", query: `INSERT INTO oidc_providers (name, issuer, client_id, client_secret) VALUES ('b', 'https://git.example', 'id', '')`, wantErr: true},
+		{name: "link", query: aProvider + aLink, args: []any{1, 1, "42"}},
+		{name: "link of unknown user", query: aProvider + aLink, args: []any{99, 1, "42"}, wantErr: true},
+		{name: "link to unknown provider", query: aProvider + aLink, args: []any{1, 99, "42"}, wantErr: true},
+		{name: "link to nobody there", query: aProvider + aLink, args: []any{1, 1, ""}, wantErr: true},
+		{name: "second link to one provider", query: aProvider + aLink + `; INSERT INTO oidc_links VALUES (1, 1, '43', 'alice')`, args: []any{1, 1, "42"}, wantErr: true},
+		{name: "links of two users", query: aProvider + aLink + bobToo, args: []any{1, 1, "42", "43"}},
+		{name: "links of two users to one there", query: aProvider + aLink + bobToo, args: []any{1, 1, "42", "42"}, wantErr: true},
 		{name: "role", query: `INSERT INTO server_roles VALUES (1, 1, 'viewer')`},
 		{name: "unknown role", query: `INSERT INTO server_roles VALUES (1, 1, 'admin')`, wantErr: true},
 		{name: "role on unknown server", query: `INSERT INTO server_roles VALUES (1, 99, 'viewer')`, wantErr: true},
@@ -96,6 +116,16 @@ func TestAuthSchema_DeletingAUser(t *testing.T) {
 	}
 }
 
+func TestAuthSchema_RemovingALoginProvider(t *testing.T) {
+	db := authDB(t)
+	mustExec(t, db, aProvider+aLink, 1, 1, "42")
+	mustExec(t, db, `DELETE FROM oidc_providers`)
+	mustExec(t, db, `INSERT INTO oidc_providers (name, issuer, client_id, client_secret) VALUES ('b', 'https://b.example', 'id', 's')`)
+	if got := queryString(t, db, "SELECT (SELECT count(*) FROM oidc_links) || ' ' || id || ' ' || make_accounts FROM oidc_providers"); got != "0 2 0" {
+		t.Errorf("links left, the next provider's id and if it makes accounts = %q, want 0, 2 and 0", got)
+	}
+}
+
 func TestAuthSchema_AuditedUserCannotBeDeleted(t *testing.T) {
 	db := authDB(t)
 	mustExec(t, db, `INSERT INTO audit_log (user_id, action) VALUES (1, 'login')`)
@@ -106,9 +136,9 @@ func TestAuthSchema_AuditedUserCannotBeDeleted(t *testing.T) {
 
 func TestAuthSchema_Defaults(t *testing.T) {
 	db := authDB(t)
-	got := queryString(t, db, `SELECT is_admin || disabled || totp_last_step || coalesce(totp_secret, 'NULL') FROM users WHERE id = 1`)
-	if got != "000NULL" {
-		t.Errorf("new user is_admin, disabled, totp_last_step, totp_secret = %q, want 0, 0, 0, NULL", got)
+	got := queryString(t, db, `SELECT is_admin || disabled || has_password || totp_last_step || coalesce(totp_secret, 'NULL') FROM users WHERE id = 1`)
+	if got != "0010NULL" {
+		t.Errorf("new user is_admin, disabled, has_password, totp_last_step, totp_secret = %q, want 0, 0, 1, 0, NULL", got)
 	}
 	mustExec(t, db, `INSERT INTO audit_log (action) VALUES ('x')`)
 	if at := queryString(t, db, "SELECT at FROM audit_log"); !strings.HasSuffix(at, "Z") || len(at) != len("2026-01-01T00:00:00.000Z") {
@@ -135,8 +165,8 @@ func TestUpgradeFromV1(t *testing.T) {
 	if err := migrate(ctx, db, migrations.FS); err != nil {
 		t.Fatalf("migrate v1 -> current: %v", err)
 	}
-	if got := queryString(t, db, "PRAGMA user_version"); got != "9" {
-		t.Errorf("user_version = %s, want 9", got)
+	if got := queryString(t, db, "PRAGMA user_version"); got != "10" {
+		t.Errorf("user_version = %s, want 10", got)
 	}
 	if got := queryString(t, db, "SELECT (SELECT count(*) FROM servers) || ' ' || (SELECT count(*) FROM usage) || ' ' || (SELECT count(*) FROM users)"); got != "1 1 0" {
 		t.Errorf("servers, usage, users after the upgrade = %q, want %q", got, "1 1 0")

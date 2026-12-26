@@ -1,10 +1,12 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 
 	cblauth "git.h0stb3rry.org/cblstk/cblstk/internal/auth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
@@ -12,7 +14,8 @@ import (
 )
 
 // account serves the logged-in user's account page: password change,
-// two-factor login on and off, recovery codes and passkeys. Every change needs
+// two-factor login on and off, recovery codes, passkeys and links to login
+// providers. Every change needs
 // the current password, so a stolen session cannot take the account over.
 type account struct {
 	accounts Accounts
@@ -28,7 +31,9 @@ func (a *account) register(private *http.ServeMux) {
 	private.HandleFunc("POST /account/recovery", a.newRecoveryCodes)
 	private.HandleFunc("POST /account/passkeys/begin", a.beginPasskey)
 	private.HandleFunc("POST /account/passkeys", a.addPasskey)
-	private.HandleFunc("POST /account/passkeys/remove", a.removePasskey)
+	private.HandleFunc("POST /account/passkeys/remove", a.remove("passkey", Accounts.RemovePasskey, "Passkey removed. Your other sessions have ended."))
+	private.HandleFunc("POST /account/providers/link", a.beginLink)
+	private.HandleFunc("POST /account/providers/unlink", a.remove("provider", Accounts.Unlink, "Link removed. Your other sessions have ended."))
 }
 
 func (a *account) page(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +54,7 @@ func (a *account) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	code, _ := secondFactor(form)
 	err := a.accounts.ChangePassword(r.Context(), s, form.Get("current"), code, form.Get("next"))
-	page.Notice = "Password changed. Your other sessions have ended. Passkeys still work: remove any below that you do not know."
+	page.Notice = "Password changed. Your other sessions have ended. Passkeys and linked accounts still work: remove any below that you do not know."
 	a.render(w, r, http.StatusOK, page, err)
 }
 
@@ -98,6 +103,22 @@ func (a *account) newRecoveryCodes(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, http.StatusOK, page, err)
 }
 
+// remove handles a form that removes one of the user's ways to log in: the one
+// whose id is in field.
+func (a *account) remove(field string, do func(a Accounts, ctx context.Context, s panel.Session, id int64, password, code string) error, notice string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s, form, ok := a.form(w, r)
+		if !ok {
+			return
+		}
+		code, _ := secondFactor(form)
+		err := do(a.accounts, r.Context(), s, formID(form, field), form.Get("password"), code)
+		page := accountPage(s.User, s.User.TOTP, "")
+		page.Notice = notice
+		a.render(w, r, http.StatusOK, page, err)
+	}
+}
+
 // form reads an account form's body, answering 400 itself when it cannot.
 func (a *account) form(w http.ResponseWriter, r *http.Request) (panel.Session, url.Values, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxPasskeyForm)
@@ -117,7 +138,7 @@ func (a *account) render(w http.ResponseWriter, r *http.Request, status int, pag
 	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
 		page.Notice = ""
-		status, page.Error = accountError(err)
+		status, page.Error = explain(slices.Concat(accountErrors, providerErrors), err)
 		if status == http.StatusInternalServerError {
 			internalError(w, r, a.log, err)
 			return
@@ -134,10 +155,10 @@ func (a *account) render(w http.ResponseWriter, r *http.Request, status int, pag
 	render(w, r, a.log, status, templates.Account(page))
 }
 
-// load fills in what every account page shows: the recovery codes left and the
-// passkeys.
+// load fills in what every account page shows: the recovery codes left, the
+// passkeys and the login providers.
 func (a *account) load(r *http.Request, page *templates.AccountPage) error {
-	if origin, ok := a.site.passkeyOrigin(r.Host); ok {
+	if origin, ok := a.site.passkeyOrigin(r); ok {
 		page.PasskeyHost = origin.Host()
 	}
 	s, _ := sessionFrom(r.Context())
@@ -150,19 +171,36 @@ func (a *account) load(r *http.Request, page *templates.AccountPage) error {
 		page.RecoveryLeft = left
 	}
 	list, err := a.accounts.Passkeys(r.Context(), s)
+	if err != nil {
+		return err
+	}
 	page.Passkeys = passkeyRows(list)
-	return err
+	return a.loadProviders(r, page)
 }
 
-// accountErrors are the failures of an account change that the user can act
-// on.
-var accountErrors = []struct {
+// failure is an error that the user can act on, and how to answer it.
+type failure struct {
 	err     error
 	status  int
 	message string
-}{
-	{panel.ErrTooManyAttempts, http.StatusTooManyRequests, "Too many attempts: try again in a few minutes."},
+}
+
+// explain is the status and message for err, from the first of list that it is;
+// 500 and no message for one the user cannot act on.
+func explain(list []failure, err error) (int, string) {
+	for _, f := range list {
+		if errors.Is(err, f.err) {
+			return f.status, f.message
+		}
+	}
+	return http.StatusInternalServerError, ""
+}
+
+// accountErrors are the failures of an account change that the user can act
+// on, next to providerErrors.
+var accountErrors = []failure{
 	{panel.ErrWrongPassword, http.StatusBadRequest, "Wrong password."},
+	{panel.ErrNoPassword, http.StatusConflict, "Your account has no password to confirm that with: an admin can give it one."},
 	{panel.ErrWrongCode, http.StatusBadRequest, "Wrong or already used code."},
 	{cblauth.ErrPasswordRules, http.StatusBadRequest, "Use a password of 12 to 256 characters."},
 	{cblauth.ErrInvalidTOTPSecret, http.StatusBadRequest, "The set-up key is not valid: scan the new one."},
@@ -176,22 +214,12 @@ var accountErrors = []struct {
 	{panel.ErrNoSession, http.StatusUnauthorized, "Your session has ended: log in again."},
 }
 
-// accountError is the status and message for a failed account change;
-// 500 and no message for one the user cannot act on.
-func accountError(err error) (int, string) {
-	for _, e := range accountErrors {
-		if errors.Is(err, e.err) {
-			return e.status, e.message
-		}
-	}
-	return http.StatusInternalServerError, ""
-}
-
 // accountPage is u's account page with two-factor login on or off. With it
-// off, the page offers set-up with key, or with a new key if key is not one.
+// off, the page offers set-up with key, or with a new key if key is not one. An
+// account without a password is offered none, since it can't confirm it.
 func accountPage(u panel.User, totp bool, key string) templates.AccountPage {
-	page := templates.AccountPage{TOTP: totp}
-	if totp {
+	page := templates.AccountPage{TOTP: totp, NoPassword: u.NoPassword}
+	if totp || u.NoPassword {
 		return page
 	}
 	secret, err := cblauth.ParseTOTPSecret(key)

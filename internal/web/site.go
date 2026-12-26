@@ -38,6 +38,16 @@ func (s Site) behindProxy() bool {
 	return !s.Public.IsZero()
 }
 
+// origin is where browsers reach the panel, as a provider or a device knows it:
+// the public URL, or the address r came to without one. ok is false if r came
+// to another than that.
+func (s Site) origin(r *http.Request) (origin string, ok bool) {
+	if !s.behindProxy() {
+		return "http://" + strings.ToLower(r.Host), true
+	}
+	return s.Public.String(), strings.EqualFold(r.Host, s.Public.host)
+}
+
 // PublicURL is the https URL a TLS reverse proxy serves the panel on. The
 // zero value means there is none: the panel is reached on loopback only.
 type PublicURL struct {

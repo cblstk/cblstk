@@ -33,6 +33,8 @@ var (
 	// ErrWrongPassword means the current password given to confirm an
 	// account change is wrong.
 	ErrWrongPassword = errors.New("wrong password")
+	// ErrNoPassword means the account has no password to confirm a change with.
+	ErrNoPassword = errors.New("the account has no password; an admin can give it one")
 	// ErrWrongCode means a code, from the app or a recovery code, is wrong or
 	// was already used.
 	ErrWrongCode = errors.New("wrong or already used code")
@@ -110,8 +112,7 @@ func (a *Accounts) credentials(ctx context.Context, name string, valid bool) (cr
 	}
 	var c credentials
 	err := a.db.QueryRowContext(ctx, `SELECT `+userColumns+`, password_hash
-		FROM users WHERE username = ?`, name).Scan(
-		&c.user.ID, &c.user.Username, &c.user.Admin, &c.user.Disabled, &c.user.TOTP, &c.hash)
+		FROM users WHERE username = ?`, name).Scan(append(c.user.fields(), &c.hash)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return credentials{}, false, nil
 	}
@@ -194,8 +195,7 @@ func (a *Accounts) Session(ctx context.Context, token string) (Session, error) {
 	err := a.db.QueryRowContext(ctx, `SELECT `+userColumns+`, last_seen_at
 		FROM sessions JOIN users ON users.id = sessions.user_id
 		WHERE token_hash = ? AND disabled = 0 AND expires_at > ? AND last_seen_at > ?`,
-		hash, now.Format(timeFormat), now.Add(-sessionIdle).Format(timeFormat)).Scan(
-		&s.User.ID, &s.User.Username, &s.User.Admin, &s.User.Disabled, &s.User.TOTP, &lastSeen)
+		hash, now.Format(timeFormat), now.Add(-sessionIdle).Format(timeFormat)).Scan(append(s.User.fields(), &lastSeen)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNoSession
 	}
@@ -279,8 +279,12 @@ func (a *Accounts) checkPassword(ctx context.Context, u User, password string) e
 		return ErrTooManyAttempts
 	}
 	var hash string
-	if err := a.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, u.ID).Scan(&hash); err != nil {
+	var has bool
+	if err := a.db.QueryRowContext(ctx, `SELECT password_hash, has_password FROM users WHERE id = ?`, u.ID).Scan(&hash, &has); err != nil {
 		return err
+	}
+	if !has {
+		return ErrNoPassword
 	}
 	if utf8.RuneCountInString(password) > auth.MaxPasswordLength {
 		return ErrWrongPassword

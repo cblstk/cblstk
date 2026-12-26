@@ -240,7 +240,8 @@ table.servers th {
 	margin: 0;
 }
 
-button {
+button,
+a.button {
 	font: inherit;
 	color: var(--text);
 	background: var(--overlay);
@@ -248,6 +249,11 @@ button {
 	border-radius: 0.25rem;
 	padding: 0.25rem 1rem;
 	cursor: pointer;
+}
+
+a.button {
+	display: inline-block;
+	text-decoration: none;
 }
 
 button:disabled {
@@ -369,6 +375,7 @@ button:disabled {
 
 .login input:focus-visible,
 .login button:focus-visible,
+a.button:focus-visible,
 .settings input:focus-visible,
 .settings select:focus-visible,
 .settings button:focus-visible {
@@ -391,6 +398,7 @@ button:disabled {
 	background: var(--surface);
 	border-left: 3px solid var(--accent);
 	padding: 0.5rem 0.75rem;
+	overflow-wrap: anywhere;
 }
 
 .notice code {
@@ -438,7 +446,8 @@ button:disabled {
 	fill: var(--qr-dark);
 }
 
-.totp-key {
+.totp-key,
+.address {
 	overflow-wrap: anywhere;
 }
 

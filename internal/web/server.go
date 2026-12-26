@@ -38,8 +38,11 @@ func newHandler(site Site, p Panel, a Accounts, log *slog.Logger, recheck time.D
 	public, private := http.NewServeMux(), http.NewServeMux()
 	au.register(public, private)
 	(&pages{panel: p, accounts: a, auth: au, log: log, recheck: recheck}).register(private)
-	(&account{accounts: a, log: log, site: site}).register(private)
+	ac := &account{accounts: a, log: log, site: site}
+	ac.register(private)
+	(&providerLogin{auth: au, account: ac}).register(public)
 	(&admin{accounts: a, log: log}).register(private)
+	(&providers{accounts: a, log: log, site: site}).register(private)
 	public.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
 	public.Handle("/", au.require(private))
 	return guard(public, site)
