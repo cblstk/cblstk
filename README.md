@@ -21,14 +21,15 @@ What works today:
 - **Mods and packs:** find, install, update, switch off and remove mods, plugins and data packs
 	from [Modrinth](https://modrinth.com), choose a resource pack, and create a server from a
 	modpack and update it
-- **Users:** local accounts, two-factor login with recovery codes, passkeys, and per-server roles
+- **Users:** local accounts, two-factor login with recovery codes, passkeys, logging in with
+	Forgejo, Codeberg or Nextcloud, and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
 - **Running it:** on a systemd machine, such as a Raspberry Pi, each server is its own unit with
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
 	on loopback or on a Unix socket, behind a TLS reverse proxy
 
-Not there yet: logging in with Forgejo and other providers (OIDC), and a Docker image.
+Not there yet: a Docker image.
 
 ## Targets
 
@@ -180,7 +181,7 @@ commands are the way back in when an admin is locked out:
 |---|---|
 | `user add -name N [-admin]` | add a user, with a generated password |
 | `user list` | list users |
-| `user passwd -name N` | give a user a new generated password, remove their passkeys and end their sessions |
+| `user passwd -name N` | give a user a new generated password, remove their passkeys and links to login providers, and end their sessions |
 | `user reset-totp -name N` | turn off a user's two-factor login, which deletes their recovery codes |
 | `user disable -name N`, `user enable -name N` | disable a user (ending their sessions), or enable them |
 | `user grant -name N -server S -role R`, `user revoke -name N -server S` | give or take a role on a server |
@@ -227,6 +228,48 @@ asks for its PIN, a fingerprint or a face instead. Good to know:
 - The page needs JavaScript and a browser from 2025 or later; in an older one the button isn't there
 - Lost the device? Remove its passkey on the Account page, which also ends your other sessions. An
 	admin's "Reset password" removes all of a user's passkeys
+
+### Logging in with Forgejo, Codeberg or Nextcloud
+
+An admin can let users log in with an account they have elsewhere: Users page, **Login providers**.
+Several at once are fine, and each gets a button on the login page. The password keeps working, so if
+a provider is down, only its button fails. The machine that runs cblstk must reach the provider over
+`https`, and like passkeys this works only at the panel's
+[public URL](#behind-a-reverse-proxy), if it has one.
+
+1. Copy the callback address that the page shows under "Add a provider"
+2. Make an OAuth2 application at the provider, with that callback address:
+	- **Forgejo:** as any user, in Settings, Applications (`/user/settings/applications`), or for the
+	  whole instance, as its admin, at `/admin/applications`. Keep it a confidential client. The secret is
+	  shown only once
+	- **Codeberg** is a Forgejo: the same, at <https://codeberg.org/user/settings/applications>
+	- **Nextcloud** needs the app [OIDC Identity Provider](https://github.com/H2CK/oidc). Add a
+	  confidential client in Administration settings, in the app's own section, with RS256, its default,
+	  for signing
+3. Back on the page, enter the provider's address (such as `https://codeberg.org`), a name for the button,
+	and the client ID and secret
+
+If the page says that no login provider answers there, look at what the provider says of itself. It must
+be JSON, and its `issuer` the address you entered:
+
+```sh
+curl -L https://cloud.example/.well-known/openid-configuration
+```
+
+For Nextcloud, the web server has to pass that address on to
+`/index.php/.well-known/openid-configuration`, where the app answers.
+
+**Who gets in:** only users who have linked their account, on their Account page, with password and
+code. From then on that login asks for neither: the provider decides what it asks for. With "Make an
+account for everyone who logs in with it", anyone with an account there gets one here at the first login,
+which sees no server until someone gives it a role. **Leave that off where anyone can register, as at
+Codeberg.** A username that is taken here is never merged: that user links the two instead.
+
+An account made this way has no password, so its Account page can change nothing. An admin's "Reset
+password" gives it one, and keeps its link; for everyone else it removes their links.
+
+The address of a provider can't be changed later: remove it and add it again. Removing it removes
+everyone's link to it and logs them out. Whoever has no password then needs one from an admin.
 
 ## Files and properties
 
