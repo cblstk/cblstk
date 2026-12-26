@@ -79,6 +79,15 @@ func loginAnswer(t *testing.T, a *Accounts, device *authtest.Authenticator) []by
 	return answer
 }
 
+func parsedLogin(t *testing.T, a *Accounts, device *authtest.Authenticator) auth.PasskeyLoginAnswer {
+	t.Helper()
+	answer, err := auth.ParsePasskeyLogin(loginAnswer(t, a, device))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return answer
+}
+
 func lastAudit(t *testing.T, a *Accounts) string {
 	t.Helper()
 	return scalar(t, a.db, `SELECT coalesce(user_id, '') || '|' || action || '|' || detail FROM audit_log ORDER BY id DESC LIMIT 1`)
@@ -187,8 +196,13 @@ func TestPasskeyLogin_Refuses(t *testing.T) {
 			}
 		})
 	}
+	// What answers no challenge is not limited, so it must not fill the log.
+	rows := scalar(t, a.db, `SELECT count(*) FROM audit_log`)
 	if _, _, err := a.PasskeyLogin(t.Context(), []byte("{}")); !errors.Is(err, ErrBadLogin) {
 		t.Errorf("PasskeyLogin({}): %v, want ErrBadLogin", err)
+	}
+	if got := scalar(t, a.db, `SELECT count(*) FROM audit_log`); got != rows {
+		t.Errorf("%s audit rows after an unreadable answer, want still %s", got, rows)
 	}
 	if _, _, err := a.PasskeyLogin(t.Context(), loginAnswer(t, a, device)); err != nil {
 		t.Errorf("PasskeyLogin with nothing wrong: %v", err)
@@ -358,8 +372,8 @@ func TestPasskeyLogin_ChangedMeanwhile(t *testing.T) {
 	s, password := passkeyUser(t, a, "alice")
 	device := addPasskey(t, a, s, password, "phone")
 	device.Counter = 1
-	first, err1 := a.checkPasskey(t.Context(), loginAnswer(t, a, device))
-	copied, err2 := a.checkPasskey(t.Context(), loginAnswer(t, a, device))
+	first, err1 := a.checkPasskey(t.Context(), parsedLogin(t, a, device))
+	copied, err2 := a.checkPasskey(t.Context(), parsedLogin(t, a, device))
 	if err := errors.Join(err1, err2); err != nil {
 		t.Fatalf("checkPasskey: %v", err)
 	}
@@ -370,7 +384,7 @@ func TestPasskeyLogin_ChangedMeanwhile(t *testing.T) {
 		t.Errorf("startSession with a counter used meanwhile: %v, want ErrBadLogin", err)
 	}
 	device.Counter = 2
-	k, err := a.checkPasskey(t.Context(), loginAnswer(t, a, device))
+	k, err := a.checkPasskey(t.Context(), parsedLogin(t, a, device))
 	if err != nil {
 		t.Fatalf("checkPasskey: %v", err)
 	}

@@ -66,7 +66,12 @@ func (a *Accounts) BeginPasskeyLogin(site auth.PasskeyOrigin, clientIP string) (
 // again, and ErrBadLogin is every other failure; its text says why, for the
 // log.
 func (a *Accounts) PasskeyLogin(ctx context.Context, answer []byte) (string, Session, error) {
-	key, err := a.checkPasskey(ctx, answer)
+	parsed, err := auth.ParsePasskeyLogin(answer)
+	if err != nil {
+		// Not audited: it answers no challenge, so the limiter hasn't counted it.
+		return "", Session{}, fmt.Errorf("%w: %v", ErrBadLogin, err)
+	}
+	key, err := a.checkPasskey(ctx, parsed)
 	if errors.Is(err, auth.ErrBadPasskey) {
 		if err := inTx(ctx, a.db, func(tx *sql.Tx) error {
 			return audit(ctx, tx, Actor{UserID: key.user.ID}, "login_failed", "passkey")
@@ -97,11 +102,7 @@ type checkedPasskey struct {
 // checkPasskey returns the passkey that answer is signed with. Its request is
 // used up, whatever comes of it. An answer that proves nothing is
 // auth.ErrBadPasskey, with the passkey's user if it claims a known passkey.
-func (a *Accounts) checkPasskey(ctx context.Context, data []byte) (checkedPasskey, error) {
-	answer, err := auth.ParsePasskeyLogin(data)
-	if err != nil {
-		return checkedPasskey{}, err
-	}
+func (a *Accounts) checkPasskey(ctx context.Context, answer auth.PasskeyLoginAnswer) (checkedPasskey, error) {
 	request, ok := a.passkeyLogins.take(answer.Challenge(), a.now())
 	if !ok {
 		return checkedPasskey{}, ErrPasskeyExpired
@@ -109,7 +110,7 @@ func (a *Accounts) checkPasskey(ctx context.Context, data []byte) (checkedPasske
 	var found checkedPasskey
 	stored := auth.Passkey{CredentialID: answer.CredentialID()}
 	u := &found.user
-	err = a.db.QueryRowContext(ctx, `SELECT passkeys.id, name, public_key, sign_count, backup_eligible,
+	err := a.db.QueryRowContext(ctx, `SELECT passkeys.id, name, public_key, sign_count, backup_eligible,
 		users.id, username, is_admin, disabled, totp_secret IS NOT NULL
 		FROM passkeys JOIN users ON users.id = user_id WHERE credential_id = ?`, stored.CredentialID).Scan(
 		&found.id, &found.name, &stored.PublicKey, &stored.Counter, &stored.Synced,
