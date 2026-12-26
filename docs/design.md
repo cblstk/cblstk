@@ -61,7 +61,7 @@
 - Sessions: random 32-byte token in an HttpOnly, SameSite=Lax cookie (Secure behind
 	`-public-url`); 7 days idle, 30 days at most; a new token on every login
 - Logins are rate-limited per username (lockout doubling from 1 to 15 minutes) and per
-	client IP; every failure looks the same
+	client IP, or /64 network for IPv6; every failure looks the same
 - Permissions are decided in the panel only: every Service method the web calls takes the
 	acting user. No role on a server means 404; too weak a role means 403
 
