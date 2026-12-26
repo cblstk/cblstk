@@ -21,3 +21,11 @@ func TestText(t *testing.T) {
 		})
 	}
 }
+
+func TestOver(t *testing.T) {
+	for give, want := range map[Event]Event{Crashed: Runs, BackupFailed: BackupWorks, Test: Test} {
+		if got := give.Over(); got != want {
+			t.Errorf("%s is over with %s, want %s", give, got, want)
+		}
+	}
+}

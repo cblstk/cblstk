@@ -18,6 +18,17 @@ const (
 	Test         Event = "test"
 )
 
+// Over is the event that ends e, a failure. Every other event is its own.
+func (e Event) Over() Event {
+	switch e {
+	case Crashed:
+		return Runs
+	case BackupFailed:
+		return BackupWorks
+	}
+	return e
+}
+
 // Message is one alert.
 type Message struct {
 	Event    Event

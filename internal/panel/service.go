@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/alert"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
@@ -30,9 +31,11 @@ type Service struct {
 	loaders    Loaders
 	modrinth   *modrinth.Client
 	releases   *releaseWatch
+	alerts     *alerts
 	locks      serverLocks
 	log        *slog.Logger
 	background context.Context // ends when the service does; for what outlives a request
+	watching   context.Context // ends when the last state change is recorded; for alerts on their way
 	tasks      sync.WaitGroup  // what goes on in background
 	awaited    sync.Map        // the ids of servers whose modpack awaitPack waits for
 	done       chan struct{}
@@ -61,19 +64,20 @@ func New(ctx context.Context, db *sql.DB, node nodeapi.API, opts Options) (*Serv
 	}
 	s := &Service{
 		Store: NewStore(db), db: db, node: node, serversDir: opts.Servers, loaders: opts.Loaders, modrinth: modrinth.NewClient(),
-		releases: newReleaseWatch(opts.Releases, checkReleases, opts.Log),
-		log:      opts.Log, background: ctx, done: make(chan struct{}), now: time.Now, packPoll: time.Second,
+		releases: newReleaseWatch(opts.Releases, checkReleases, opts.Log), alerts: newAlerts(alert.NewClient(), opts.Log),
+		log: opts.Log, background: ctx, done: make(chan struct{}), now: time.Now, packPoll: time.Second,
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
+	s.watching = watchCtx
 	events := node.Watch(watchCtx)
 	if err := s.reconcile(ctx); err != nil {
 		cancel()
 		return nil, err
 	}
 	go func() {
-		defer cancel()
 		defer close(s.done)
 		s.consume(ctx, events)
+		cancel()
 		s.tasks.Wait()
 	}()
 	return s, nil
@@ -214,7 +218,7 @@ func activeServers(list []nodeapi.Status) map[int64]nodeapi.State {
 	return live
 }
 
-// consume records state changes one at a time, in order.
+// consume records state changes one at a time, in order, and reports them.
 func (s *Service) consume(ctx context.Context, events <-chan nodeapi.StateEvent) {
 	for {
 		select {
@@ -225,9 +229,11 @@ func (s *Service) consume(ctx context.Context, events <-chan nodeapi.StateEvent)
 				return
 			}
 			// A change already received is recorded even during shutdown.
-			if err := s.record(context.WithoutCancel(ctx), ev); err != nil {
+			ctx := context.WithoutCancel(ctx)
+			if err := s.record(ctx, ev); err != nil {
 				s.log.Error("record state change", "server_id", ev.ServerID, "to", ev.To, "err", err)
 			}
+			s.reportState(ctx, ev)
 		}
 	}
 }

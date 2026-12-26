@@ -142,12 +142,14 @@ func (s *Service) scheduleFailed(ctx context.Context, err error, server ...any) 
 	}
 }
 
-// scheduleOne does what sc's plan says for srv at now.
+// scheduleOne does what sc's plan says for srv at now, and reports how its
+// last scheduled backup went.
 func (s *Service) scheduleOne(ctx context.Context, srv Server, sc backupSchedule, now time.Time) error {
 	b, err := s.node.Backups(ctx, srv.ID)
 	if err != nil {
 		return err
 	}
+	s.reportBackup(ctx, srv.ID, b.Last)
 	due, prune := sc.plan(b, now)
 	var errs []error
 	if due {
