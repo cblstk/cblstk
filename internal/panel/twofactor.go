@@ -122,8 +122,7 @@ func replaceRecoveryCodes(ctx context.Context, tx *sql.Tx, id int64) ([]string, 
 }
 
 func deleteRecoveryCodes(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id = ?`, id)
-	return err
+	return exec(ctx, tx, `DELETE FROM recovery_codes WHERE user_id = ?`, id)
 }
 
 // removeTOTP turns two-factor login off for user id, whose recovery codes

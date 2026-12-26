@@ -193,7 +193,7 @@ func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (strin
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM passkeys WHERE user_id = ?`, id); err != nil {
+		if err := exec(ctx, tx, `DELETE FROM passkeys WHERE user_id = ?`, id); err != nil {
 			return err
 		}
 		if err := endSessions(ctx, tx, id); err != nil {
@@ -317,14 +317,12 @@ func keepAnAdmin(ctx context.Context, tx *sql.Tx, by Actor, u User) error {
 
 // endSessions logs user id out everywhere.
 func endSessions(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id)
-	return err
+	return exec(ctx, tx, `DELETE FROM sessions WHERE user_id = ?`, id)
 }
 
 // endOtherSessions logs s's user out everywhere but in s.
 func endOtherSessions(ctx context.Context, tx *sql.Tx, s Session) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`, s.User.ID, []byte(s.tokenHash))
-	return err
+	return exec(ctx, tx, `DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`, s.User.ID, []byte(s.tokenHash))
 }
 
 // audit records that by did action, on no server; detail names what it
@@ -344,6 +342,12 @@ func auditOn(ctx context.Context, tx *sql.Tx, by Actor, serverID int64, action, 
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO audit_log (user_id, server_id, action, detail) VALUES (?, ?, ?, ?)`,
 		user, server, action, detail)
+	return err
+}
+
+// exec runs a statement that may change any number of rows.
+func exec(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+	_, err := tx.ExecContext(ctx, query, args...)
 	return err
 }
 
