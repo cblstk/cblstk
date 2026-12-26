@@ -33,7 +33,7 @@ func (e Event) Over() Event {
 type Message struct {
 	Event    Event
 	Server   string // the server's name; "" for a Test
-	ExitCode int    // of a server that Crashed
+	ExitCode int    // of a server that Crashed; negative if a signal killed it
 	At       time.Time
 }
 
@@ -44,6 +44,9 @@ const title = "cblstk"
 func (m Message) Text() string {
 	switch m.Event {
 	case Crashed:
+		if m.ExitCode < 0 {
+			return m.Server + " crashed: its process was killed."
+		}
 		return fmt.Sprintf("%s crashed with exit code %d.", m.Server, m.ExitCode)
 	case Runs:
 		return m.Server + " runs again after its crash."

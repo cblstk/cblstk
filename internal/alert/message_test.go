@@ -8,6 +8,7 @@ func TestText(t *testing.T) {
 		want string
 	}{
 		{give: Message{Event: Crashed, Server: "survival", ExitCode: 137}, want: "survival crashed with exit code 137."},
+		{give: Message{Event: Crashed, Server: "survival", ExitCode: -1}, want: "survival crashed: its process was killed."},
 		{give: Message{Event: Runs, Server: "survival"}, want: "survival runs again after its crash."},
 		{give: Message{Event: BackupFailed, Server: "survival"}, want: "A scheduled backup of survival failed. cblstk's log says why, and it is tried again every minute."},
 		{give: Message{Event: BackupWorks, Server: "survival"}, want: "Scheduled backups of survival work again."},
