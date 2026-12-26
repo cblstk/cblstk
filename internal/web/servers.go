@@ -14,6 +14,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/alert"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -79,6 +80,12 @@ type Panel interface {
 	SetResourcePack(ctx context.Context, by panel.Actor, id int64, project, version modrinth.ID, require bool) error
 	RemoveResourcePack(ctx context.Context, by panel.Actor, id int64) error
 	CheckUpgrade(ctx context.Context, by panel.Actor, id int64, game string) (panel.UpgradeCheck, error)
+	AlertTargets(ctx context.Context, by panel.Actor) ([]panel.AlertTarget, error)
+	AddAlertTarget(ctx context.Context, by panel.Actor, name string, t alert.Target) error
+	RemoveAlertTarget(ctx context.Context, by panel.Actor, id int64) error
+	TestAlertTarget(ctx context.Context, by panel.Actor, id int64) error
+	FindAlertBot(ctx context.Context, by panel.Actor, token string) (panel.AlertBot, error)
+	AddAlertChat(ctx context.Context, by panel.Actor, code string) (panel.AlertBot, error)
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)
 	Channel(ctx context.Context, l loaders.Loader, game string) (loaders.Channel, error)

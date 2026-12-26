@@ -105,6 +105,10 @@ type fakePanel struct {
 	checkSet    []bool           // what SetReleaseCheck was asked for
 	checkSetErr error            // returned by it when set
 
+	targets    []panel.AlertTarget // what AlertTargets returns
+	targetsErr error
+	alertErr   error // returned by the changes to where alerts go when set
+
 	mu     sync.Mutex
 	actors []panel.Actor // who asked, every call
 }
