@@ -285,7 +285,7 @@ func TestLink(t *testing.T) {
 	if links, err := a.ProviderLinks(t.Context(), s); err != nil || fmt.Sprint(links) != "[{1 Forgejo true Alice}]" {
 		t.Errorf("ProviderLinks after = %v, %v; want Alice linked", links, err)
 	}
-	if list, err := a.LoginProviders(t.Context(), CLI); err != nil || list[0].Links != 1 {
+	if list, _, err := a.LoginProviders(t.Context(), CLI); err != nil || list[0].Links != 1 {
 		t.Errorf("LoginProviders = %+v, %v; want one link", list, err)
 	}
 

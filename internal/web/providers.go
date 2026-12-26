@@ -109,10 +109,9 @@ func (p *providers) render(w http.ResponseWriter, r *http.Request, notice string
 			page.New = typed
 		}
 	}
-	list, listErr := p.accounts.LoginProviders(r.Context(), actor(r))
-	next, nextErr := p.accounts.NextLoginProvider(r.Context(), actor(r))
-	if err := errors.Join(listErr, nextErr); err != nil {
-		fail(w, r, p.log, err)
+	list, next, listErr := p.accounts.LoginProviders(r.Context(), actor(r))
+	if listErr != nil {
+		fail(w, r, p.log, listErr)
 		return
 	}
 	origin, _ := p.site.origin(r)

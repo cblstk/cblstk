@@ -22,18 +22,11 @@ var (
 	codeberg = panel.LoginProvider{ID: 4, Name: "Codeberg", Issuer: "https://codeberg.org", ClientID: "client-4"}
 )
 
-func (f *fakeAccounts) LoginProviders(_ context.Context, by panel.Actor) ([]panel.LoginProvider, error) {
+func (f *fakeAccounts) LoginProviders(_ context.Context, by panel.Actor) ([]panel.LoginProvider, int64, error) {
 	if !by.Admin {
-		return nil, panel.ErrForbidden
+		return nil, 0, panel.ErrForbidden
 	}
-	return []panel.LoginProvider{codeberg, forgejo}, f.providersErr
-}
-
-func (f *fakeAccounts) NextLoginProvider(_ context.Context, by panel.Actor) (int64, error) {
-	if !by.Admin {
-		return 0, panel.ErrForbidden
-	}
-	return 5, nil
+	return []panel.LoginProvider{codeberg, forgejo}, 5, f.providersErr
 }
 
 func (f *fakeAccounts) AddLoginProvider(_ context.Context, by panel.Actor, address string, st panel.ProviderSettings) (int64, error) {

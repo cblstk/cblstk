@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -30,9 +31,9 @@ func (a *account) register(private *http.ServeMux) {
 	private.HandleFunc("POST /account/recovery", a.newRecoveryCodes)
 	private.HandleFunc("POST /account/passkeys/begin", a.beginPasskey)
 	private.HandleFunc("POST /account/passkeys", a.addPasskey)
-	private.HandleFunc("POST /account/passkeys/remove", a.removePasskey)
+	private.HandleFunc("POST /account/passkeys/remove", a.remove("passkey", Accounts.RemovePasskey, "Passkey removed. Your other sessions have ended."))
 	private.HandleFunc("POST /account/providers/link", a.beginLink)
-	private.HandleFunc("POST /account/providers/unlink", a.unlink)
+	private.HandleFunc("POST /account/providers/unlink", a.remove("provider", Accounts.Unlink, "Link removed. Your other sessions have ended."))
 }
 
 func (a *account) page(w http.ResponseWriter, r *http.Request) {
@@ -100,6 +101,22 @@ func (a *account) newRecoveryCodes(w http.ResponseWriter, r *http.Request) {
 	}
 	page.Notice = "You have new recovery codes. The old ones no longer work."
 	a.render(w, r, http.StatusOK, page, err)
+}
+
+// remove handles a form that removes one of the user's ways to log in: the one
+// whose id is in field.
+func (a *account) remove(field string, do func(a Accounts, ctx context.Context, s panel.Session, id int64, password, code string) error, notice string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s, form, ok := a.form(w, r)
+		if !ok {
+			return
+		}
+		code, _ := secondFactor(form)
+		err := do(a.accounts, r.Context(), s, formID(form, field), form.Get("password"), code)
+		page := accountPage(s.User, s.User.TOTP, "")
+		page.Notice = notice
+		a.render(w, r, http.StatusOK, page, err)
+	}
 }
 
 // form reads an account form's body, answering 400 itself when it cannot.

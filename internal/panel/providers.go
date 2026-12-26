@@ -81,43 +81,34 @@ func (st ProviderSettings) String() string {
 	return st.Name
 }
 
-// LoginProviders lists the login providers by name. Admins only.
-func (a *Accounts) LoginProviders(ctx context.Context, by Actor) ([]LoginProvider, error) {
+// LoginProviders lists the login providers by name, and returns the id that the
+// next new one gets. The callback address has it, and a provider wants that
+// address before it gives the client ID and secret that AddLoginProvider needs.
+// Admins only.
+func (a *Accounts) LoginProviders(ctx context.Context, by Actor) (list []LoginProvider, next int64, err error) {
 	if !by.Admin {
-		return nil, fmt.Errorf("login providers: %w", ErrForbidden)
+		return nil, 0, fmt.Errorf("login providers: %w", ErrForbidden)
 	}
 	rows, err := a.db.QueryContext(ctx, `SELECT id, name, issuer, client_id, make_accounts,
 		(SELECT count(*) FROM oidc_links WHERE provider_id = id) FROM oidc_providers ORDER BY name`)
 	if err != nil {
-		return nil, fmt.Errorf("login providers: %w", err)
+		return nil, 0, fmt.Errorf("login providers: %w", err)
 	}
 	defer rows.Close()
-	var list []LoginProvider
 	for rows.Next() {
 		var p LoginProvider
 		if err := rows.Scan(&p.ID, &p.Name, &p.Issuer, &p.ClientID, &p.MakesAccounts, &p.Links); err != nil {
-			return nil, fmt.Errorf("login providers: %w", err)
+			return nil, 0, fmt.Errorf("login providers: %w", err)
 		}
 		list = append(list, p)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("login providers: %w", err)
+		return nil, 0, fmt.Errorf("login providers: %w", err)
 	}
-	return list, nil
-}
-
-// NextLoginProvider returns the id that the next new login provider gets. The
-// callback address has it, and a provider wants that address before it gives
-// the client ID and secret that AddLoginProvider needs. Admins only.
-func (a *Accounts) NextLoginProvider(ctx context.Context, by Actor) (int64, error) {
-	if !by.Admin {
-		return 0, fmt.Errorf("next login provider: %w", ErrForbidden)
+	if err := a.db.QueryRowContext(ctx, `SELECT coalesce(max(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'oidc_providers'`).Scan(&next); err != nil {
+		return nil, 0, fmt.Errorf("login providers: %w", err)
 	}
-	var id int64
-	if err := a.db.QueryRowContext(ctx, `SELECT coalesce(max(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'oidc_providers'`).Scan(&id); err != nil {
-		return 0, fmt.Errorf("next login provider: %w", err)
-	}
-	return id, nil
+	return list, next, nil
 }
 
 // AddLoginProvider adds the provider at address, after asking it who it is, and

@@ -55,8 +55,7 @@ type Accounts interface {
 	SetAdmin(ctx context.Context, by panel.Actor, id int64, admin bool) error
 
 	// Login providers; the panel refuses these to anyone but an admin.
-	LoginProviders(ctx context.Context, by panel.Actor) ([]panel.LoginProvider, error)
-	NextLoginProvider(ctx context.Context, by panel.Actor) (int64, error)
+	LoginProviders(ctx context.Context, by panel.Actor) (list []panel.LoginProvider, next int64, err error)
 	AddLoginProvider(ctx context.Context, by panel.Actor, address string, st panel.ProviderSettings) (int64, error)
 	SetLoginProvider(ctx context.Context, by panel.Actor, id int64, st panel.ProviderSettings) error
 	RemoveLoginProvider(ctx context.Context, s panel.Session, id int64) error

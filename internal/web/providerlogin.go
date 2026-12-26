@@ -197,18 +197,6 @@ func (a *account) linked(w http.ResponseWriter, r *http.Request, provider string
 	a.render(w, r, http.StatusOK, page, err)
 }
 
-func (a *account) unlink(w http.ResponseWriter, r *http.Request) {
-	s, form, ok := a.form(w, r)
-	if !ok {
-		return
-	}
-	code, _ := secondFactor(form)
-	err := a.accounts.Unlink(r.Context(), s, formID(form, "provider"), form.Get("password"), code)
-	page := accountPage(s.User, s.User.TOTP, "")
-	page.Notice = "Link removed. Your other sessions have ended."
-	a.render(w, r, http.StatusOK, page, err)
-}
-
 // loadProviders fills in the providers, with what the user has linked there.
 func (a *account) loadProviders(r *http.Request, page *templates.AccountPage) error {
 	s, _ := sessionFrom(r.Context())

@@ -107,18 +107,6 @@ func (a *account) addPasskey(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, http.StatusOK, page, err)
 }
 
-func (a *account) removePasskey(w http.ResponseWriter, r *http.Request) {
-	s, form, ok := a.form(w, r)
-	if !ok {
-		return
-	}
-	code, _ := secondFactor(form)
-	err := a.accounts.RemovePasskey(r.Context(), s, formID(form, "passkey"), form.Get("password"), code)
-	page := accountPage(s.User, s.User.TOTP, "")
-	page.Notice = "Passkey removed. Your other sessions have ended."
-	a.render(w, r, http.StatusOK, page, err)
-}
-
 // formID is the id in form's field, or 0, which nothing has, if it is no number.
 func formID(form url.Values, field string) int64 {
 	id, err := strconv.ParseInt(form.Get(field), 10, 64)
