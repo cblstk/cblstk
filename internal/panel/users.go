@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/auth"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/oidc"
 )
 
 var (
@@ -48,11 +49,16 @@ type User struct {
 	Admin    bool
 	Disabled bool
 	TOTP     bool // two-factor login is on
+	// NoPassword: a login provider's login made the account, and no admin has
+	// given it a password since. It can't confirm any change to itself.
+	NoPassword bool
 }
 
 // usernamePattern is a canonical username: lower case, so that a name
-// typed in any case finds the same account.
+// typed in any case finds the same account. It has at most maxUsername bytes.
 var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,31}$`)
+
+const maxUsername = 32
 
 // canonicalUsername returns name in lower case and whether it is a valid
 // username.
@@ -71,8 +77,14 @@ type Accounts struct {
 	// passkeyLogins and newPasskeys wait for a browser's answer, by challenge.
 	passkeyLogins pending[auth.PasskeyRequest]
 	newPasskeys   pending[newPasskey]
+	oidc          oidc.Client
+	// providerLogins and providerLinks wait for a browser to come back from a
+	// login provider, by state.
+	providerLogins pending[atProvider]
+	providerLinks  pending[atProvider]
 	// dummy is the hash an unknown username is checked against: a valid
 	// hash with the default parameters, so it costs what a real one does.
+	// Nobody knows its password, so an account without one gets it too.
 	dummy string
 }
 
@@ -91,11 +103,11 @@ func NewAccounts(ctx context.Context, database *sql.DB) (*Accounts, error) {
 }
 
 // userColumns are what User.fields reads, of the table users.
-const userColumns = `users.id, username, is_admin, disabled, totp_secret IS NOT NULL`
+const userColumns = `users.id, username, is_admin, disabled, totp_secret IS NOT NULL, has_password = 0`
 
 // fields are where to scan userColumns to.
 func (u *User) fields() []any {
-	return []any{&u.ID, &u.Username, &u.Admin, &u.Disabled, &u.TOTP}
+	return []any{&u.ID, &u.Username, &u.Admin, &u.Disabled, &u.TOTP, &u.NoPassword}
 }
 
 // Users lists every user by name. Admins only.
@@ -187,13 +199,14 @@ func insertUser(ctx context.Context, tx *sql.Tx, u *User, hash string) error {
 	if taken {
 		return ErrUsernameTaken
 	}
-	return tx.QueryRowContext(ctx, `INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, ?) RETURNING id`,
-		u.Username, hash, u.Admin).Scan(&u.ID)
+	return tx.QueryRowContext(ctx, `INSERT INTO users (username, password_hash, is_admin, has_password) VALUES (?, ?, ?, ?) RETURNING id`,
+		u.Username, hash, u.Admin, !u.NoPassword).Scan(&u.ID)
 }
 
 // ResetPassword gives user id a new generated password, which it returns,
-// removes the user's passkeys and ends all of their sessions, so that nobody
-// stays in by an old way. Admins only.
+// removes the user's passkeys and links to login providers and ends all of
+// their sessions, so that nobody stays in by an old way. Only an account that
+// had no password keeps its link: it may be all its user has. Admins only.
 func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (string, error) {
 	if !by.Admin { // before hashing, which takes 64 MiB and a slot logins share
 		return "", fmt.Errorf("reset password of user %d: %w", id, ErrForbidden)
@@ -203,10 +216,13 @@ func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (strin
 		return "", fmt.Errorf("reset password of user %d: %w", id, err)
 	}
 	err = a.change(ctx, by, id, "reset password", func(tx *sql.Tx, u User) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, has_password = 1 WHERE id = ?`, hash, id); err != nil {
 			return err
 		}
 		if err := exec(ctx, tx, `DELETE FROM passkeys WHERE user_id = ?`, id); err != nil {
+			return err
+		}
+		if err := exec(ctx, tx, `DELETE FROM oidc_links WHERE user_id = ? AND NOT ?`, id, u.NoPassword); err != nil {
 			return err
 		}
 		if err := endSessions(ctx, tx, id); err != nil {

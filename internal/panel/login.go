@@ -33,6 +33,8 @@ var (
 	// ErrWrongPassword means the current password given to confirm an
 	// account change is wrong.
 	ErrWrongPassword = errors.New("wrong password")
+	// ErrNoPassword means the account has no password to confirm a change with.
+	ErrNoPassword = errors.New("the account has no password; an admin can give it one")
 	// ErrWrongCode means a code, from the app or a recovery code, is wrong or
 	// was already used.
 	ErrWrongCode = errors.New("wrong or already used code")
@@ -277,8 +279,12 @@ func (a *Accounts) checkPassword(ctx context.Context, u User, password string) e
 		return ErrTooManyAttempts
 	}
 	var hash string
-	if err := a.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, u.ID).Scan(&hash); err != nil {
+	var has bool
+	if err := a.db.QueryRowContext(ctx, `SELECT password_hash, has_password FROM users WHERE id = ?`, u.ID).Scan(&hash, &has); err != nil {
 		return err
+	}
+	if !has {
+		return ErrNoPassword
 	}
 	if utf8.RuneCountInString(password) > auth.MaxPasswordLength {
 		return ErrWrongPassword
