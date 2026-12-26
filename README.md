@@ -229,7 +229,8 @@ asks for its PIN, a fingerprint or a face instead. Good to know:
 	new ones
 - The page needs JavaScript and a browser from 2025 or later; in an older one the button isn't there
 - Lost the device? Remove its passkey on the Account page, which also ends your other sessions. An
-	admin's "Reset password" removes all of a user's passkeys
+	admin's "Reset password" removes all of a user's passkeys, and the browsers they get
+	[alerts](#alerts) in
 
 ### Logging in with Forgejo, Codeberg or Nextcloud
 

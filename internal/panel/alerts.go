@@ -16,7 +16,8 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 )
 
-// botExpires is how long a Telegram bot waits for its chat to be found.
+// botExpires is how long a Telegram bot waits, since the last look, for its chat
+// to be found.
 const botExpires = time.Hour
 
 // Errors of where alerts go.

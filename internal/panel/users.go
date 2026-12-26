@@ -204,9 +204,10 @@ func insertUser(ctx context.Context, tx *sql.Tx, u *User, hash string) error {
 }
 
 // ResetPassword gives user id a new generated password, which it returns,
-// removes the user's passkeys and links to login providers and ends all of
-// their sessions, so that nobody stays in by an old way. Only an account that
-// had no password keeps its link: it may be all its user has. Admins only.
+// removes the user's passkeys, links to login providers and browsers that get
+// alerts, and ends all of their sessions, so that nobody stays in by an old
+// way. Only an account that had no password keeps its link: it may be all its
+// user has. Admins only.
 func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (string, error) {
 	if !by.Admin { // before hashing, which takes 64 MiB and a slot logins share
 		return "", fmt.Errorf("reset password of user %d: %w", id, ErrForbidden)
@@ -219,13 +220,7 @@ func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (strin
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, has_password = 1 WHERE id = ?`, hash, id); err != nil {
 			return err
 		}
-		if err := exec(ctx, tx, `DELETE FROM passkeys WHERE user_id = ?`, id); err != nil {
-			return err
-		}
-		if err := exec(ctx, tx, `DELETE FROM oidc_links WHERE user_id = ? AND NOT ?`, id, u.NoPassword); err != nil {
-			return err
-		}
-		if err := endSessions(ctx, tx, id); err != nil {
+		if err := closeOldWays(ctx, tx, u); err != nil {
 			return err
 		}
 		return audit(ctx, tx, by, "password_reset", u.Username)
@@ -234,6 +229,16 @@ func (a *Accounts) ResetPassword(ctx context.Context, by Actor, id int64) (strin
 		return "", err
 	}
 	return password, nil
+}
+
+// closeOldWays removes what whoever was in u's account may have left there.
+func closeOldWays(ctx context.Context, tx *sql.Tx, u User) error {
+	return errors.Join(
+		exec(ctx, tx, `DELETE FROM passkeys WHERE user_id = ?`, u.ID),
+		exec(ctx, tx, `DELETE FROM oidc_links WHERE user_id = ? AND NOT ?`, u.ID, u.NoPassword),
+		exec(ctx, tx, `DELETE FROM push_browsers WHERE user_id = ?`, u.ID),
+		endSessions(ctx, tx, u.ID),
+	)
 }
 
 // ResetTOTP turns two-factor login off for user id, for a user who lost

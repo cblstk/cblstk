@@ -207,3 +207,24 @@ func TestAlertWithoutBrowsers(t *testing.T) {
 		}
 	})
 }
+
+// A new password for an account that someone else may have been in also ends
+// what that person set up to be told.
+func TestResetPassword_ForgetsBrowsers(t *testing.T) {
+	f := newFixture(t, seedDemo, seedAccess)
+	for id, host := range map[int64]string{1: "a.example", 2: "b.example"} {
+		if err := f.svc.AddAlertBrowser(t.Context(), Actor{UserID: id, Admin: true}, "phone", aBrowser(t, host)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := NewAccounts(t.Context(), f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ResetPassword(t.Context(), CLI, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, f.db, `SELECT group_concat(user_id) FROM push_browsers`); got != "2" {
+		t.Errorf("browsers of users %q are left, want only the other user's", got)
+	}
+}
