@@ -95,7 +95,7 @@ func TestAccountPage(t *testing.T) {
 	rec, _ = request(handlerWith(a), "GET", "/account", carolToken, nil, nil)
 	body = rec.Body.String()
 	wantBody(t, body, `action="/account/totp/off"`, `data-testid="totp-on"`, `action="/account/recovery"`)
-	if code, recovery := strings.Count(body, `name="code"`), strings.Count(body, `name="recovery"`); code != 3 || recovery != 3 {
+	if code, recovery := strings.Count(body, `name="code"`), strings.Count(body, `name="recovery"`); code != 4 || recovery != 4 {
 		t.Errorf("with TOTP on, %d code and %d recovery fields, want one of both on each form", code, recovery)
 	}
 	if strings.Contains(body, "data-otpauth") || strings.Contains(body, `name="secret"`) {
@@ -274,7 +274,7 @@ func TestAccountTOTPAfterChanges(t *testing.T) {
 }
 
 func TestAccountForms_Refused(t *testing.T) {
-	big := url.Values{"current": {strings.Repeat("x", maxAccountForm)}}
+	big := url.Values{"current": {strings.Repeat("x", maxPasskeyForm)}}
 	for _, path := range []string{"/account/password", "/account/totp/on", "/account/totp/off", "/account/recovery"} {
 		a := &fakeAccounts{}
 		if rec, _ := request(handlerWith(a), "POST", path, goodToken, big, nil); rec.Code != http.StatusBadRequest || len(a.changes) != 0 {

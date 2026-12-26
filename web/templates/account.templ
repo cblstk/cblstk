@@ -1,10 +1,10 @@
 package templates
 
 // Account is the logged-in user's account page: change the password, turn
-// two-factor login on or off, and make recovery codes. Every change asks for
-// the password.
+// two-factor login on or off, make recovery codes, and add and remove passkeys.
+// Every change asks for the password.
 templ Account(page AccountPage) {
-	@Layout("Account - Cobblestack", totpAssets(page.TOTP)) {
+	@Layout("Account - Cobblestack", accountAssets(page.TOTP)) {
 		<section class="settings" data-testid="settings">
 			<h1>Account</h1>
 			if page.Notice != "" {
@@ -15,6 +15,9 @@ templ Account(page AccountPage) {
 			}
 			if len(page.RecoveryCodes) > 0 {
 				@newRecoveryCodes(page.RecoveryCodes)
+			}
+			if page.NewPasskey != "" {
+				@newPasskey(page.NewPasskey)
 			}
 			<h2>Password</h2>
 			<form method="post" action="/account/password">
@@ -42,12 +45,15 @@ templ Account(page AccountPage) {
 			} else {
 				@totpOn(page.TOTPKey, page.TOTPURI)
 			}
+			@passkeys(page)
 		</section>
 	}
 }
 
-// totpAssets loads the QR code drawing while set-up is on the page.
-templ totpAssets(on bool) {
+// accountAssets loads the page's scripts: passkeys, and the QR code drawing
+// while two-factor set-up is on the page.
+templ accountAssets(on bool) {
+	@passkeyAssets()
 	if !on {
 		<script src="/static/vendor/qrcode-generator/qrcode.js" defer></script>
 		<script src="/static/js/totp.js" defer></script>
@@ -114,6 +120,64 @@ templ newRecoveryCodes(codes []string) {
 			}
 		</ul>
 	</div>
+}
+
+// passkeyAssets loads the script without which a page has no passkeys.
+templ passkeyAssets() {
+	<script src="/static/js/passkey.js" defer></script>
+}
+
+// newPasskey is the button that makes a passkey with options, once the
+// password has been checked.
+templ newPasskey(options string) {
+	<form method="post" action="/account/passkeys" class="notice" data-passkey data-passkey-new={ options } data-testid="new-passkey" hidden>
+		<p>One more step: your device makes the passkey. It asks for your PIN, fingerprint or face.</p>
+		<input type="hidden" name="answer"/>
+		<button type="submit">Create the passkey</button>
+		<p class="error" role="alert" hidden></p>
+	</form>
+}
+
+// passkeys lists the user's passkeys, to remove one, and starts to add one.
+templ passkeys(page AccountPage) {
+	<h2>Passkeys</h2>
+	<p>A passkey logs you in without your password or a code: your phone, computer or security key asks for its PIN, your fingerprint or your face.</p>
+	if len(page.Passkeys) > 0 {
+		<form method="post" action="/account/passkeys/remove" data-testid="passkeys">
+			for _, k := range page.Passkeys {
+				<label class="checkbox">
+					<input type="radio" name="passkey" value={ k.ID } required/>
+					<span>{ k.Name } <span class="hint">(added { k.Added }, last used { k.LastUsed })</span></span>
+				</label>
+			}
+			@passwordField()
+			if page.TOTP {
+				@anyCode()
+			}
+			<button type="submit">Remove the selected passkey</button>
+			<p class="hint">Remove it on the device too. Your other sessions end.</p>
+		</form>
+	}
+	if page.PasskeyHost == "" {
+		<p class="hint" data-testid="no-passkeys-here">
+			Passkeys don't work at this address. They need the panel's https address, with a name and not
+			an IP address, or http://localhost on the machine that runs it.
+		</p>
+	} else {
+		<form method="post" action="/account/passkeys/begin" data-passkey data-testid="add-passkey" hidden>
+			<label>
+				Name <span class="hint">(such as the device it is on)</span>
+				<input name="name" maxlength="64" autocomplete="off" required/>
+			</label>
+			@passwordField()
+			if page.TOTP {
+				@anyCode()
+			}
+			<button type="submit">Add a passkey</button>
+			<p class="hint">It works only at { page.PasskeyHost }: if the panel gets another name, add new ones there.</p>
+		</form>
+		<p class="hint" data-passkey-missing>To add one you need JavaScript and a browser that knows passkeys.</p>
+	}
 }
 
 // passwordField asks for the current password, to confirm a change.

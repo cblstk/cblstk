@@ -53,6 +53,8 @@ type fakeAccounts struct {
 	adminErr     error // returned by every user-management call when set
 	codesLeft    int   // recovery codes every user has left
 	codesLeftErr error // returned by RecoveryCodesLeft when set
+	passkeys     []panel.Passkey
+	passkeysErr  error // returned by Passkeys when set
 	grants       []panel.Grant
 	grantsErr    error       // returned by Roles when set
 	roleErr      error       // returned by GrantRole and RevokeRole when set

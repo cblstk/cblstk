@@ -320,9 +320,16 @@ button:disabled {
 	gap: 1rem;
 }
 
+.login form + form,
 .settings form + form,
 .settings .fields + form {
 	margin-top: 1rem;
+}
+
+/* Or the display above would show what passkey.js has not. */
+.login form[hidden],
+.settings form[hidden] {
+	display: none;
 }
 
 .settings .fields p,
