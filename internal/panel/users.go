@@ -90,7 +90,13 @@ func NewAccounts(ctx context.Context, database *sql.DB) (*Accounts, error) {
 	return a, nil
 }
 
-const userColumns = `id, username, is_admin, disabled, totp_secret IS NOT NULL`
+// userColumns are what User.fields reads, of the table users.
+const userColumns = `users.id, username, is_admin, disabled, totp_secret IS NOT NULL`
+
+// fields are where to scan userColumns to.
+func (u *User) fields() []any {
+	return []any{&u.ID, &u.Username, &u.Admin, &u.Disabled, &u.TOTP}
+}
 
 // Users lists every user by name. Admins only.
 func (a *Accounts) Users(ctx context.Context, by Actor) ([]User, error) {
@@ -159,15 +165,7 @@ func (a *Accounts) CreateUser(ctx context.Context, by Actor, name string, admin 
 	}
 	u := User{Username: name, Admin: admin}
 	err = inTx(ctx, a.db, func(tx *sql.Tx) error {
-		var taken bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE username = ?)`, name).Scan(&taken); err != nil {
-			return err
-		}
-		if taken {
-			return ErrUsernameTaken
-		}
-		if err := tx.QueryRowContext(ctx, `INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, ?) RETURNING id`,
-			name, hash, admin).Scan(&u.ID); err != nil {
+		if err := insertUser(ctx, tx, &u, hash); err != nil {
 			return err
 		}
 		return audit(ctx, tx, by, "user_add", name)
@@ -176,6 +174,21 @@ func (a *Accounts) CreateUser(ctx context.Context, by Actor, name string, admin 
 		return User{}, "", fmt.Errorf("add user %s: %w", name, err)
 	}
 	return u, password, nil
+}
+
+// insertUser stores u, whose username is canonical, with the hash of its
+// password, and gives it an id. If the username is another user's, that is
+// ErrUsernameTaken.
+func insertUser(ctx context.Context, tx *sql.Tx, u *User, hash string) error {
+	var taken bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE username = ?)`, u.Username).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		return ErrUsernameTaken
+	}
+	return tx.QueryRowContext(ctx, `INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, ?) RETURNING id`,
+		u.Username, hash, u.Admin).Scan(&u.ID)
 }
 
 // ResetPassword gives user id a new generated password, which it returns,
@@ -378,6 +391,6 @@ func inTx(ctx context.Context, database *sql.DB, fn func(*sql.Tx) error) error {
 
 func scanUser(row interface{ Scan(dest ...any) error }) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Username, &u.Admin, &u.Disabled, &u.TOTP)
+	err := row.Scan(u.fields()...)
 	return u, err
 }

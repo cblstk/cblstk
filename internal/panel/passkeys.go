@@ -26,7 +26,7 @@ var (
 	ErrPasskeyName = errors.New("invalid passkey name: use 1 to 64 characters")
 )
 
-const maxPasskeyName = 64 // characters
+const maxDisplayName = 64 // characters
 
 // Passkey is one of a user's passkeys, as the Account page lists it.
 type Passkey struct {
@@ -111,10 +111,8 @@ func (a *Accounts) checkPasskey(ctx context.Context, answer auth.PasskeyLoginAns
 	stored := auth.Passkey{CredentialID: answer.CredentialID()}
 	u := &found.user
 	err := a.db.QueryRowContext(ctx, `SELECT passkeys.id, name, public_key, sign_count, backup_eligible,
-		users.id, username, is_admin, disabled, totp_secret IS NOT NULL
-		FROM passkeys JOIN users ON users.id = user_id WHERE credential_id = ?`, stored.CredentialID).Scan(
-		&found.id, &found.name, &stored.PublicKey, &stored.Counter, &stored.Synced,
-		&u.ID, &u.Username, &u.Admin, &u.Disabled, &u.TOTP)
+		`+userColumns+` FROM passkeys JOIN users ON users.id = user_id WHERE credential_id = ?`, stored.CredentialID).Scan(
+		append([]any{&found.id, &found.name, &stored.PublicKey, &stored.Counter, &stored.Synced}, u.fields()...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return checkedPasskey{}, fmt.Errorf("%w: it is not known", auth.ErrBadPasskey)
 	}
@@ -144,7 +142,7 @@ func (k checkedPasskey) use(now time.Time) proof {
 // which a browser at site makes a new passkey for s's user; AddPasskey takes
 // the answer. name is what the user calls it.
 func (a *Accounts) BeginPasskey(ctx context.Context, s Session, site auth.PasskeyOrigin, password, code, name string) (string, error) {
-	name, ok := passkeyName(name)
+	name, ok := displayName(name)
 	if !ok {
 		return "", fmt.Errorf("new passkey: %w", ErrPasskeyName)
 	}
@@ -165,13 +163,13 @@ func (a *Accounts) BeginPasskey(ctx context.Context, s Session, site auth.Passke
 	return request.Options, nil
 }
 
-// passkeyName returns name without spaces around it, and whether it can be a
-// passkey's.
-func passkeyName(name string) (string, bool) {
+// displayName returns name without spaces around it, and whether it can be the
+// name of something that is only shown, such as a passkey.
+func displayName(name string) (string, bool) {
 	name = strings.TrimSpace(name)
 	unprintable := func(r rune) bool { return !unicode.IsPrint(r) }
 	n := utf8.RuneCountInString(name)
-	return name, utf8.ValidString(name) && n > 0 && n <= maxPasskeyName && !strings.ContainsFunc(name, unprintable)
+	return name, utf8.ValidString(name) && n > 0 && n <= maxDisplayName && !strings.ContainsFunc(name, unprintable)
 }
 
 func (a *Accounts) credentialIDs(ctx context.Context, user int64) ([][]byte, error) {

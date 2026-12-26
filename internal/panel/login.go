@@ -110,8 +110,7 @@ func (a *Accounts) credentials(ctx context.Context, name string, valid bool) (cr
 	}
 	var c credentials
 	err := a.db.QueryRowContext(ctx, `SELECT `+userColumns+`, password_hash
-		FROM users WHERE username = ?`, name).Scan(
-		&c.user.ID, &c.user.Username, &c.user.Admin, &c.user.Disabled, &c.user.TOTP, &c.hash)
+		FROM users WHERE username = ?`, name).Scan(append(c.user.fields(), &c.hash)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return credentials{}, false, nil
 	}
@@ -194,8 +193,7 @@ func (a *Accounts) Session(ctx context.Context, token string) (Session, error) {
 	err := a.db.QueryRowContext(ctx, `SELECT `+userColumns+`, last_seen_at
 		FROM sessions JOIN users ON users.id = sessions.user_id
 		WHERE token_hash = ? AND disabled = 0 AND expires_at > ? AND last_seen_at > ?`,
-		hash, now.Format(timeFormat), now.Add(-sessionIdle).Format(timeFormat)).Scan(
-		&s.User.ID, &s.User.Username, &s.User.Admin, &s.User.Disabled, &s.User.TOTP, &lastSeen)
+		hash, now.Format(timeFormat), now.Add(-sessionIdle).Format(timeFormat)).Scan(append(s.User.fields(), &lastSeen)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNoSession
 	}
