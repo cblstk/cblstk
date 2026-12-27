@@ -2,22 +2,19 @@ package alert
 
 import (
 	"errors"
-	"net"
 	"net/url"
 	"regexp"
 	"strings"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/endpoint"
 )
 
-const (
-	maxAddress = 2048 // bytes
-	maxToken   = 255  // bytes
-)
+const maxToken = 255 // bytes
 
 // Errors of what an admin typed in.
 var (
-	ErrAddress = errors.New("invalid address: use https://, or http:// for a program on this machine")
-	ErrTopic   = errors.New("invalid ntfy address: it ends with the topic's name, such as https://ntfy.sh/my-topic")
-	ErrToken   = errors.New("invalid token")
+	ErrTopic = errors.New("invalid ntfy address: it ends with the topic's name, such as https://ntfy.sh/my-topic")
+	ErrToken = errors.New("invalid token")
 )
 
 // Kind is how a Target gets its messages.
@@ -57,9 +54,10 @@ func host(address string) string {
 	return u.Host
 }
 
-// ParseJSON returns the target that gets messages as JSON at address.
+// ParseJSON returns the target that gets messages as JSON at address. Its error
+// is endpoint.ErrInvalid.
 func ParseJSON(address string) (Target, error) {
-	u, err := parseAddress(address)
+	u, err := endpoint.Parse(address)
 	if err != nil {
 		return Target{}, err
 	}
@@ -74,7 +72,7 @@ var (
 // ParseNtfy returns the target for the ntfy topic at address, and the access
 // token to publish there, "" if it wants none.
 func ParseNtfy(address, token string) (Target, error) {
-	u, err := parseAddress(address)
+	u, err := endpoint.Parse(address)
 	if err != nil {
 		return Target{}, err
 	}
@@ -86,21 +84,4 @@ func ParseNtfy(address, token string) (Target, error) {
 		return Target{}, ErrToken
 	}
 	return Target{Kind: Ntfy, Address: u.String(), Secret: token}, nil
-}
-
-// parseAddress reads an address that messages can go to without anyone on the
-// way reading them. Its error doesn't repeat the address.
-func parseAddress(address string) (*url.URL, error) {
-	u, err := url.Parse(strings.TrimSpace(address))
-	if err != nil || len(address) > maxAddress || u.Hostname() == "" || u.Fragment != "" {
-		return nil, ErrAddress
-	}
-	if u.Scheme != "https" && (u.Scheme != "http" || !loopback(u.Hostname())) {
-		return nil, ErrAddress
-	}
-	return u, nil
-}
-
-func loopback(host string) bool {
-	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }

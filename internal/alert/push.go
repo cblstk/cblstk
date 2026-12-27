@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"time"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/endpoint"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
 )
 
@@ -56,7 +57,7 @@ func ParseBrowser(subscription string) (Browser, error) {
 	if err := json.Unmarshal([]byte(subscription), &s); err != nil {
 		return Browser{}, ErrBrowser
 	}
-	u, err := parseAddress(s.Endpoint)
+	u, err := endpoint.Parse(s.Endpoint)
 	if err != nil || u.Scheme != "https" {
 		return Browser{}, ErrBrowser
 	}
