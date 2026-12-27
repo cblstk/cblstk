@@ -77,13 +77,12 @@ func (s *Service) copyOf(ctx context.Context, id int64, name nodeapi.BackupName)
 // offsite.ErrPassphrase if the copy was made with another one. by needs owner or
 // better.
 func (s *Service) RestoreCopy(ctx context.Context, by Actor, id int64, name nodeapi.BackupName, passphrase string) error {
-	srv, err := s.allowed(ctx, by, id, RoleOwner)
-	if err != nil {
+	if _, err := s.allowed(ctx, by, id, RoleOwner); err != nil {
 		return err
 	}
 	o, c, err := s.copyOf(ctx, id, name)
 	if err == nil {
-		err = s.restoreCopy(ctx, by, srv, o, c.CopyFile, passphrase)
+		err = s.restoreCopy(ctx, by, id, o, c.CopyFile, passphrase)
 	}
 	if err != nil {
 		return fmt.Errorf("restore server %d from the copy of %s: %w", id, name, err)
@@ -92,12 +91,32 @@ func (s *Service) RestoreCopy(ctx context.Context, by Actor, id int64, name node
 }
 
 // restoreCopy is RestoreCopy of the copy file at o's storage.
-func (s *Service) restoreCopy(ctx context.Context, by Actor, srv Server, o offsiteSetup, file CopyFile, passphrase string) error {
+func (s *Service) restoreCopy(ctx context.Context, by Actor, id int64, o offsiteSetup, file CopyFile, passphrase string) error {
 	// It goes on once whoever asked has their answer.
 	content, err := s.openCopy(s.offsite.restoring, o, file, cmp.Or(passphrase, o.passphrase))
 	if err != nil {
 		return s.storageProblem(by, err)
 	}
+	// That can take minutes, so by is asked for their role again, and the server
+	// is as it is now. It can't be deleted before the node has begun, nor after.
+	allowed := false
+	err = s.alone(ctx, by, id, RoleOwner, func(srv Server) error {
+		allowed = true
+		return s.beginRestore(srv, content)
+	})
+	if !allowed {
+		_ = content.Close()
+	}
+	if err != nil {
+		return err
+	}
+	s.audit(ctx, by, id, "copy_restore", file.String())
+	return nil
+}
+
+// beginRestore has the node replace srv's world with content, which it closes,
+// and returns once the node reads it or has refused.
+func (s *Service) beginRestore(srv Server, content io.ReadCloser) error {
 	begun := make(chan struct{})
 	ended := make(chan error, 1)
 	s.tasks.Go(func() {
@@ -106,15 +125,15 @@ func (s *Service) restoreCopy(ctx context.Context, by Actor, srv Server, o offsi
 	})
 	select {
 	case <-begun:
+		return nil
 	case err := <-ended:
 		select {
 		case <-begun: // it was over quickly: the server's last task says how it went
+			return nil
 		default:
 			return err
 		}
 	}
-	s.audit(ctx, by, srv.ID, "copy_restore", file.String())
-	return nil
 }
 
 // firstRead reads r, and calls first before.
@@ -251,13 +270,12 @@ func (s *Service) RestoreOlder(ctx context.Context, by Actor, id int64, file Cop
 	if !by.Admin {
 		return fmt.Errorf("restore %s: %w", file, ErrForbidden)
 	}
-	srv, err := s.allowed(ctx, by, id, RoleOwner)
-	if err != nil {
+	if _, err := s.allowed(ctx, by, id, RoleOwner); err != nil {
 		return err
 	}
 	o, err := readOffsite(ctx, s.db)
 	if err == nil {
-		err = s.restoreCopy(ctx, by, srv, o, file, passphrase)
+		err = s.restoreCopy(ctx, by, id, o, file, passphrase)
 	}
 	if err != nil {
 		return fmt.Errorf("restore server %d from %s: %w", id, file, err)

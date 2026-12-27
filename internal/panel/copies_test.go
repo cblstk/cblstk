@@ -371,3 +371,47 @@ func TestCopiesAccess(t *testing.T) {
 		}
 	})
 }
+
+// Opening a copy can take minutes, in which whoever asked may lose their role,
+// and the server may go.
+func TestRestoreCopy_ChangesMeanwhile(t *testing.T) {
+	tests := []struct {
+		name string
+		do   func(*testing.T, *fixture)
+		want error
+	}{
+		{name: "a weaker role", want: ErrForbidden, do: func(t *testing.T, f *fixture) {
+			mustExec(t, f, `UPDATE server_roles SET role = 'operator' WHERE user_id = 2`)
+		}},
+		{name: "no role", want: ErrNotFound, do: func(t *testing.T, f *fixture) {
+			mustExec(t, f, `DELETE FROM server_roles WHERE user_id = 2`)
+		}},
+		{name: "no server", want: ErrNotFound, do: func(t *testing.T, f *fixture) {
+			if err := f.svc.Delete(t.Context(), CLI, 1, "demo"); err != nil {
+				t.Error(err)
+			}
+			f.node.tasks = nil
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f, e, byHand, _ := copiedFixture(t)
+				going := make(chan struct{})
+				e["a.example"].on(func(http.ResponseWriter, *http.Request) bool { <-going; return false })
+				ended := make(chan error, 1)
+				go func() { ended <- f.svc.RestoreCopy(context.Background(), accessActors["owner"], 1, byHand.Name, "") }()
+				synctest.Wait() // the copy is being opened
+				tt.do(t, f)
+				close(going)
+				if err := <-ended; !errors.Is(err, tt.want) {
+					t.Errorf("RestoreCopy = %v, want %v", err, tt.want)
+				}
+				synctest.Wait()
+				if got := f.nodeTasks(); len(got) != 0 {
+					t.Errorf("the node was asked for %q", got)
+				}
+			})
+		})
+	}
+}
