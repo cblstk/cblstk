@@ -9,6 +9,7 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/offsite"
 )
 
 // refusals are the answers of a Service that whoever asked can act on.
@@ -30,6 +31,8 @@ var refusals = []struct {
 	{err: ErrInstalled}, {err: ErrNothingChosen}, {err: ErrInvalidProperties, detail: true},
 	{err: ErrNoAlertTarget}, {err: ErrAlertName}, {err: ErrUndelivered, detail: true}, {err: ErrTelegram, detail: true}, {err: ErrBotForgotten},
 	{err: alert.ErrNoChat}, {err: alert.ErrToken, detail: true}, {err: endpoint.ErrInvalid}, {err: alert.ErrTopic}, {err: alert.ErrBrowser},
+	{err: ErrNoOffsite}, {err: ErrPassphraseRules}, {err: ErrCopyKeep}, {err: ErrStorage, detail: true},
+	{err: offsite.ErrS3Address}, {err: offsite.ErrRegion}, {err: offsite.ErrBucket}, {err: offsite.ErrKey},
 }
 
 // Refusal returns what to tell whoever asked for a change that err refused. ok is false if err is no refusal but a failure, whose cause is

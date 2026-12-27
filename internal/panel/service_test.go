@@ -521,12 +521,12 @@ func TestServers(t *testing.T) {
 	demo := Server{
 		ID: 1, Name: "demo", Dir: "/srv/demo", Jar: "server.jar", JavaPath: "java",
 		JavaArgs: []string{"-XX:+UseG1GC", "-Dname=a b"}, Port: 25565, MemLimitMB: 2048, State: nodeapi.StateStopped,
-		Settings: ServerSettings{BackupKeep: 7},
+		Settings: ServerSettings{BackupKeep: 7}, Offsite: true,
 	}
 	another := Server{
 		ID: 2, Name: "another", Dir: "/srv/another", Jar: "paper.jar", JavaPath: "/usr/bin/java",
 		Port: 25566, MemLimitMB: 1024, State: nodeapi.StateStopped,
-		Settings: ServerSettings{SleepAfterMin: 5, BackupEveryH: 6, BackupKeep: 3},
+		Settings: ServerSettings{SleepAfterMin: 5, BackupEveryH: 6, BackupKeep: 3}, Offsite: true,
 	}
 	if !reflect.DeepEqual(list, []Server{another, demo}) {
 		t.Errorf("Servers = %+v, want another then demo", list)
