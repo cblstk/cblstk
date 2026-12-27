@@ -5,6 +5,7 @@ go 1.27.5
 tool github.com/a-h/templ/cmd/templ
 
 require (
+	filippo.io/age v1.4.0
 	github.com/a-h/templ v0.3.1118
 	github.com/coder/websocket v1.8.16
 	github.com/coreos/go-oidc/v3 v3.22.0
@@ -17,6 +18,7 @@ require (
 )
 
 require (
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/a-h/parse v0.0.42 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
