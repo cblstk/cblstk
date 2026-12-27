@@ -44,8 +44,8 @@ func TestOpenSettings(t *testing.T) {
 		{query: "PRAGMA foreign_keys", want: "1"},
 		{query: "PRAGMA journal_mode", want: "wal"},
 		{query: "PRAGMA busy_timeout", want: "5000"},
-		{query: "PRAGMA user_version", want: "10"},
-		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "audit_log,deleted_usage,nodes,oidc_links,oidc_providers,passkeys,recovery_codes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
+		{query: "PRAGMA user_version", want: "11"},
+		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "alert_targets,audit_log,deleted_usage,nodes,oidc_links,oidc_providers,passkeys,push_browsers,recovery_codes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
 		{query: "SELECT group_concat(name, ',') FROM nodes", want: "local"},
 	}
 	for _, tt := range tests {
@@ -588,5 +588,41 @@ func TestMigration0008(t *testing.T) {
 	migrateWith(t, db, append(before, "0008_recovery_codes.sql")...)
 	if got := queryString(t, db, "SELECT totp_secret || totp_last_step || (SELECT count(*) FROM recovery_codes) FROM users"); got != "S70" {
 		t.Errorf("secret, step and codes = %s, want S, 7 and 0", got)
+	}
+}
+
+func TestMigration0011(t *testing.T) {
+	const (
+		browser = `INSERT INTO push_browsers (user_id, name, endpoint, p256dh, auth, created_at) VALUES `
+		key     = `zeroblob(65), zeroblob(16), 'c')`
+	)
+	tests := []struct {
+		name    string
+		query   string
+		wantErr bool
+	}{
+		{name: "Telegram", query: `INSERT INTO alert_targets VALUES (1, 'Anna', 'telegram', 'my_bot', '1:a', -5)`},
+		{name: "Telegram without a chat", query: `INSERT INTO alert_targets VALUES (1, 'Anna', 'telegram', 'my_bot', '1:a', 0)`, wantErr: true},
+		{name: "Telegram without a token", query: `INSERT INTO alert_targets VALUES (1, 'Anna', 'telegram', 'my_bot', '', 5)`, wantErr: true},
+		{name: "ntfy", query: `INSERT INTO alert_targets VALUES (1, 'phone', 'ntfy', 'https://ntfy.sh/a', '', 0)`},
+		{name: "ntfy with a chat", query: `INSERT INTO alert_targets VALUES (1, 'phone', 'ntfy', 'https://ntfy.sh/a', '', 5)`, wantErr: true},
+		{name: "JSON", query: `INSERT INTO alert_targets VALUES (1, 'n8n', 'json', 'https://a.example/', '', 0)`},
+		{name: "another kind", query: `INSERT INTO alert_targets VALUES (1, 'x', 'discord', 'https://a.example/', '', 0)`, wantErr: true},
+		{name: "no name", query: `INSERT INTO alert_targets VALUES (1, '', 'json', 'https://a.example/', '', 0)`, wantErr: true},
+		{name: "a browser", query: browser + `(1, 'phone', 'https://push.example/a', ` + key},
+		{name: "a browser twice", query: browser + `(1, 'a', 'https://push.example/a', ` + key + `, (1, 'b', 'https://push.example/a', ` + key, wantErr: true},
+		{name: "a browser of nobody", query: browser + `(9, 'phone', 'https://push.example/a', ` + key, wantErr: true},
+		{name: "a browser without https", query: browser + `(1, 'phone', 'http://push.example/a', ` + key, wantErr: true},
+		{name: "a browser with a short key", query: browser + `(1, 'phone', 'https://push.example/a', zeroblob(64), zeroblob(16), 'c')`, wantErr: true},
+		{name: "a push key", query: `UPDATE settings SET push_key = zeroblob(32)`},
+		{name: "a push key too short", query: `UPDATE settings SET push_key = zeroblob(31)`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := authDB(t)
+			if _, err := db.ExecContext(t.Context(), tt.query); (err != nil) != tt.wantErr {
+				t.Errorf("%s: %v, want error %t", tt.query, err, tt.wantErr)
+			}
+		})
 	}
 }

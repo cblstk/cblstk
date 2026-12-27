@@ -12,9 +12,12 @@ import (
 
 const shortRevision = 12
 
+// Homepage is where cblstk's maintainers are reached.
+const Homepage = "https://git.h0stb3rry.org/cblstk/cblstk"
+
 // UserAgent is what cblstk calls itself when it asks the loaders' sources for
 // something: the software, and where its maintainers are reached.
-const UserAgent = "cblstk (https://git.h0stb3rry.org/cblstk/cblstk)"
+const UserAgent = "cblstk (" + Homepage + ")"
 
 // Info describes the running build.
 type Info struct {

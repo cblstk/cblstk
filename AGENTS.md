@@ -40,6 +40,8 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 - internal/panel: the control plane; the only place permissions are decided
 - internal/nodeapi: the panel-node contract (API, server states and their transitions)
 - internal/node, internal/runner: running servers on one machine
+- internal/alert: what an alert says, and how a Telegram bot, ntfy, any address as JSON or a browser
+	gets it
 - internal/metadata: bounded, https-only reads of the documents the next three are about
 - internal/loaders: the server software cblstk can install (Vanilla, Fabric, Paper, Forge,
 	NeoForge): its versions, the build to pin and what to download. It only reads metadata

@@ -1,4 +1,4 @@
-# Design - M0 to M8
+# Design - M0 to M9
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -24,6 +24,8 @@
 	modpack a server was made of; details in docs/plans/v0.7.4.md
 - M8: recovery codes and passkeys (v0.8.0), then logging in with Forgejo, Codeberg or Nextcloud
 	(v0.8.1); details in docs/plans/M8.md
+- M9: alerts by Telegram, ntfy, JSON and browser notification (v0.9.0), then encrypted off-site backups
+	to S3 (v0.9.1), SFTP and WebDAV (v0.9.2); details in docs/plans/M9.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
@@ -51,7 +53,15 @@
 	usage of deleted servers (M5); server_id references nothing, owners are the usernames at
 	the deletion
 - audit_log(id, user_id, server_id, action, detail, at)
-- settings(id, release_check)  -- one row: what admins set for the whole panel (v0.7.3)
+- settings(id, release_check, push_key)  -- one row: what admins set for the whole panel (v0.7.3).
+	push_key signs browser notifications (M9)
+- alert_targets(id, name, kind, address, secret, chat)  -- where alerts go: Telegram, ntfy, JSON (M9)
+- push_browsers(id, user_id, name, endpoint, p256dh, auth, created_at)  -- browsers that get alerts (M9)
+- offsite_target(id, kind, address, region, folder, username, secret, host_key, passphrase, install,
+	keep)  -- one row or none: where backups are copied to (M9). install is random, and the folder
+	there that this cblstk's copies are in
+- offsite_copies(server_id, name, size, copied_at, deleted)  -- what was copied, so that a copy deleted on
+	purpose isn't sent again (M9). servers.offsite says if a server's backups are copied
 
 ## Auth (M2, details in docs/plans/M2.md)
 - Passwords: argon2id (t=3, m=64 MiB, p=4) in PHC strings; 12 to 256 characters.
@@ -84,6 +94,8 @@
 | delete a server | | | | yes |
 | manage users | | | | yes |
 | add, change and remove login providers (M8) | | | | yes |
+| set where alerts go and where backups are copied to; see, restore and delete older copies (M9) | | | | yes |
+| restore and delete a server's off-site copies, switch copying off for it (M9) | | | yes | yes |
 | see that a new cblstk is out, turn the check for it off and on (v0.7.3) | | | | yes |
 
 - Exposure: loopback only by default. With `-public-url https://...` cblstk listens on any
@@ -181,6 +193,27 @@
 - Per server, owners set "back up every N hours" and "keep the last K"; the panel runs the
 	schedule and prunes only scheduled backups. A server that has not run since its last backup
 	is not backed up again
+
+## Off-site backups (M9, details in docs/plans/M9.md)
+- One target for the whole panel, set by an admin: S3, SFTP or WebDAV (Nextcloud). Every finished backup is
+	copied, newest first, one at a time, unless an owner switches that off for the server
+- Copies are always encrypted, with a passphrase and in the `age` format, so that they can be opened without
+	cblstk. The panel reads the backup through the node API, encrypts and sends it: the node knows neither
+	the storage's secret nor the passphrase
+- Deleting a backup or a server leaves its copies. Only scheduled copies are pruned, by a number of their own
+- A restore stores the whole copy on the node and checks it to its end before the world is touched
+- Copies are in a folder with a random name for each install: server ids start over on a new one, which must
+	not overwrite the old one's copies. Admins can restore those into any server
+
+## Alerts (M9, details in docs/plans/M9.md)
+- What is reported: a crash, a scheduled backup that failed, an off-site copy that failed. One that keeps failing
+	is reported once, and once more when it works again
+- They go to a Telegram bot, ntfy, any address as JSON, and browsers (web push). Only admins set these:
+	cblstk calls the address that was typed in. Never console output, which can hold chat and IP addresses
+- Sent in the background, with `https` only (or `http` on loopback), no redirects and few tries. An address can
+	be a secret itself, so it is never logged or shown whole
+- A browser gets alerts through its maker's push service, encrypted for that browser alone. It belongs to the
+	admin who added it: nothing is sent once they are disabled or no longer an admin
 
 ## Creating, upgrading and deleting (M5, details in docs/plans/M5.md)
 - Loaders: Vanilla, Fabric and Paper are one jar, run with `-jar`. Forge (MC 1.17 on) and
@@ -304,11 +337,11 @@
 - M7: SumFiles and InstallFiles; a task can be `content`. Then InstallPack: InstallServer with a
 	modpack, whose files come before the jar
 - v0.7.4: UpdatePack, from one version of a modpack to another; a task can be `pack`
+- M9: RestoreCopy, a restore from a stream
 - Later: same interface over HTTPS + token for remote nodes
 
 ## Later milestones (not now)
 In this order; each gets a plan before any code:
-- M9 off-site backups (such as S3 or rsync) and alerts (such as a webhook when a server crashes)
 - M10 portable Java: creating or upgrading a server downloads the Java its Minecraft version needs
 	(Adoptium's builds) into cblstk's own directory, never system-wide. An admin can still set a
 	Java path, and a setting turns the downloads off
@@ -319,8 +352,8 @@ In this order; each gets a plan before any code:
 - Optional, if someone wants them: CurseForge (its API needs a key, which an open-source binary
 	can't keep secret, and authors can forbid downloads by other apps; its files can be uploaded
 	by hand in the file manager), applying a modpack to a server that wasn't made of one, updating
-	mods without being asked to, content in the CLI, and an .rpm package (it needs testing with
-	SELinux)
+	mods without being asked to, content in the CLI, alerts by email, and an .rpm package (it needs
+	testing with SELinux)
 
 Only M11 builds on the one before it; any other can move up. Plans written before 2026-12-26 use the
 old numbers: M9 for the Docker image, M10 for off-site backups and alerts

@@ -63,13 +63,14 @@ lint:
 	$(GOLANGCI_LINT) run
 
 ## check: what CI checks, before every commit: lint, generated templ code
-## current, and the tests with the race detector (needs cgo and a C compiler)
+## current, and the tests with the race detector (needs cgo and a C compiler).
+## internal/panel can take longer than go test's limit of 10 minutes a package
 check: lint
 	@before="$$(cat web/templates/*_templ.go | sha256sum)"; \
 		go tool templ generate >/dev/null 2>&1 || { go tool templ generate; exit 1; }; \
 		if [ "$$before" != "$$(cat web/templates/*_templ.go | sha256sum)" ]; then \
 			echo "generated templ code was stale and is now regenerated: review and commit it"; exit 1; fi
-	go test -race ./...
+	go test -race -timeout 30m ./...
 
 ## metrics: crapper, dryer and mutator on the Go files the branch changed since
 ## METRICS_BASE (origin/main), once before the branch is sent (see AGENTS.md

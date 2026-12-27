@@ -341,6 +341,35 @@ type ProviderForm struct {
 	MakesAccounts bool
 }
 
+// AlertsPage is where admins set where alerts go.
+type AlertsPage struct {
+	Targets []AlertRow    // browsers too
+	PushKey string        // what a browser needs to subscribe
+	Bot     *AlertBotView // nil unless a Telegram bot waits for its chat
+	Name    string        // as typed, after a target could not be added
+	Notice  string        // what the last change did
+	Error   string        // why the last change failed
+}
+
+// AlertRow is a place where alerts go.
+type AlertRow struct {
+	Name   string
+	Place  string // the kind, and the host or the bot
+	Last   string // how the last alert went, as a sentence
+	Failed bool   // it did not arrive
+	Paused bool   // nothing is sent there
+	URL    string // POST URL/test sends a test there, and URL/remove removes it
+}
+
+// AlertBotView is a Telegram bot that waits for Code from the chat that alerts
+// shall go to.
+type AlertBotView struct {
+	Name     string
+	Code     string
+	ChatURL  string // sends the code from a chat with the bot
+	GroupURL string // adds the bot to a group and sends the code there
+}
+
 type viewerKey struct{}
 
 // WithViewer returns ctx with the logged-in user, for the header of any

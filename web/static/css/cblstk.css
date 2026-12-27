@@ -332,7 +332,12 @@ button:disabled {
 	margin-top: 1rem;
 }
 
-/* Or the display above would show what passkey.js has not. */
+/* A last alert that did not arrive, on the Alerts page. */
+.settings .error + form {
+	margin-top: 1rem;
+}
+
+/* Or the display above would show what passkey.js or alerts.js has not. */
 .login form[hidden],
 .settings form[hidden] {
 	display: none;

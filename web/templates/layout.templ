@@ -13,6 +13,8 @@ templ Layout(title string, head templ.Component) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ title }</title>
 			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>
+			<link rel="apple-touch-icon" href="/static/icon-192.png"/>
+			<link rel="manifest" href="/static/site.webmanifest"/>
 			<link rel="stylesheet" href="/static/css/cblstk.css"/>
 			<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'/>
 			<script src="/static/vendor/htmx/htmx.min.js" defer></script>

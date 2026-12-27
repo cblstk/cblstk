@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/alert"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -26,10 +27,11 @@ var refusals = []struct {
 	{err: ErrModrinth}, {err: modrinth.ErrNotFound}, {err: modrinth.ErrTooMuch}, {err: modrinth.ErrUnknownKind},
 	{err: modrinth.ErrInvalidPack, detail: true}, {err: ErrPackPending}, {err: ErrNoPack}, {err: ErrPackGone}, {err: ErrPackUnfinished},
 	{err: ErrInstalled}, {err: ErrNothingChosen}, {err: ErrInvalidProperties, detail: true},
+	{err: ErrNoAlertTarget}, {err: ErrAlertName}, {err: ErrUndelivered, detail: true}, {err: ErrTelegram, detail: true}, {err: ErrBotForgotten},
+	{err: alert.ErrNoChat}, {err: alert.ErrToken, detail: true}, {err: alert.ErrAddress}, {err: alert.ErrTopic}, {err: alert.ErrBrowser},
 }
 
-// Refusal returns what to tell whoever asked for a change to a server that
-// err refused. ok is false if err is no refusal but a failure, whose cause is
+// Refusal returns what to tell whoever asked for a change that err refused. ok is false if err is no refusal but a failure, whose cause is
 // for the log only.
 func Refusal(err error) (message string, ok bool) {
 	for _, r := range refusals {
