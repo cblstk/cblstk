@@ -162,6 +162,7 @@ func TestLastLine(t *testing.T) {
 		{name: "no task yet", last: nodeapi.LastTask{}, want: ""},
 		{name: "backup made", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, Backup: manualName, At: at}, want: "Backed up at 2026-12-15 11:02 UTC."},
 		{name: "restored", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: at}, want: "Restored the backup of 2026-12-15 10:30:00 UTC, at 2026-12-15 11:02 UTC."},
+		{name: "restored a copy", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, At: at}, want: "Restored an off-site copy, at 2026-12-15 11:02 UTC."},
 		{name: "backup failed", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, Backup: manualName, At: at, Failed: true}, want: "The last backup failed, at 2026-12-15 11:02 UTC."},
 		{name: "restore failed", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: at, Failed: true}, want: "The last restore failed, at 2026-12-15 11:02 UTC."},
 		{name: "installed", last: nodeapi.LastTask{Task: nodeapi.TaskInstall, At: at}, want: "Installed at 2026-12-15 11:02 UTC."},

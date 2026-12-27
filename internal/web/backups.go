@@ -108,6 +108,8 @@ func lastLine(l nodeapi.LastTask) string {
 		return ""
 	case l.Failed:
 		how = text.failed
+	case l.Task == nodeapi.TaskRestore && l.Backup == (nodeapi.BackupName{}):
+		how = "Restored an off-site copy,"
 	case l.Task == nodeapi.TaskRestore:
 		how = "Restored the backup of " + l.Backup.At().Format(backupLabel) + ","
 	}

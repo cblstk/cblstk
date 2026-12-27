@@ -107,7 +107,7 @@ type Backups struct {
 // node logs why a task failed.
 type LastTask struct {
 	Task   Task       // TaskNone until a task has ended
-	Backup BackupName // the backup it made, or restored the world from; none for an install, content or a pack without one
+	Backup BackupName // the backup it made, or restored the world from; none for a copy from elsewhere, an install, content or a pack without one
 	At     time.Time  // when it ended
 	Failed bool
 }

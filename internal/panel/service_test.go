@@ -150,6 +150,14 @@ func (f *fakeNode) RestoreBackup(_ context.Context, s nodeapi.Server, name nodea
 	return f.task("restore %d %v", s.ID, name)
 }
 
+func (f *fakeNode) RestoreCopy(_ context.Context, s nodeapi.Server, content io.Reader) error {
+	got, err := io.ReadAll(content)
+	if err != nil {
+		return err
+	}
+	return f.task("restore %d from a copy: %s", s.ID, got)
+}
+
 func (f *fakeNode) Backups(_ context.Context, id int64) (nodeapi.Backups, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
