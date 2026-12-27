@@ -83,15 +83,21 @@ func (o offsiteSetup) samePlace(other offsiteSetup) bool {
 type offsiteState struct {
 	client  offsite.Client
 	setting sync.Mutex    // held while an admin changes the storage
+	opening sync.Mutex    // held while a copy is opened, which takes a lot of memory
 	changed chan struct{} // holds a value once the storage was changed
+
+	restoring   context.Context // ends when no copy may be read any more
+	endRestores context.CancelFunc
 
 	mu   sync.Mutex
 	stop context.CancelFunc // ends the copy on its way
 	last Delivery           // how the last copy went
 }
 
-func newOffsiteState() *offsiteState {
-	return &offsiteState{changed: make(chan struct{}, 1), stop: func() {}}
+func newOffsiteState(ctx context.Context) *offsiteState {
+	o := &offsiteState{changed: make(chan struct{}, 1), stop: func() {}}
+	o.restoring, o.endRestores = context.WithCancel(ctx)
+	return o
 }
 
 // begin returns the context of a look at what to copy, which ends if the

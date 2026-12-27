@@ -65,7 +65,7 @@ func New(ctx context.Context, db *sql.DB, node nodeapi.API, opts Options) (*Serv
 	}
 	s := &Service{
 		Store: NewStore(db), db: db, node: node, serversDir: opts.Servers, loaders: opts.Loaders, modrinth: modrinth.NewClient(),
-		releases: newReleaseWatch(opts.Releases, checkReleases, opts.Log), alerts: newAlerts(alert.NewClient(), opts.Log), offsite: newOffsiteState(),
+		releases: newReleaseWatch(opts.Releases, checkReleases, opts.Log), alerts: newAlerts(alert.NewClient(), opts.Log), offsite: newOffsiteState(ctx),
 		log: opts.Log, background: ctx, done: make(chan struct{}), now: time.Now, packPoll: time.Second,
 	}
 	watchCtx, cancel := context.WithCancel(ctx)

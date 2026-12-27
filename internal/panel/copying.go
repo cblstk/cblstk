@@ -201,8 +201,10 @@ func (w waitingCopy) id() waitingID { return waitingID{w.server.ID, w.backup.Nam
 // CopyOffsite copies every finished backup to the storage that is set up, the
 // newest first and one at a time, until ctx ends. It looks for new ones every
 // minute. After a failure it waits a minute, then longer each time, up to an
-// hour.
+// hour. Once it ends, nothing more is read of a copy that is being restored: a
+// world that wasn't touched yet stays as it is.
 func (s *Service) CopyOffsite(ctx context.Context) {
+	defer s.offsite.endRestores()
 	c := copier{Service: s, tried: map[waitingID]bool{}}
 	for ctx.Err() == nil {
 		look, end := s.offsite.begin(ctx)
@@ -285,7 +287,7 @@ func (c *copier) look(ctx context.Context, o offsiteSetup) (waiting []waitingCop
 	}
 	var errs []error
 	for _, srv := range servers {
-		send, old, err := c.copyPlan(ctx, o, srv)
+		_, send, old, err := c.copyPlan(ctx, o, srv)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -299,22 +301,22 @@ func (c *copier) look(ctx context.Context, o offsiteSetup) (waiting []waitingCop
 	return waiting, drop, errors.Join(errs...)
 }
 
-// copyPlan is planCopies for srv, of which nothing is sent if its owner
-// switched that off.
-func (s *Service) copyPlan(ctx context.Context, o offsiteSetup, srv Server) (send []nodeapi.Backup, drop []Copy, err error) {
-	made, err := s.madeCopies(ctx, o, srv.ID)
+// copyPlan returns the copies that were made of srv, and planCopies for it. Of a
+// server whose owner switched copying off, nothing is sent.
+func (s *Service) copyPlan(ctx context.Context, o offsiteSetup, srv Server) (made []madeCopy, send []nodeapi.Backup, drop []Copy, err error) {
+	made, err = s.madeCopies(ctx, o, srv.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	b, err := s.node.Backups(ctx, srv.ID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("backups of server %d: %w", srv.ID, err)
+		return nil, nil, nil, fmt.Errorf("backups of server %d: %w", srv.ID, err)
 	}
 	send, drop = planCopies(b.List, made, o.keep)
 	if !srv.Offsite {
 		send = nil
 	}
-	return send, drop, nil
+	return made, send, drop, nil
 }
 
 // pick returns the first of waiting that hasn't failed yet, so that one that

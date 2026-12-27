@@ -31,7 +31,7 @@ var refusals = []struct {
 	{err: ErrInstalled}, {err: ErrNothingChosen}, {err: ErrInvalidProperties, detail: true},
 	{err: ErrNoAlertTarget}, {err: ErrAlertName}, {err: ErrUndelivered, detail: true}, {err: ErrTelegram, detail: true}, {err: ErrBotForgotten},
 	{err: alert.ErrNoChat}, {err: alert.ErrToken, detail: true}, {err: endpoint.ErrInvalid}, {err: alert.ErrTopic}, {err: alert.ErrBrowser},
-	{err: ErrNoOffsite}, {err: ErrPassphraseRules}, {err: ErrCopyKeep}, {err: ErrStorage, detail: true},
+	{err: ErrNoOffsite}, {err: ErrPassphraseRules}, {err: ErrCopyKeep}, {err: ErrStorage, detail: true}, {err: offsite.ErrNotFound}, {err: offsite.ErrPassphrase},
 	{err: offsite.ErrS3Address}, {err: offsite.ErrRegion}, {err: offsite.ErrBucket}, {err: offsite.ErrKey},
 }
 

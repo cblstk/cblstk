@@ -81,6 +81,13 @@ func TestServerAccess(t *testing.T) {
 		{name: "DeleteBackup", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
 			return s.DeleteBackup(ctx, by, 1, name)
 		}},
+		{name: "Copies", want: control, do: func(ctx context.Context, s *Service, by Actor) error {
+			_, err := s.Copies(ctx, by, 1)
+			return err
+		}},
+		{name: "SwitchCopying", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
+			return s.SwitchCopying(ctx, by, 1, false)
+		}},
 		{name: "SetSettings", want: own, do: func(ctx context.Context, s *Service, by Actor) error {
 			return s.SetSettings(ctx, by, 1, ServerSettings{SleepAfterMin: 10, BackupEveryH: 6, BackupKeep: 3})
 		}},

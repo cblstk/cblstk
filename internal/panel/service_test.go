@@ -151,6 +151,12 @@ func (f *fakeNode) RestoreBackup(_ context.Context, s nodeapi.Server, name nodea
 }
 
 func (f *fakeNode) RestoreCopy(_ context.Context, s nodeapi.Server, content io.Reader) error {
+	f.mu.Lock()
+	refused := f.taskErr
+	f.mu.Unlock()
+	if refused != nil {
+		return refused // without a look at content, as a node does
+	}
 	got, err := io.ReadAll(content)
 	if err != nil {
 		return err
