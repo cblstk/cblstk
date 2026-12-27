@@ -7,9 +7,9 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-> **Status:** early development, before 1.0. Milestones M0 to M8 are done, M8 checked on a
-> Raspberry Pi 5; the latest release is v0.8.1, which adds logging in with Forgejo, Codeberg or
-> Nextcloud. Update if yours is older than v0.5.3, a [security fix](#updating). See the
+> **Status:** early development, before 1.0. Milestones M0 to M8 are done and M9 is in progress;
+> the latest release is v0.9.0, checked on a Raspberry Pi 5, which adds [alerts](#alerts), such as
+> for a crashed server. Update if yours is older than v0.5.3, a [security fix](#updating). See the
 > [roadmap](#roadmap).
 
 What works today:
@@ -515,8 +515,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless   # or the version your servers need
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.8.1/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.8.1/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.9.0/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.9.0/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -584,7 +584,7 @@ why one failed.
 ### Updating
 
 ```sh
-sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.8.1
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.9.0
 ```
 
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
@@ -648,7 +648,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [v0.7.3](docs/plans/v0.7.3.md) | Sorting Modrinth's search (most downloads, newest and so on), and a notice for admins when a new cblstk is out, with the commands that update it and a button to turn it off | done, released as v0.7.3 |
 | [v0.7.4](docs/plans/v0.7.4.md) | Mods: switch one off without removing it, update everything at once (mods or plugins, data packs and the resource pack), update a server's modpack | done, released as v0.7.4 |
 | [M8](docs/plans/M8.md) | Logging in: recovery codes and passkeys (v0.8.0), then OIDC with Forgejo, Codeberg and Nextcloud (v0.8.1) | done, released as v0.8.0 and v0.8.1 |
-| [M9](docs/plans/M9.md) | Alerts, such as for a crashed server, by Telegram, ntfy, JSON or browser notification (v0.9.0), then encrypted off-site backups to S3 (v0.9.1), SFTP and Nextcloud (v0.9.2) | in progress |
+| [M9](docs/plans/M9.md) | Alerts, such as for a crashed server, by Telegram, ntfy, JSON or browser notification (v0.9.0), then encrypted off-site backups to S3 (v0.9.1), SFTP and Nextcloud (v0.9.2) | in progress, v0.9.0 released |
 | M10 | Java for each server, downloaded by cblstk into its own directory, never system-wide; can be turned off | later |
 | M11 | A Docker image | later |
 | M12 | Packages: Arch Linux (also on the AUR) and `.deb` | later |
