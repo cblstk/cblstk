@@ -107,7 +107,8 @@ func TestOffsitePage(t *testing.T) {
 
 	rec, _ = serve(demoPanel(), "GET", "/admin/offsite", false)
 	body = rec.Body.String()
-	wantBody(t, body, `data-testid="no-offsite"`, `action="/admin/offsite"`, `name="keep" min="1" max="1000" value="7"`)
+	wantBody(t, body, `data-testid="no-offsite"`, `action="/admin/offsite"`, `name="region" value="auto"`, `name="keep" min="1" max="1000" value="7"`,
+		"(you make it up: at least 12 characters)")
 	if rec.Code != http.StatusOK || strings.Contains(body, "/admin/offsite/") {
 		t.Errorf("without a storage: %d, and the page offers to change it", rec.Code)
 	}
@@ -158,6 +159,7 @@ func TestOffsiteChanges(t *testing.T) {
 			name: "a bad address", form: storageForm("address", "http://s3.example", "region", "<here>"), wantCode: 400,
 			want: []string{"Invalid address: use https://", `value="http://s3.example"`, `value="&lt;here&gt;"`, `value="my-bucket"`, `value="GK1"`, `max="1000" value="5"`},
 		},
+		{name: "no region", form: storageForm("region", ""), none: true, wantCode: 400, want: []string{"Invalid region.", `name="region" value=""`}},
 		{name: "a bad bucket", form: storageForm("bucket", "a/b"), wantCode: 400, want: []string{"Invalid bucket: only its name.", `value="a/b"`}},
 		{name: "two passphrases", form: storageForm("again", "other"), wantCode: 400, want: []string{"The two passphrases are not the same."}},
 		{name: "a short passphrase", form: storageForm(), err: fmt.Errorf("set up: %w", panel.ErrPassphraseRules), wantCode: 400, wantTask: asked, want: []string{"The passphrase must have 12 to"}},

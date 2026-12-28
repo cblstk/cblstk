@@ -46,11 +46,11 @@ templ edit(v EditView) {
 // existing one.
 templ machineFields(v MachineView) {
 	<label>
-		Memory <span class="hint">(MB)</span>
+		Memory <span class="hint">(MB for Java; the whole server takes about a quarter more, at least 512)</span>
 		@settingInput("memory", v.Memory)
 	</label>
 	<label>
-		Port
+		Port <span class="hint">(where players connect; each server needs its own)</span>
 		@settingInput("port", v.Port)
 	</label>
 	<label>

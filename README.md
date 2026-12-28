@@ -407,7 +407,7 @@ S3. An admin sets it up on the Users page, **Off-site backups**:
 | Field | What it is |
 |---|---|
 | Address | The service's own, without the bucket, such as `https://s3.eu-central-003.backblazeb2.com`. `https`, or `http` on the same machine |
-| Region | As the service names it: `auto` for Cloudflare R2, usually `garage` for [Garage](https://garagehq.deuxfleurs.fr) |
+| Region | As the service names it: `auto` for Cloudflare R2, which the form begins with, usually `garage` for [Garage](https://garagehq.deuxfleurs.fr) |
 | Bucket, access key, secret key | Take a bucket and a key for this alone. The key must read, write, list and delete |
 | Passphrase | 12 characters or more. The copies are encrypted with it |
 | Keep | How many scheduled copies of each server to keep; manual ones stay until deleted |

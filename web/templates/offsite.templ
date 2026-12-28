@@ -29,28 +29,28 @@ templ Offsite(page OffsitePage) {
 				<h2>S3 storage</h2>
 			}
 			<p>
-				Any service that speaks S3, such as Backblaze B2, Cloudflare R2 (its region is <code>auto</code>) or a Garage of
-				your own (its region is usually <code>garage</code>). Take a bucket and a key for this alone.
+				Any service that speaks S3, such as Backblaze B2, Cloudflare R2 or a Garage of your own. Take a
+				bucket and a key for this alone. The key must read, write, list and delete.
 			</p>
 			<form method="post" action="/admin/offsite">
 				<label>
-					Address <span class="hint">(without the bucket, such as https://s3.example.com)</span>
+					Address <span class="hint">{ "(without the bucket, such as https://<account ID>.r2.cloudflarestorage.com)" }</span>
 					<input type="url" name="address" value={ page.Storage.Address } maxlength="2048" autocomplete="off" required/>
 				</label>
 				<label>
-					Region
+					Region <span class="hint">(auto for Cloudflare R2, usually garage for Garage, otherwise as your service names it)</span>
 					<input name="region" value={ page.Storage.Region } maxlength="64" autocomplete="off" required/>
 				</label>
 				<label>
-					Bucket
+					Bucket <span class="hint">(only its name)</span>
 					<input name="bucket" value={ page.Storage.Bucket } maxlength="63" autocomplete="off" required/>
 				</label>
 				<label>
-					Access key
+					Access key <span class="hint">(the access key ID)</span>
 					<input name="key" value={ page.Storage.Key } maxlength="128" autocomplete="off" required/>
 				</label>
 				<label>
-					Secret key
+					Secret key <span class="hint">(the secret access key; it is not shown again)</span>
 					<input type="password" name="secret" maxlength="255" autocomplete="off" required/>
 				</label>
 				@passphraseTwice(page)
@@ -95,11 +95,13 @@ templ passphraseTwice(page OffsitePage) {
 		Passphrase
 		if page.Target != nil {
 			<span class="hint">(empty: as it is)</span>
+		} else {
+			<span class="hint">(you make it up: at least { page.MinPassphrase } characters)</span>
 		}
 		<input type="password" name="passphrase" minlength={ page.MinPassphrase } maxlength={ page.MaxPassphrase } autocomplete="new-password" required?={ page.Target == nil }/>
 	</label>
 	<label>
-		Passphrase again
+		Passphrase again <span class="hint">(the same once more)</span>
 		<input type="password" name="again" minlength={ page.MinPassphrase } maxlength={ page.MaxPassphrase } autocomplete="new-password" required?={ page.Target == nil }/>
 	</label>
 	<p class="hint">
@@ -203,7 +205,7 @@ templ olderRestore(v OlderRestore) {
 // copyPassphrase asks for the passphrase that a copy was made with.
 templ copyPassphrase() {
 	<label>
-		Passphrase of the copy
+		Passphrase of the copy <span class="hint">(the one it was made with)</span>
 		<input type="password" name="passphrase" maxlength="256" autocomplete="off" required/>
 	</label>
 }

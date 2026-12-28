@@ -32,9 +32,12 @@ const (
 	fieldInto       = "server" // the server to restore it into
 )
 
-// defaultCopyKeep is the number of copies that the form begins with, the same as
-// that of a server's scheduled backups.
-const defaultCopyKeep = 7
+// What the form for a first storage begins with: the region that Cloudflare R2
+// has everywhere, and as many copies as a server keeps of its scheduled backups.
+const (
+	defaultRegion   = "auto"
+	defaultCopyKeep = 7
+)
 
 var errPassphrases = errors.New("the two passphrases are not the same")
 
@@ -134,16 +137,16 @@ func (o *offsites) render(w http.ResponseWriter, r *http.Request, page templates
 	target, err := o.panel.Offsite(r.Context(), actor(r))
 	switch {
 	case errors.Is(err, panel.ErrNoOffsite):
-		target.Keep = defaultCopyKeep
+		target.Region, target.Keep = defaultRegion, defaultCopyKeep
 	case err != nil:
 		fail(w, r, o.log, err)
 		return
 	default:
 		place := offsite.Target{Address: target.Address, Folder: target.Folder}
 		page.Target = &templates.OffsiteTarget{Place: "S3, " + place.String(), Last: lastCopy(target.Last), Failed: target.Last.Problem != ""}
-		if page.Storage == (templates.StorageFields{}) {
-			page.Storage = templates.StorageFields{Address: target.Address, Region: target.Region, Bucket: target.Folder, Key: target.Username}
-		}
+	}
+	if page.Storage == (templates.StorageFields{}) {
+		page.Storage = templates.StorageFields{Address: target.Address, Region: target.Region, Bucket: target.Folder, Key: target.Username}
 	}
 	page.Keep.Min, page.Keep.Max = strconv.Itoa(panel.MinCopyKeep), strconv.Itoa(panel.MaxCopyKeep)
 	if page.Keep.Value == "" {

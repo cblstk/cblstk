@@ -69,13 +69,15 @@ templ providerFields(f ProviderForm) {
 		<input name="name" value={ f.Name } maxlength="64" autocomplete="off" required/>
 	</label>
 	<label>
-		Client ID
+		Client ID <span class="hint">(from the application you made there)</span>
 		<input name="client_id" value={ f.ClientID } maxlength="512" autocomplete="off" spellcheck="false" required/>
 	</label>
 	<label>
 		Client secret
 		if f.ID != 0 {
 			<span class="hint">(leave it empty to keep the one that is stored)</span>
+		} else {
+			<span class="hint">(from the same place; it is not shown again)</span>
 		}
 		<input type="password" name="client_secret" maxlength="512" autocomplete="off" required?={ f.ID == 0 }/>
 	</label>
