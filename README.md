@@ -130,7 +130,8 @@ a backup. Admins also change memory, port and Java. If a download fails the serv
 and Install again retries it.
 
 **Delete.** An admin deletes a server that is not running by typing its name. Its world, its
-files and all its backups are gone for good; only its hours of use are kept.
+files and all its backups on this machine are gone for good. Its hours of use are kept, and so are
+[off-site copies](#off-site-backups) of its backups, until an admin deletes them.
 
 The same from the command line, through the running cblstk, as the user it runs as:
 
