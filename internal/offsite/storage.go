@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -35,8 +36,17 @@ var (
 
 // Client opens storage. The zero value works.
 type Client struct {
-	Transport  http.RoundTripper // nil: http.DefaultTransport
-	WorkFactor int               // of new copies, for tests; 0: 18, the most that is opened
+	Transport http.RoundTripper // nil: http.DefaultTransport
+	// Dial connects to an SSH server; nil: as package net does.
+	Dial       func(ctx context.Context, network, address string) (net.Conn, error)
+	WorkFactor int // of new copies, for tests; 0: 18, the most that is opened
+}
+
+func (c Client) dialer() dialer {
+	if c.Dial != nil {
+		return c.Dial
+	}
+	return new(net.Dialer).DialContext
 }
 
 // Storage keeps files at a Target, encrypted: nothing gets there that can be
@@ -73,10 +83,20 @@ type store interface {
 
 // Open returns the storage at t. It asks nothing of it yet.
 func (c Client) Open(t Target) (*Storage, error) {
-	if t.Kind != S3 {
+	s := &Storage{workFactor: cmp.Or(c.WorkFactor, workFactor)}
+	switch t.Kind {
+	case S3:
+		s.at = newS3(t, c.Transport)
+	case SFTP:
+		at, err := newSFTP(t, c.dialer())
+		if err != nil {
+			return nil, err
+		}
+		s.at = at
+	default:
 		return nil, fmt.Errorf("unknown kind of storage %q", t.Kind)
 	}
-	return &Storage{at: newS3(t, c.Transport), workFactor: cmp.Or(c.WorkFactor, workFactor)}, nil
+	return s, nil
 }
 
 // Put stores r, which has size bytes, encrypted with passphrase as name. A file

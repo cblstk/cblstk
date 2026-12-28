@@ -1,15 +1,25 @@
 package offsite
 
 import (
+	"cmp"
 	"errors"
+	"net"
+	"net/netip"
 	"net/url"
+	"path"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/endpoint"
 )
 
-const maxSecret = 255 // bytes
+const (
+	maxSecret = 255 // bytes, but for a key of NewKey
+	maxFolder = 1024
+)
 
 // Errors of what an admin typed in, besides endpoint.ErrInvalid.
 var (
@@ -17,22 +27,30 @@ var (
 	ErrRegion    = errors.New("invalid region")
 	ErrBucket    = errors.New("invalid bucket: only its name")
 	ErrKey       = errors.New("invalid key or secret")
+	ErrHost      = errors.New("invalid host or port: only a name or an IP address, and a number")
+	ErrFolder    = errors.New("invalid folder: such as backups, in the user's home folder, or /srv/backups")
+	ErrLogin     = errors.New("invalid user or password")
 )
 
 // Kind is what kind of storage a Target is.
 type Kind string
 
 // The kinds.
-const S3 Kind = "s3"
+const (
+	S3   Kind = "s3"
+	SFTP Kind = "sftp"
+)
 
-// Target is storage, and all that is needed to use it: ParseS3 makes one.
+// Target is storage, and all that is needed to use it: ParseS3 and ParseSFTP
+// make one.
 type Target struct {
 	Kind     Kind
-	Address  string // of an S3 service, without the bucket
-	Region   string
+	Address  string // of an S3 service, without the bucket; host:port for SFTP
+	Region   string // S3's
 	Folder   string // S3's bucket
 	Username string // S3's access key
-	Secret   string
+	Secret   string // for SFTP a password, or a key of NewKey
+	HostKey  string // what an SFTP machine must show, of Client.HostKey, once an admin has confirmed it
 }
 
 // String is what may be shown of t, in pages, logs and error messages.
@@ -40,6 +58,9 @@ func (t Target) String() string { return t.Folder + " at " + t.host() }
 
 // host is the host in t's address, which was parsed before.
 func (t Target) host() string {
+	if t.Kind == SFTP {
+		return t.Address
+	}
 	u, err := url.Parse(t.Address)
 	if err != nil {
 		return ""
@@ -78,4 +99,40 @@ func ParseS3(address, region, bucket, key, secret string) (Target, error) {
 		return Target{}, ErrKey
 	}
 	return t, nil
+}
+
+var (
+	hostname = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9.])?$`)
+	sshUser  = regexp.MustCompile(`^[!-~]{1,128}$`)
+)
+
+// ParseSFTP returns the target for a folder on the machine host, but for its
+// HostKey, which Client.HostKey asks it for. An empty port is the usual one.
+func ParseSFTP(host, port, user, folder, secret string) (Target, error) {
+	host, port = strings.TrimSpace(host), cmp.Or(strings.TrimSpace(port), "22")
+	number, err := strconv.ParseUint(port, 10, 16)
+	_, notIP := netip.ParseAddr(host)
+	if err != nil || number == 0 || notIP != nil && !hostname.MatchString(host) {
+		return Target{}, ErrHost
+	}
+	t := Target{Kind: SFTP, Address: net.JoinHostPort(host, strconv.FormatUint(number, 10)), Username: strings.TrimSpace(user), Secret: secret}
+	// SFTP begins in the home folder and has no other way to say so.
+	folder = strings.TrimPrefix(strings.TrimSpace(folder), "~/")
+	switch {
+	case folder == "" || len(folder) > maxFolder || !oneLine(folder) || folder[0] == '~':
+		return Target{}, ErrFolder
+	case !sshUser.MatchString(t.Username) || !isKey(secret) && (secret == "" || len(secret) > maxSecret || !oneLine(secret)):
+		return Target{}, ErrLogin
+	}
+	t.Folder = path.Clean(folder)
+	return t, nil
+}
+
+func oneLine(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
+func isKey(secret string) bool {
+	_, err := PublicLine(secret)
+	return err == nil
 }
