@@ -19,11 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const (
-	unfinished = ".part"         // ends the name of a file until all of it is there
-	maxEntries = maxLists * 1000 // files and folders that a list looks at
-	readAhead  = 4 << 20         // bytes; a file is read in many requests at once
-)
+const readAhead = 4 << 20 // bytes; a file is read in many requests at once
 
 // ErrHostKey means that a machine isn't the one that an admin confirmed.
 var ErrHostKey = errors.New("the other machine's key is not the one that was confirmed")
@@ -103,7 +99,7 @@ func Fingerprint(hostKey string) (string, error) {
 // HostKey asks the machine at t, which is SFTP, for its key, as t's HostKey is to
 // be once an admin has confirmed it. It doesn't log in.
 func (c Client) HostKey(ctx context.Context, t Target) (string, error) {
-	limited, w := watch(ctx)
+	limited, w := watch(ctx, idle)
 	defer w.stop()
 	conn, err := c.dialer()(limited, "tcp", t.Address)
 	if err != nil {
@@ -177,7 +173,7 @@ func (c *connection) why(err error) error {
 // connect logs in and checks that the folder is there. It isn't made: it may be
 // on a disk that isn't mounted.
 func (s *sshSFTP) connect(ctx context.Context) (*connection, error) {
-	limited, w := watch(ctx)
+	limited, w := watch(ctx, idle)
 	conn, err := s.dial(limited, "tcp", s.target.Address)
 	if err != nil {
 		defer w.stop()
@@ -257,7 +253,7 @@ type watchedWriter struct {
 
 func (b watchedWriter) Write(p []byte) (int, error) {
 	n, err := b.WriteCloser.Write(p)
-	b.w.timer.Reset(idle)
+	b.w.moved()
 	return n, err
 }
 
@@ -431,18 +427,10 @@ func (s *sshSFTP) list(ctx context.Context, prefix string) ([]File, error) {
 	var whole []File
 	err := s.once(ctx, func(c *connection) error {
 		all, err := s.walk(c.files, prefix)
-		whole = nil
-		for _, f := range all {
-			if !strings.HasSuffix(f.Name, unfinished) {
-				whole = append(whole, f)
-			}
-		}
+		whole, _ = split(all)
 		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return whole, nil
+	return whole, err
 }
 
 func (s *sshSFTP) clean(ctx context.Context, prefix string) error {
@@ -451,45 +439,28 @@ func (s *sshSFTP) clean(ctx context.Context, prefix string) error {
 		if err != nil {
 			return err
 		}
-		for _, f := range all {
-			if strings.HasSuffix(f.Name, unfinished) {
-				if err := remove(c.files, s.path(f.Name)); err != nil {
-					return err
-				}
+		_, parts := split(all)
+		for _, f := range parts {
+			if err := remove(c.files, s.path(f.Name)); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
 }
 
-// walk returns the files whose names begin with prefix, unfinished ones too. It
-// doesn't follow links.
 func (s *sshSFTP) walk(c *sftp.Client, prefix string) ([]File, error) {
-	var files []File
-	seen := 0
-	for folders := []string{prefix[:strings.LastIndexByte(prefix, '/')+1]}; len(folders) > 0; {
-		in := folders[0]
-		folders = folders[1:]
-		entries, err := c.ReadDir(s.path(in))
+	return walk(prefix, func(folder string) ([]entry, error) {
+		infos, err := c.ReadDir(s.path(folder))
 		if errors.Is(err, fs.ErrNotExist) {
-			continue // no copy was ever there
+			return nil, nil
 		}
-		if err != nil {
-			return nil, err
-		}
-		if seen += len(entries); seen > maxEntries {
-			return nil, errTooMany
-		}
-		for _, e := range entries {
-			name := in + e.Name()
-			switch {
-			case !strings.HasPrefix(name, prefix):
-			case e.IsDir():
-				folders = append(folders, name+"/")
-			case e.Mode().IsRegular():
-				files = append(files, File{Name: name, Size: e.Size()})
+		var entries []entry
+		for _, i := range infos {
+			if i.IsDir() || i.Mode().IsRegular() { // a link could lead anywhere
+				entries = append(entries, entry{name: i.Name(), size: i.Size(), folder: i.IsDir()})
 			}
 		}
-	}
-	return files, nil
+		return entries, err
+	})
 }

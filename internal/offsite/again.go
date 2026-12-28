@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -18,10 +19,14 @@ const (
 	idle      = 2 * time.Minute // without a byte sent or received
 )
 
-var (
-	errIdle    = fmt.Errorf("the storage did nothing for %v", idle)
-	errTooMany = errors.New("the storage has too many files")
-)
+var errTooMany = errors.New("the storage has too many files")
+
+// idleError ends what nothing moved in for so long.
+type idleError time.Duration
+
+func (e idleError) Error() string {
+	return fmt.Sprintf("the storage did nothing for %v", time.Duration(e))
+}
 
 // lastWords is a context to clean up in once ctx may have ended.
 func lastWords(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -49,19 +54,22 @@ type watcher struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	timer  *time.Timer
+	wait   time.Duration
 }
 
-func watch(ctx context.Context) (context.Context, watcher) {
+func watch(ctx context.Context, wait time.Duration) (context.Context, watcher) {
 	limited, cancel := context.WithCancelCause(ctx)
-	return limited, watcher{limited, cancel, time.AfterFunc(idle, func() { cancel(errIdle) })}
+	return limited, watcher{limited, cancel, time.AfterFunc(wait, func() { cancel(idleError(wait)) }), wait}
 }
+
+func (w watcher) moved() { w.timer.Reset(w.wait) }
 
 func (w watcher) stop() {
 	w.timer.Stop()
 	w.cancel(nil)
 }
 
-// why is err, or what ended the request before it was stopped: errIdle, or the
+// why is err, or what ended the request before it was stopped: an idleError, or the
 // end of its context.
 func (w watcher) why(err error) error {
 	if cause := context.Cause(w.ctx); cause != nil {
@@ -78,7 +86,7 @@ type watched struct {
 
 func (b watched) Read(p []byte) (int, error) {
 	n, err := b.r.Read(p)
-	b.w.timer.Reset(idle)
+	b.w.moved()
 	if err != nil && !errors.Is(err, io.EOF) {
 		err = b.w.why(err)
 	}
@@ -95,4 +103,57 @@ func (b body) Close() error {
 	err := b.Closer.Close()
 	b.w.stop()
 	return err
+}
+
+// unfinished ends the name of a file until all of it is there, at storage that
+// has no better way.
+const unfinished = ".part"
+
+// entry is a file or a folder in a folder.
+type entry struct {
+	name   string
+	size   int64
+	folder bool
+}
+
+// walk returns the files whose names begin with prefix, unfinished ones too. in
+// returns what is in a folder: nothing if there is none, as for the first copy.
+func walk(prefix string, in func(folder string) ([]entry, error)) ([]File, error) {
+	const most = 200_000 // files and folders to look at
+	var files []File
+	seen := 0
+	for folders := []string{prefix[:strings.LastIndexByte(prefix, '/')+1]}; len(folders) > 0; {
+		folder := folders[0]
+		folders = folders[1:]
+		entries, err := in(folder)
+		if err != nil {
+			return nil, err
+		}
+		if seen += len(entries); seen > most {
+			return nil, errTooMany
+		}
+		for _, e := range entries {
+			name := folder + e.name
+			switch {
+			case !strings.HasPrefix(name, prefix):
+			case e.folder:
+				folders = append(folders, name+"/")
+			default:
+				files = append(files, File{Name: name, Size: e.size})
+			}
+		}
+	}
+	return files, nil
+}
+
+// split returns those of files that are whole, and those that are not.
+func split(files []File) (whole, parts []File) {
+	for _, f := range files {
+		if strings.HasSuffix(f.Name, unfinished) {
+			parts = append(parts, f)
+		} else {
+			whole = append(whole, f)
+		}
+	}
+	return whole, parts
 }

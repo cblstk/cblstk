@@ -91,6 +91,7 @@ func read(s *Storage, name, passphrase string) ([]byte, error) {
 
 // What age makes of a file is 200 bytes longer, and 16 for each 64 KiB.
 func TestPutAndGet(t *testing.T) {
+	t.Parallel()
 	const chunk = 64 << 10
 	onePart := partSize - 200 - 256*16 // as much as fits into one with 256 chunks
 	for _, size := range []int{0, 1, chunk - 1, chunk, chunk + 1, onePart, onePart + 1, onePart + 2, 2*partSize + 12345} {
@@ -198,6 +199,7 @@ func (b broken) Read(p []byte) (int, error) {
 
 // A copy that isn't the whole backup is none.
 func TestPutOfAnotherSize(t *testing.T) {
+	t.Parallel()
 	big := noise(2*partSize + 1000)
 	has := func(content []byte) func() io.Reader {
 		return func() io.Reader { return bytes.NewReader(content) }
@@ -259,6 +261,7 @@ func completes(r *http.Request) bool {
 }
 
 func TestPutTriesAgain(t *testing.T) {
+	t.Parallel()
 	const always = 100
 	tests := []struct {
 		name     string
@@ -377,7 +380,7 @@ func TestGetFromAStorageThatStops(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := read(s, "copy", passphrase)
-		if !errors.Is(err, errIdle) || len(got) == 0 || !bytes.HasPrefix(content, got) {
+		if !errors.Is(err, idleError(idle)) || len(got) == 0 || !bytes.HasPrefix(content, got) {
 			t.Errorf("read %d bytes, %v", len(got), err)
 		}
 	})

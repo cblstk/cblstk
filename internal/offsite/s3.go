@@ -2,39 +2,30 @@ package offsite
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
-
-	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
 )
 
 const (
-	maxParts  = 10_000  // of one file, as S3 has it
-	maxLists  = 200     // answers of 1000 files each
-	maxAnswer = 8 << 20 // bytes, of all but a file
+	maxParts = 10_000 // of one file, as S3 and Nextcloud have it
+	maxLists = 200    // answers of 1000 files each
 )
 
 // s3 is a bucket of an S3 service.
 type s3 struct {
 	target Target
-	client *http.Client
+	caller
 }
 
 func newS3(t Target, transport http.RoundTripper) *s3 {
-	return &s3{target: t, client: &http.Client{
-		Transport: transport,
-		// A redirect could lead anywhere, and is not what was signed.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	return &s3{target: t, caller: newCaller(transport)}
 }
 
 func (s *s3) put(ctx context.Context, name string, r io.Reader, size int64) error {
@@ -202,27 +193,6 @@ type request struct {
 	body         []byte
 }
 
-// refusal is an answer that isn't a success, as S3 says why.
-type refusal struct {
-	XMLName xml.Name `xml:"Error"`
-	status  int
-	Code    string
-	Message string
-}
-
-func (r refusal) Error() string {
-	why := cmp.Or(r.Code, http.StatusText(r.status))
-	if r.Message != "" {
-		why += ": " + r.Message
-	}
-	return fmt.Sprintf("%d %.300s", r.status, why)
-}
-
-// passes is whether the same request may work later.
-func (r refusal) passes() bool {
-	return r.status == http.StatusTooManyRequests || r.status >= http.StatusInternalServerError || r.Code == "RequestTimeout"
-}
-
 // ask sends r and reads the answer, which is XML, into answer unless that is nil.
 func (s *s3) ask(ctx context.Context, r request, answer any) error {
 	resp, err := s.do(ctx, r)
@@ -250,10 +220,7 @@ func (s *s3) do(ctx context.Context, r request) (*http.Response, error) {
 	err := again(ctx, func() (err error) {
 		resp, err = s.try(ctx, r)
 		return err
-	}, func(err error) bool {
-		r, ok := errors.AsType[refusal](err)
-		return !ok || r.passes()
-	})
+	}, answerPasses)
 	return resp, err
 }
 
@@ -265,30 +232,10 @@ func (s *s3) try(ctx context.Context, r request) (*http.Response, error) {
 	if len(r.query) > 0 {
 		address += "?" + escapeQuery(r.query.Encode())
 	}
-	limited, w := watch(ctx)
-	req, err := http.NewRequestWithContext(limited, r.method, address, nil)
-	if err != nil {
-		w.stop()
-		return nil, withoutAddress(err)
-	}
-	s.target.sign(req, r.body, time.Now())
-	req.Header.Set("User-Agent", version.UserAgent)
-	req.Header.Set("Accept-Encoding", "identity")
-	if len(r.body) > 0 {
-		req.Body, req.ContentLength = io.NopCloser(watched{bytes.NewReader(r.body), w}), int64(len(r.body))
-	}
-	resp, err := s.client.Do(req)
-	if err != nil {
-		defer w.stop()
-		return nil, w.why(withoutAddress(err))
-	}
-	resp.Body = body{watched{resp.Body, w}, resp.Body}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
-		_ = resp.Body.Close()
-		return nil, refused(resp.StatusCode, data)
-	}
-	return resp, nil
+	return s.call(ctx, call{
+		method: r.method, address: address, body: bytes.NewReader(r.body), size: int64(len(r.body)),
+		prepare: func(req *http.Request) { s.target.sign(req, r.body, time.Now()) }, refused: refused,
+	})
 }
 
 // refused reads why data is no success. Not all that answer say it as S3 does.
@@ -296,12 +243,4 @@ func refused(status int, data []byte) refusal {
 	r := refusal{status: status}
 	_ = xml.Unmarshal(data, &r)
 	return r
-}
-
-// withoutAddress is err without the address that net/http puts in front.
-func withoutAddress(err error) error {
-	if e, ok := errors.AsType[*url.Error](err); ok {
-		return e.Err
-	}
-	return err
 }

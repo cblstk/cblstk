@@ -245,6 +245,7 @@ func answers(err error) func(offsitetest.SFTPRequest) error {
 // A file goes on where it was when the connection broke, and what the other
 // machine refuses isn't tried again.
 func TestSFTPPutTriesAgain(t *testing.T) {
+	t.Parallel()
 	const always = 100
 	secondPart := func(r offsitetest.SFTPRequest) bool { return r.Method == "WriteAt" && r.Offset == partSize }
 	method := func(name string) func(offsitetest.SFTPRequest) bool {
@@ -305,7 +306,7 @@ func TestSFTPGetThatStops(t *testing.T) {
 		instead func(offsitetest.SFTPRequest) error
 		want    error
 	}{
-		"hangs":  {saysNothing, errIdle},
+		"hangs":  {saysNothing, idleError(idle)},
 		"breaks": {hangsUp, sftp.ErrSSHFxConnectionLost},
 	} {
 		t.Run(name, func(t *testing.T) {
