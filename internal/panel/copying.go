@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -147,37 +148,41 @@ func (s *Service) madeCopies(ctx context.Context, o offsiteSetup, id int64) ([]m
 // deleted once there are keep newer ones.
 func planCopies(backups []nodeapi.Backup, made []madeCopy, keep int) (send []nodeapi.Backup, drop []Copy) {
 	known := map[nodeapi.BackupName]bool{}
-	var autos []time.Time // of all scheduled ones, whether copied or not
-	there := 0
+	var scheduled []Copy // that are there
 	for _, c := range made {
 		known[c.Backup()] = true
-		if c.Backup().Kind() != nodeapi.BackupAuto {
-			continue
-		}
-		autos = append(autos, c.Backup().At())
-		if c.deleted {
-			continue
-		}
-		if there++; there > keep {
-			drop = append(drop, c.Copy)
+		if c.Backup().Kind() == nodeapi.BackupAuto && !c.deleted {
+			scheduled = append(scheduled, c.Copy)
 		}
 	}
-	for _, b := range backups {
-		if b.Name.Kind() == nodeapi.BackupAuto && !known[b.Name] {
-			autos = append(autos, b.Name.At())
-		}
+	if len(scheduled) > keep {
+		drop = scheduled[keep:]
 	}
-	slices.SortFunc(autos, func(a, b time.Time) int { return b.Compare(a) })
-	var oldest time.Time // that is kept
-	if len(autos) > keep {
-		oldest = autos[keep-1]
-	}
+	oldest := oldestKept(backups, made, keep)
 	for _, b := range backups {
 		if !known[b.Name] && (b.Name.Kind() != nodeapi.BackupAuto || !b.Name.At().Before(oldest)) {
 			send = append(send, b)
 		}
 	}
 	return send, drop
+}
+
+// oldestKept is when the oldest scheduled backup was made whose copy is among
+// the keep newest, counting all that were copied once or still can be. It is
+// zero if there are no more than keep.
+func oldestKept(backups []nodeapi.Backup, made []madeCopy, keep int) time.Time {
+	names := map[nodeapi.BackupName]bool{}
+	for _, c := range made {
+		names[c.Backup()] = true
+	}
+	for _, b := range backups {
+		names[b.Name] = true
+	}
+	maps.DeleteFunc(names, func(n nodeapi.BackupName, _ bool) bool { return n.Kind() != nodeapi.BackupAuto })
+	if len(names) <= keep {
+		return time.Time{}
+	}
+	return slices.SortedFunc(maps.Keys(names), func(a, b nodeapi.BackupName) int { return b.At().Compare(a.At()) })[keep-1].At()
 }
 
 // waitingCopy is a backup that is still to be copied.

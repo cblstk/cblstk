@@ -189,22 +189,28 @@ func (p *pages) backupAction(verb string, act backupAct) http.HandlerFunc {
 			p.log.Warn("backup action failed", "action", verb, "server_id", id, "err", err)
 			note = backupNote{err: actionError(by, verb, err)}
 		}
-		srv, ok := p.server(w, r)
-		if !ok {
-			return
-		}
-		// Nothing was restored, so this picks the answer only: the panel decides
-		// who may restore.
-		if note.confirm != nil && !panel.Can(by, srv.Role, panel.RoleOwner) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		if r.Header.Get("HX-Request") != "true" {
-			p.renderServer(w, r, http.StatusOK, srv, pageNotes{backups: note})
-			return
-		}
-		p.render(w, r, templates.Backups(p.backups(r, srv, note)))
+		p.afterBackupAction(w, r, note)
 	}
+}
+
+// afterBackupAction answers with the backups of the server in the path, and
+// note.
+func (p *pages) afterBackupAction(w http.ResponseWriter, r *http.Request, note backupNote) {
+	srv, ok := p.server(w, r)
+	if !ok {
+		return
+	}
+	// Nothing was restored yet, so this picks the answer only: the panel decides
+	// who may restore.
+	if note.confirm != nil && !panel.Can(actor(r), srv.Role, panel.RoleOwner) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if r.Header.Get("HX-Request") != "true" {
+		p.renderServer(w, r, http.StatusOK, srv, pageNotes{backups: note})
+		return
+	}
+	p.render(w, r, templates.Backups(p.backups(r, srv, note)))
 }
 
 // pathBackup reads the backup name in the path, if the route has one: ok
