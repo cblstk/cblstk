@@ -103,7 +103,7 @@ func mustCopy(name string, size int64) panel.Copy {
 func offsitePanel() *fakePanel {
 	p := demoPanel()
 	p.offsite = &panel.OffsiteTarget{
-		Kind: offsite.S3, Address: "https://s3.example", Region: "garage", Folder: "my-bucket", Username: "GK1", Keep: 9,
+		Kind: offsite.S3, Address: "https://s3.example", Region: "garage", Folder: "my-bucket", Username: "GK1", Keep: 9, Total: 3 << 30,
 		Last: panel.Delivery{At: time.Date(2026, 12, 28, 10, 30, 0, 0, time.UTC)},
 	}
 	p.older = []panel.Copy{mustCopy(olderName, 5<<20)}
@@ -118,7 +118,7 @@ func TestOffsitePage(t *testing.T) {
 	body := rec.Body.String()
 	wantBody(t, body,
 		"<title>Off-site backups - Cobblestack</title>", "S3, my-bucket at s3.example",
-		"The last copy was made on 2026-12-28 10:30 UTC.",
+		"The last copy was made on 2026-12-28 10:30 UTC.", "The copies of the servers here take 3.0 GiB.",
 		`href="/admin/offsite/older"`, `action="/admin/offsite/change"`, `action="/admin/offsite/remove"`, `action="/admin/offsite"`,
 		`name="address" value="https://s3.example"`, `name="region" value="garage"`, `name="bucket" value="my-bucket"`, `name="key" value="GK1"`,
 		`name="keep" min="1" max="1000" value="9"`,
@@ -152,6 +152,13 @@ func TestLastCopy(t *testing.T) {
 		rec, _ := serve(p, "GET", "/admin/offsite", false)
 		wantBody(t, rec.Body.String(), want)
 	}
+}
+
+func TestOffsitePage_NoCopies(t *testing.T) {
+	p := offsitePanel()
+	p.offsite.Total = 0
+	rec, _ := serve(p, "GET", "/admin/offsite", false)
+	wantBody(t, rec.Body.String(), "There are no copies of the servers here yet.")
 }
 
 func storageForm(change ...string) url.Values {
@@ -216,17 +223,21 @@ func TestOffsiteChanges(t *testing.T) {
 }
 
 func TestOlderCopies(t *testing.T) {
-	rec, _ := serve(offsitePanel(), "GET", "/admin/offsite/older", false)
+	p := offsitePanel()
+	p.older = append(p.older, mustCopy(strings.Replace(olderName, "/3/", "/4/", 1), 2<<20))
+	rec, _ := serve(p, "GET", "/admin/offsite/older", false)
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status %d, Cache-Control %q; want 200 and no-store", rec.Code, rec.Header().Get("Cache-Control"))
 	}
-	wantBody(t, rec.Body.String(), "old-smp", "cblstk-abcdefghijklmnopqrst/3", "2026-12-14 03:00:00 UTC", "scheduled", "5.0 MiB",
+	wantBody(t, rec.Body.String(), "old-smp", "cblstk-abcdefghijklmnopqrst/3", "2026-12-14 03:00:00 UTC", "scheduled", "5.0 MiB", "Together they take 7.0 MiB.",
 		`name="copy" value="`+olderName+`"`, `action="/admin/offsite/older/restore"`, `action="/admin/offsite/older/delete"`)
 
-	p := offsitePanel()
 	p.older = nil
 	rec, _ = serve(p, "GET", "/admin/offsite/older", false)
 	wantBody(t, rec.Body.String(), `data-testid="no-older"`)
+	if strings.Contains(rec.Body.String(), "Together") {
+		t.Error("the page has a total of no copies")
+	}
 
 	for err, want := range map[error]int{panel.ErrNoOffsite: 404, fmt.Errorf("%w: no answer in a minute", panel.ErrStorage): 502, errors.New("on fire"): 500} {
 		p.olderErr = err

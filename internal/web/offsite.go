@@ -250,7 +250,7 @@ func (o *offsites) render(w http.ResponseWriter, r *http.Request, page templates
 		place := offsite.Target{Kind: target.Kind, Address: target.Address, Folder: target.Folder}
 		page.Target = &templates.OffsiteTarget{
 			Place: storageKind(target.Kind) + ", " + place.String(), Fingerprint: target.Fingerprint,
-			Last: lastCopy(target.Last), Failed: target.Last.Problem != "",
+			Total: totalCopies(target.Total), Last: lastCopy(target.Last), Failed: target.Last.Problem != "",
 		}
 	}
 	page.Storage = storageFields(page.Storage, target)
@@ -282,6 +282,14 @@ func offsiteError(err error) (status int, message string, ok bool) {
 		status = http.StatusConflict
 	}
 	return status, capitalized(message) + ".", true
+}
+
+// totalCopies says how much space the copies of the servers here take.
+func totalCopies(size int64) string {
+	if size == 0 {
+		return "There are no copies of the servers here yet."
+	}
+	return "The copies of the servers here take " + formatBytes(size) + "."
 }
 
 // lastCopy says how the last copy went.
@@ -360,7 +368,7 @@ func (o *offsites) renderOlder(w http.ResponseWriter, r *http.Request, page temp
 			err = listErr
 		}
 		page.Listed = listErr == nil
-		page.Copies = olderRows(list)
+		page.Copies, page.Total = olderRows(list)
 	}
 	status := http.StatusOK
 	if err != nil {
@@ -374,13 +382,15 @@ func (o *offsites) renderOlder(w http.ResponseWriter, r *http.Request, page temp
 	render(w, r, o.log, status, templates.OlderCopies(page))
 }
 
-func olderRows(list []panel.Copy) []templates.OlderCopyRow {
-	rows := make([]templates.OlderCopyRow, 0, len(list))
+// olderRows returns the rows of the copies in list, and the size of them all.
+func olderRows(list []panel.Copy) (rows []templates.OlderCopyRow, total string) {
+	var size int64
 	for _, c := range list {
+		size += c.Size
 		rows = append(rows, templates.OlderCopyRow{
 			Copy: c.String(), Server: c.Server(), Folder: c.Folder(), Label: c.Backup().At().Format(backupLabel),
 			Kind: kindLabel(c.Backup().Kind()), Size: formatBytes(c.Size),
 		})
 	}
-	return rows
+	return rows, formatBytes(size)
 }

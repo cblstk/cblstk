@@ -392,6 +392,7 @@ type OffsitePage struct {
 type OffsiteTarget struct {
 	Place       string // the kind, the folder or bucket, and the host
 	Fingerprint string // of the machine's key; "" but for SFTP
+	Total       string // how much space the copies take, as a sentence
 	Last        string // how the last copy went, as a sentence
 	Failed      bool   // it was not made
 }
@@ -430,6 +431,7 @@ type WebDAVFields struct {
 // OlderCopiesPage lists the copies that no server here has.
 type OlderCopiesPage struct {
 	Copies  []OlderCopyRow
+	Total   string        // the size of all Copies
 	Listed  bool          // the storage gave Copies
 	Confirm *OlderRestore // a restore to confirm, in place of the list
 	Notice  string        // what the last change did

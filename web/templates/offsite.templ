@@ -177,6 +177,7 @@ templ offsiteTarget(t OffsiteTarget) {
 			<p class="address">The machine's fingerprint is { t.Fingerprint }.</p>
 		}
 		<p class={ templ.KV("error", t.Failed) }>{ t.Last }</p>
+		<p data-testid="offsite-total">{ t.Total }</p>
 		<p><a href="/admin/offsite/older">Older copies</a>: of servers that are gone, or from a machine that was lost.</p>
 		<form method="post" action="/admin/offsite/remove">
 			<button type="submit">Remove</button>
@@ -229,16 +230,17 @@ templ OlderCopies(page OlderCopiesPage) {
 			</p>
 		}
 		if page.Listed {
-			@olderList(page.Copies)
+			@olderList(page.Copies, page.Total)
 		}
 	}
 }
 
-templ olderList(copies []OlderCopyRow) {
+templ olderList(copies []OlderCopyRow, total string) {
 	<div data-testid="older-list">
 		if len(copies) == 0 {
 			<p data-testid="no-older">There are none.</p>
 		} else {
+			<p data-testid="older-total">Together they take { total }.</p>
 			<table class="users">
 				<thead>
 					<tr><th>Server</th><th>Made</th><th>Kind</th><th>Size</th><th>Actions</th></tr>

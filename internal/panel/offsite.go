@@ -50,6 +50,7 @@ type OffsiteTarget struct {
 	Username    string // S3's access key
 	Fingerprint string // of the key that an SFTP machine must have
 	Keep        int    // how many scheduled copies of each server
+	Total       int64  // bytes of all copies of the servers here
 	Last        Delivery
 }
 
@@ -157,8 +158,9 @@ func readOffsite(ctx context.Context, db interface {
 	return o, err
 }
 
-// Offsite returns where backups are copied to, and how the last copy went. The
-// error is ErrNoOffsite if they aren't. Admins only.
+// Offsite returns where backups are copied to, how much is there, and how the
+// last copy went. It doesn't ask the storage. The error is ErrNoOffsite if they
+// aren't. Admins only.
 func (s *Service) Offsite(ctx context.Context, by Actor) (OffsiteTarget, error) {
 	if !by.Admin {
 		return OffsiteTarget{}, fmt.Errorf("off-site backups: %w", ErrForbidden)
@@ -170,6 +172,9 @@ func (s *Service) Offsite(ctx context.Context, by Actor) (OffsiteTarget, error) 
 	t := OffsiteTarget{
 		Kind: o.target.Kind, Address: o.target.Address, Region: o.target.Region, Folder: o.target.Folder, Username: o.target.Username,
 		Keep: o.keep, Last: s.offsite.lastCopy(),
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(size), 0) FROM offsite_copies WHERE NOT deleted`).Scan(&t.Total); err != nil {
+		return OffsiteTarget{}, fmt.Errorf("size of the off-site copies: %w", err)
 	}
 	if t.Kind == offsite.SFTP {
 		if t.Fingerprint, err = offsite.Fingerprint(o.target.HostKey); err != nil {
