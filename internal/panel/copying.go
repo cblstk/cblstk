@@ -67,8 +67,12 @@ func parseCopyName(s string) (copyName, error) {
 func (n copyName) String() string { return n.backup.String() + "." + n.server + copySuffix }
 
 func (f CopyFile) String() string {
-	return f.install + "/" + strconv.FormatInt(f.server, 10) + "/" + f.base.String()
+	return f.Folder() + "/" + f.base.String()
 }
+
+// Folder is where f is at the storage: that of the server, in that of the
+// cblstk that made it.
+func (f CopyFile) Folder() string { return f.install + "/" + strconv.FormatInt(f.server, 10) }
 
 // Backup is the name of the backup that f is a copy of.
 func (f CopyFile) Backup() nodeapi.BackupName { return f.base.backup }

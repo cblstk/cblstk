@@ -18,6 +18,7 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/offsite"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
@@ -91,6 +92,17 @@ type Panel interface {
 	RemoveAlertBrowser(ctx context.Context, by panel.Actor, id int64) error
 	TestAlertBrowser(ctx context.Context, by panel.Actor, id int64) error
 	AddAlertChat(ctx context.Context, by panel.Actor, code string) (panel.AlertBot, error)
+	Offsite(ctx context.Context, by panel.Actor) (panel.OffsiteTarget, error)
+	SetOffsite(ctx context.Context, by panel.Actor, t offsite.Target, passphrase string, keep int) error
+	ChangeOffsite(ctx context.Context, by panel.Actor, passphrase string, keep int) error
+	RemoveOffsite(ctx context.Context, by panel.Actor) error
+	SwitchCopying(ctx context.Context, by panel.Actor, id int64, on bool) error
+	Copies(ctx context.Context, by panel.Actor, id int64) (panel.Copies, error)
+	RestoreCopy(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName, passphrase string) error
+	DeleteCopy(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName) error
+	OlderCopies(ctx context.Context, by panel.Actor) ([]panel.Copy, error)
+	RestoreOlder(ctx context.Context, by panel.Actor, id int64, file panel.CopyFile, passphrase string) error
+	DeleteOlder(ctx context.Context, by panel.Actor, file panel.CopyFile) error
 	// Java is about no server, so it takes no user.
 	Java(ctx context.Context, game string) (int, error)
 	Channel(ctx context.Context, l loaders.Loader, game string) (loaders.Channel, error)
@@ -129,7 +141,10 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/backups/{name}", p.download)
 	mux.HandleFunc("POST /servers/{id}/backups/{name}/restore", p.backupAction("restore", restoreBackup))
 	mux.HandleFunc("POST /servers/{id}/backups/{name}/delete", p.backupAction("delete", deleteBackup))
+	mux.HandleFunc("POST /servers/{id}/copies/{name}/restore", p.backupAction("restore the copy", restoreCopy))
+	mux.HandleFunc("POST /servers/{id}/copies/{name}/delete", p.backupAction("delete the copy", deleteCopy))
 	mux.HandleFunc("POST /servers/{id}/settings", p.changeSettings)
+	mux.HandleFunc("POST /servers/{id}/offsite", p.switchCopying)
 	mux.HandleFunc("POST /servers/{id}/edit", p.editServer)
 	mux.HandleFunc("GET /servers/{id}/upgrades", p.serverUpgrades)
 	mux.HandleFunc("GET /servers/{id}/upgrades/check", p.checkUpgrade)
@@ -200,8 +215,8 @@ const (
 	fieldOn         = "on"
 )
 
-func releaseCheckView(on bool) *templates.ReleaseCheckView {
-	v := &templates.ReleaseCheckView{URL: releaseCheckURL, Field: fieldOn, Value: strconv.FormatBool(!on)}
+func releaseCheckView(on bool) *templates.SwitchView {
+	v := &templates.SwitchView{URL: releaseCheckURL, Field: fieldOn, Value: strconv.FormatBool(!on)}
 	if on {
 		v.Text, v.Button = "cblstk asks GitHub once a day if a new version is out.", "Turn off"
 	} else {
@@ -288,6 +303,9 @@ func (p *pages) ownerSections(w http.ResponseWriter, r *http.Request, srv panel.
 		edit.Upgrade = &upgrade
 	}
 	settings := settingsView(srv, notes.settings)
+	if page.Backups != nil && page.Backups.Offsite {
+		settings.Copying = copyingView(srv)
+	}
 	page.Edit, page.Settings = &edit, &settings
 	grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
 	if err != nil {
@@ -373,6 +391,9 @@ var actionErrors = []struct {
 	{nodeapi.ErrBusy, "the server is busy: try again in a minute."},
 	{nodeapi.ErrRunning, "the server is running: stop it first."},
 	{nodeapi.ErrNoBackup, "that backup is gone."},
+	{offsite.ErrNotFound, "that copy is gone."},
+	{panel.ErrNoOffsite, "no storage is set up for off-site backups."},
+	{panel.ErrStorage, "the off-site storage can't be used: cblstk's log says why."},
 }
 
 // server loads the server in the path, answering 404 or 500 itself when it

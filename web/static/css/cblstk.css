@@ -484,6 +484,12 @@ table.users .actions form {
 	margin: 0;
 }
 
+/* A section is as narrow as its form, but its table takes the room there is. */
+.settings table.users {
+	width: max-content;
+	max-width: calc(100vw - 3rem);
+}
+
 .settings label.checkbox {
 	flex-direction: row;
 	align-items: center;

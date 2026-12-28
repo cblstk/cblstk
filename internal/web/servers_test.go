@@ -44,6 +44,14 @@ type fakePanel struct {
 	backupBody io.Reader // what OpenBackup reads, when set
 	tasks      []string  // the backup actions, as "restore 1 <name>"
 
+	// in offsite_test.go and copies_test.go
+	offsite    *panel.OffsiteTarget // what Offsite returns; nil for ErrNoOffsite
+	offsiteErr error                // returned by the changes of the storage and the older copies when set
+	older      []panel.Copy         // what OlderCopies returns
+	olderErr   error                // returned by OlderCopies when set
+	copies     panel.Copies         // what Copies returns
+	copiesErr  error                // returned by Copies when set
+
 	settings    []panel.ServerSettings // what SetSettings was asked to store
 	settingsErr error                  // returned by SetSettings when set
 

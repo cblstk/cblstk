@@ -12,7 +12,7 @@ templ Alerts(page AlertsPage) {
 				<p class="error" role="alert" data-testid="admin-error">{ page.Error }</p>
 			}
 			<p>
-				You are told when a server crashes, when a scheduled backup fails, and when either works again.
+				You are told when a server crashes, when a scheduled backup or an off-site copy fails, and when it works again.
 				A failure that repeats is one alert. Every alert goes to every place below, for all servers.
 			</p>
 			if page.Bot != nil {

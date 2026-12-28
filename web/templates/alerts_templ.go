@@ -81,7 +81,7 @@ func Alerts(page AlertsPage) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<p>You are told when a server crashes, when a scheduled backup fails, and when either works again. A failure that repeats is one alert. Every alert goes to every place below, for all servers.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<p>You are told when a server crashes, when a scheduled backup or an off-site copy fails, and when it works again. A failure that repeats is one alert. Every alert goes to every place below, for all servers.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

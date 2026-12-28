@@ -1,0 +1,209 @@
+package templates
+
+// Offsite is where admins set where backups are copied to.
+templ Offsite(page OffsitePage) {
+	@Layout("Off-site backups - Cobblestack", nil) {
+		<section class="settings" data-testid="offsite">
+			<h1>Off-site backups</h1>
+			@offsiteNotes(page.Notice, page.Error)
+			<p>
+				Every finished backup is copied to storage elsewhere, encrypted, so that a dead disk doesn't take both. A
+				server's owners can switch that off for it. Deleting a backup or a server here leaves its copies.
+			</p>
+			if page.Target != nil {
+				@offsiteTarget(*page.Target)
+				<h2>Passphrase and number</h2>
+				<p>Another passphrase counts for new copies. The older ones still need the one they were made with.</p>
+				<form method="post" action="/admin/offsite/change">
+					@passphraseTwice(page)
+					@copyKeep(page.Keep)
+					<button type="submit">Save</button>
+				</form>
+				<h2>Another storage</h2>
+				<p>
+					Copying starts anew there. The copies at the old one stay, and are found again when it is set up again. This
+					is also the place for a new key.
+				</p>
+			} else {
+				<p data-testid="no-offsite">Backups are copied nowhere yet.</p>
+				<h2>S3 storage</h2>
+			}
+			<p>
+				Any service that speaks S3, such as Backblaze B2, Cloudflare R2 (its region is <code>auto</code>) or a Garage of
+				your own (its region is usually <code>garage</code>). Take a bucket and a key for this alone.
+			</p>
+			<form method="post" action="/admin/offsite">
+				<label>
+					Address <span class="hint">(without the bucket, such as https://s3.example.com)</span>
+					<input type="url" name="address" value={ page.Storage.Address } maxlength="2048" autocomplete="off" required/>
+				</label>
+				<label>
+					Region
+					<input name="region" value={ page.Storage.Region } maxlength="64" autocomplete="off" required/>
+				</label>
+				<label>
+					Bucket
+					<input name="bucket" value={ page.Storage.Bucket } maxlength="63" autocomplete="off" required/>
+				</label>
+				<label>
+					Access key
+					<input name="key" value={ page.Storage.Key } maxlength="128" autocomplete="off" required/>
+				</label>
+				<label>
+					Secret key
+					<input type="password" name="secret" maxlength="255" autocomplete="off" required/>
+				</label>
+				@passphraseTwice(page)
+				if page.Target == nil {
+					@copyKeep(page.Keep)
+				} else {
+					<input type="hidden" name="keep" value={ page.Keep.Value }/>
+				}
+				<p class="hint">A small test file is written there, read back and deleted before anything is stored.</p>
+				<button type="submit">Copy backups there</button>
+			</form>
+		</section>
+	}
+}
+
+// offsiteNotes says what the last change did, or why it failed.
+templ offsiteNotes(notice, problem string) {
+	if notice != "" {
+		<p class="notice" role="status" data-testid="admin-notice">{ notice }</p>
+	}
+	if problem != "" {
+		<p class="error" role="alert" data-testid="admin-error">{ problem }</p>
+	}
+}
+
+// offsiteTarget is the storage that is set up.
+templ offsiteTarget(t OffsiteTarget) {
+	<div data-testid="offsite-target">
+		<p class="address">{ t.Place }</p>
+		<p class={ templ.KV("error", t.Failed) }>{ t.Last }</p>
+		<p><a href="/admin/offsite/older">Older copies</a>: of servers that are gone, or from a machine that was lost.</p>
+		<form method="post" action="/admin/offsite/remove">
+			<button type="submit">Remove</button>
+		</form>
+	</div>
+}
+
+// passphraseTwice asks for a passphrase, which may be left empty once there is
+// one.
+templ passphraseTwice(page OffsitePage) {
+	<label>
+		Passphrase
+		if page.Target != nil {
+			<span class="hint">(empty: as it is)</span>
+		}
+		<input type="password" name="passphrase" minlength={ page.MinPassphrase } maxlength={ page.MaxPassphrase } autocomplete="new-password" required?={ page.Target == nil }/>
+	</label>
+	<label>
+		Passphrase again
+		<input type="password" name="again" minlength={ page.MinPassphrase } maxlength={ page.MaxPassphrase } autocomplete="new-password" required?={ page.Target == nil }/>
+	</label>
+	<p class="hint">
+		Keep it somewhere else too, such as in a password manager: without it the copies are lost with this machine. cblstk
+		stores it here, so it protects the copies from whoever runs the storage, not from someone who has this machine.
+	</p>
+}
+
+templ copyKeep(f SettingField) {
+	<label>
+		Keep <span class="hint">(scheduled copies of each server; manual ones stay until deleted)</span>
+		@settingInput("keep", f)
+	</label>
+}
+
+// OlderCopies lists the copies that no server here has, to restore them into one
+// or delete them.
+templ OlderCopies(page OlderCopiesPage) {
+	@Layout("Older copies - Cobblestack", nil) {
+		<p><a href="/admin/offsite">Off-site backups</a></p>
+		<h1>Older copies</h1>
+		@offsiteNotes(page.Notice, page.Error)
+		if page.Confirm != nil {
+			@olderRestore(*page.Confirm)
+		} else {
+			<p>
+				Copies at the storage that no server here has: of servers that were deleted, or made by a cblstk on another
+				machine. To get a server back, create one with the same loader and version, and restore the copy into it.
+			</p>
+		}
+		if page.Listed {
+			@olderList(page.Copies)
+		}
+	}
+}
+
+templ olderList(copies []OlderCopyRow) {
+	<div data-testid="older-list">
+		if len(copies) == 0 {
+			<p data-testid="no-older">There are none.</p>
+		} else {
+			<table class="users">
+				<thead>
+					<tr><th>Server</th><th>Made</th><th>Kind</th><th>Size</th><th>Actions</th></tr>
+				</thead>
+				<tbody>
+					for _, c := range copies {
+						<tr data-testid="older-row">
+							<td>{ c.Server } <span class="hint address">{ c.Folder }</span></td>
+							<td>{ c.Label }</td>
+							<td>{ c.Kind }</td>
+							<td>{ c.Size }</td>
+							<td class="actions">
+								@olderButton("/admin/offsite/older/restore", c.Copy, "Restore")
+								@olderButton("/admin/offsite/older/delete", c.Copy, "Delete")
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	</div>
+}
+
+templ olderButton(url, name, label string) {
+	<form method="post" action={ templ.URL(url) }>
+		<input type="hidden" name="copy" value={ name }/>
+		<button type="submit">{ label }</button>
+	</form>
+}
+
+// olderRestore asks into which server to restore a copy.
+templ olderRestore(v OlderRestore) {
+	<section class="settings" data-testid="older-restore">
+		<p>Restore the copy of { v.What }. It replaces the whole world of the server you choose.</p>
+		if len(v.Servers) == 0 {
+			<p data-testid="no-target">
+				No server is stopped. Stop the one it is for, or create one with the same loader and version.
+			</p>
+		} else {
+			<form method="post" action="/admin/offsite/older/restore">
+				<input type="hidden" name="copy" value={ v.Copy }/>
+				<label>
+					Server <span class="hint">(only those that are stopped)</span>
+					<select name="server">
+						for _, s := range v.Servers {
+							<option value={ s.ID } selected?={ s.Chosen }>{ s.Name }</option>
+						}
+					</select>
+				</label>
+				if v.AskPassphrase {
+					@copyPassphrase()
+				}
+				<button type="submit">Restore</button>
+			</form>
+		}
+		<p><a href="/admin/offsite/older">Back to the list</a></p>
+	</section>
+}
+
+// copyPassphrase asks for the passphrase that a copy was made with.
+templ copyPassphrase() {
+	<label>
+		Passphrase of the copy
+		<input type="password" name="passphrase" maxlength="256" autocomplete="off" required/>
+	</label>
+}
