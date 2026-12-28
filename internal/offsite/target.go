@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -108,24 +109,35 @@ var (
 // HostKey, which Client.HostKey asks it for. An empty port is the usual one. An
 // empty secret is for the caller to replace with a key of NewKey.
 func ParseSFTP(host, port, user, folder, secret string) (Target, error) {
-	host, port = strings.TrimSpace(host), cmp.Or(strings.TrimSpace(port), "22")
-	number, err := strconv.ParseUint(port, 10, 16)
-	_, notIP := netip.ParseAddr(host)
-	if err != nil || number == 0 || notIP != nil && !hostname.MatchString(host) {
-		return Target{}, ErrHost
+	address, err := sshAddress(strings.TrimSpace(host), cmp.Or(strings.TrimSpace(port), "22"))
+	if err != nil {
+		return Target{}, err
 	}
-	t := Target{Kind: SFTP, Address: net.JoinHostPort(host, strconv.FormatUint(number, 10)), Username: strings.TrimSpace(user), Secret: secret}
+	t := Target{Kind: SFTP, Address: address, Username: strings.TrimSpace(user), Secret: secret}
 	// SFTP begins in the home folder and has no other way to say so.
 	folder = strings.TrimPrefix(strings.TrimSpace(folder), "~/")
 	switch {
 	case folder == "" || len(folder) > maxFolderName || !oneLine(folder) || folder[0] == '~':
 		return Target{}, ErrFolder
-	case !sshUser.MatchString(t.Username) || !IsKey(secret) && (len(secret) > maxSecret || !oneLine(secret)):
+	case !sshUser.MatchString(t.Username) || !IsKey(secret) && !short(secret):
 		return Target{}, ErrLogin
 	}
 	t.Folder = path.Clean(folder)
 	return t, nil
 }
+
+// sshAddress joins host, a name or an IP address, and port.
+func sshAddress(host, port string) (string, error) {
+	number, err := strconv.ParseUint(port, 10, 16)
+	_, notIP := netip.ParseAddr(host)
+	if err != nil || number == 0 || notIP != nil && !hostname.MatchString(host) {
+		return "", ErrHost
+	}
+	return net.JoinHostPort(host, strconv.FormatUint(number, 10)), nil
+}
+
+// short reports whether s, a user or a password, is one line and not too long.
+func short(s string) bool { return len(s) <= maxSecret && oneLine(s) }
 
 func oneLine(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
@@ -148,14 +160,20 @@ func ParseWebDAV(address, user, password string) (Target, error) {
 	if err != nil {
 		return Target{}, err
 	}
+	if !isWebDAV(u) {
+		return Target{}, ErrWebDAV
+	}
 	folder := strings.TrimSuffix(u.EscapedPath(), "/")
 	t := Target{Kind: WebDAV, Address: u.Scheme + "://" + u.Host + folder, Username: strings.TrimSpace(user), Secret: strings.TrimSpace(password)}
-	switch {
-	case u.User != nil || u.RawQuery != "" || notWebDAV.MatchString(folder) || folder != "" && path.Clean(u.Path) != strings.TrimSuffix(u.Path, "/"):
-		return Target{}, ErrWebDAV
-	case t.Username == "" || len(t.Username) > maxSecret || !oneLine(t.Username) || strings.Contains(t.Username, ":"),
-		t.Secret == "" || len(t.Secret) > maxSecret || !oneLine(t.Secret):
+	if t.Username == "" || !short(t.Username) || strings.Contains(t.Username, ":") || t.Secret == "" || !short(t.Secret) {
 		return Target{}, ErrLogin
 	}
 	return t, nil
+}
+
+// isWebDAV reports whether u can be the address of a folder there.
+func isWebDAV(u *url.URL) bool {
+	folder := strings.TrimSuffix(u.Path, "/")
+	return u.User == nil && u.RawQuery == "" && !notWebDAV.MatchString(strings.TrimSuffix(u.EscapedPath(), "/")) &&
+		(folder == "" || path.Clean(u.Path) == folder)
 }

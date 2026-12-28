@@ -362,14 +362,19 @@ func writePart(c *sftp.Client, name string, part []byte, at int64) error {
 	if closed := f.Close(); err == nil {
 		err = closed
 	}
-	// The protocol has no error of its own for a full disk.
+	return notWritten(err)
+}
+
+// notWritten says that err, if there is one, came of writing. The protocol has no
+// error of its own for a full disk.
+func notWritten(err error) error {
+	if err == nil {
+		return nil
+	}
 	if e, ok := errors.AsType[*sftp.StatusError](err); ok && e.FxCode() == sftp.ErrSSHFxFailure {
 		return fmt.Errorf("write (is its disk full?): %w", err)
 	}
-	if err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-	return nil
+	return fmt.Errorf("write: %w", err)
 }
 
 func unsupported(err error) bool {
