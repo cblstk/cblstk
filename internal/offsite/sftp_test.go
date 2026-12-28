@@ -355,6 +355,24 @@ func TestSFTPClean(t *testing.T) {
 	}
 }
 
+// Neither can it with folders in folders: names don't get longer and longer.
+func TestWalkEnds(t *testing.T) {
+	asked := 0
+	files, err := walk("a1/", func(string) ([]entry, error) {
+		asked++
+		return []entry{{name: "x"}, {name: strings.Repeat("y", 99), folder: true}}, nil
+	})
+	if err != nil || asked != 11 || len(files) != 11 {
+		t.Errorf("walk = %d files of %d folders, %v", len(files), asked, err)
+	}
+	files, err = walk("a1/", func(string) ([]entry, error) {
+		return []entry{{name: "x", folder: true}, {name: "y", folder: true}}, nil
+	})
+	if !errors.Is(err, errTooMany) || files != nil {
+		t.Errorf("walk = %d files, %v", len(files), err)
+	}
+}
+
 // The storage can't fill the memory with a list, and is asked for it only once.
 func TestSFTPListWithoutEnd(t *testing.T) {
 	machine := offsitetest.NewSFTP()

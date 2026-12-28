@@ -23,7 +23,7 @@ import (
 
 const (
 	readAhead = 4 << 20  // bytes; a file is read in many requests at once
-	maxFolder = 32 << 20 // bytes that say what is in a folder, enough for some 100 000 files
+	maxListed = 32 << 20 // bytes that say what is in all folders of a list, enough for some 100 000 files
 )
 
 // ErrHostKey means that a machine isn't the one that an admin confirmed.
@@ -156,14 +156,6 @@ type connection struct {
 	conn  net.Conn
 	left  atomic.Int64 // bytes that may still come
 	watcher
-}
-
-// readDir returns what is in folder. The client keeps all of an answer, however
-// long it is, so the connection ends once that is too much.
-func (c *connection) readDir(folder string) ([]fs.FileInfo, error) {
-	c.left.Store(maxFolder)
-	defer c.left.Store(math.MaxInt64)
-	return c.files.ReadDir(folder)
 }
 
 // metered is what the other machine sends on c.
@@ -474,9 +466,13 @@ func (s *sshSFTP) clean(ctx context.Context, prefix string) error {
 	})
 }
 
+// walk is walk on c. The client keeps all of what is in a folder, however much
+// that is, so the connection ends once that is too much for one walk.
 func (s *sshSFTP) walk(c *connection, prefix string) ([]File, error) {
+	c.left.Store(maxListed)
+	defer c.left.Store(math.MaxInt64)
 	return walk(prefix, func(folder string) ([]entry, error) {
-		infos, err := c.readDir(s.path(folder))
+		infos, err := c.files.ReadDir(s.path(folder))
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}

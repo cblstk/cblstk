@@ -123,8 +123,12 @@ type entry struct {
 
 // walk returns the files whose names begin with prefix, unfinished ones too. in
 // returns what is in a folder: nothing if there is none, as for the first copy.
+// It leaves out names that are far longer than any that a copy has.
 func walk(prefix string, in func(folder string) ([]entry, error)) ([]File, error) {
-	const most = 200_000 // files and folders to look at
+	const (
+		most    = 100_000 // files and folders to look at
+		longest = 1024    // bytes of a name
+	)
 	var files []File
 	seen := 0
 	for folders := []string{prefix[:strings.LastIndexByte(prefix, '/')+1]}; len(folders) > 0; {
@@ -140,7 +144,7 @@ func walk(prefix string, in func(folder string) ([]entry, error)) ([]File, error
 		for _, e := range entries {
 			name := folder + e.name
 			switch {
-			case !strings.HasPrefix(name, prefix):
+			case !strings.HasPrefix(name, prefix) || len(name) > longest:
 			case e.folder:
 				folders = append(folders, name+"/")
 			default:
