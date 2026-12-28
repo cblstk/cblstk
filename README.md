@@ -25,8 +25,8 @@ What works today:
 	Forgejo, Codeberg or Nextcloud, and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
-- **Off-site backups:** every backup is copied, encrypted, to S3 storage such as Backblaze B2, Cloudflare R2
-	or a Garage of your own, and can be restored on a new machine
+- **Off-site backups:** every backup is copied, encrypted, to S3 storage such as Backblaze B2 or Cloudflare R2,
+	to a machine with SFTP or to a Nextcloud, and can be restored on a new machine
 - **Alerts:** when a server crashes or a backup fails, by Telegram, ntfy, JSON to any address
 	or a notification in the browser
 - **Running it:** on a systemd machine, such as a Raspberry Pi, each server is its own unit with
@@ -401,30 +401,67 @@ lets the port go; a server that was sleeping when cblstk stopped sleeps again wh
 
 ## Off-site backups
 
-A dead disk takes the worlds and their backups. cblstk can copy every finished backup to storage elsewhere, over
-S3. An admin sets it up on the Users page, **Off-site backups**:
+A dead disk takes the worlds and their backups. cblstk can copy every finished backup to storage elsewhere: one
+place at a time, over S3, SFTP or WebDAV. An admin sets it up on the Users page, **Off-site backups**. For all three:
+
+| Field | What it is |
+|---|---|
+| Passphrase | 12 characters or more. The copies are encrypted with it |
+| Keep | How many scheduled copies of each server to keep; manual ones stay until deleted |
+
+**S3**, such as Backblaze B2, Cloudflare R2 or a Garage of your own:
 
 | Field | What it is |
 |---|---|
 | Address | The service's own, without the bucket, such as `https://s3.eu-central-003.backblazeb2.com`. `https`, or `http` on the same machine |
 | Region | As the service names it: `auto` for Cloudflare R2, which the form begins with, usually `garage` for [Garage](https://garagehq.deuxfleurs.fr) |
 | Bucket, access key, secret key | Take a bucket and a key for this alone. The key must read, write, list and delete |
-| Passphrase | 12 characters or more. The copies are encrypted with it |
-| Keep | How many scheduled copies of each server to keep; manual ones stay until deleted |
+
+On Backblaze B2 a deleted copy is only hidden, and still paid for, unless the bucket has the
+[lifecycle rule](https://www.backblaze.com/docs/cloud-storage-lifecycle-rules) "Keep only the last version of the
+file".
+
+**SFTP**, a machine with an SSH server, such as a NAS:
+
+| Field | What it is |
+|---|---|
+| Host, port, user | Take a user for this alone |
+| Folder | In the user's home folder, or a whole path such as `/srv/backups`. It must be there already |
+| Password | Leave it empty to have cblstk log in with a key of its own |
+
+1. Press "Find the machine". cblstk asks it for its key, without logging in or sending the password
+2. Check that the fingerprint on the page is that of your machine. On the machine itself,
+	`for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done` shows it
+3. Without a password, add the line that the page shows to the user's `.ssh/authorized_keys` there
+4. Type the passphrase and press "Copy backups there"
+
+If the machine shows another key later, nothing is sent to it, and that is an [alert](#alerts). If you know why its key
+changed, find the machine again and confirm the new one.
+
+**WebDAV**, tested with Nextcloud only:
+
+| Field | What it is |
+|---|---|
+| Address, with the folder | For Nextcloud `https://cloud.example.com/remote.php/dav/files/your-name/folder`. The folder must be there already. `https`, or `http` on the same machine |
+| User, password | For Nextcloud an app password, which you make in its settings under Security |
+
+A deleted copy goes to Nextcloud's trash bin, where it takes space until that is emptied: after 30 days, or earlier when
+space is short.
+
+For all three:
 
 - **Keep the passphrase somewhere else too**, such as in a password manager. Without it the copies are lost with
-	the machine. cblstk stores it, and the secret key, in its database as they are, since it needs them to copy: this
+	the machine. cblstk stores it, and the secret key or password, in its database as they are, since it needs them to copy: this
 	protects the copies from whoever runs the storage, not from someone who has the machine
 - cblstk looks for new backups every minute and copies the newest first, one at a time. A failure is tried again,
 	after an hour at most, and is an [alert](#alerts)
 - The server page says of each backup if it is copied. An owner restores or deletes copies there, and can switch
 	copying off for the server under Sleep and backups
 - Deleting a backup or a server leaves its copies, as protection against mistakes
+- The page says how much space the copies of the servers here take, and **Older copies** says it of those that no server
+	here has. What a storage keeps of deleted copies is not in it
 - A restore first stores the whole copy and checks it. A damaged copy, a wrong passphrase or a connection that breaks
 	leaves the world as it was. Opening a copy takes 256 MiB of memory for a moment
-- **On Backblaze B2** a deleted copy is only hidden, and still paid for, unless the bucket has the
-	[lifecycle rule](https://www.backblaze.com/docs/cloud-storage-lifecycle-rules) "Keep only the last version of
-	the file"
 
 **After losing the machine**, install cblstk on another one and set up the same storage. Create a server with the same
 loader and version, then restore its copy into it from **Older copies**, on the page Off-site backups. Users, settings
