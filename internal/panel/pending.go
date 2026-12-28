@@ -43,8 +43,20 @@ func (p *pending[T]) put(key string, value T, now, expires time.Time) {
 func (p *pending[T]) take(key string, now time.Time) (T, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	defer delete(p.entries, key)
+	return p.kept(key, now)
+}
+
+// get is take, but doesn't forget it.
+func (p *pending[T]) get(key string, now time.Time) (T, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.kept(key, now)
+}
+
+// kept is get. The caller holds the lock.
+func (p *pending[T]) kept(key string, now time.Time) (T, bool) {
 	e, ok := p.entries[key]
-	delete(p.entries, key)
 	if !ok || !now.Before(e.expires) {
 		var none T
 		return none, false

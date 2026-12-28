@@ -43,13 +43,14 @@ var (
 // OffsiteTarget is where backups are copied to, as an admin sees it. The secret
 // and the passphrase never leave the panel.
 type OffsiteTarget struct {
-	Kind     offsite.Kind
-	Address  string
-	Region   string
-	Folder   string // S3's bucket
-	Username string // S3's access key
-	Keep     int    // how many scheduled copies of each server
-	Last     Delivery
+	Kind        offsite.Kind
+	Address     string
+	Region      string
+	Folder      string // S3's bucket
+	Username    string // S3's access key
+	Fingerprint string // of the key that an SFTP machine must have
+	Keep        int    // how many scheduled copies of each server
+	Last        Delivery
 }
 
 // offsiteSetup is a target with all that copies need, as it is stored.
@@ -72,19 +73,23 @@ func (o offsiteSetup) valid() error {
 	return nil
 }
 
-// samePlace reports whether o's copies are where other's are.
+// samePlace reports whether o's copies are where other's are. Another user can
+// have a home folder of their own at the same address, but S3's access key only
+// opens the bucket.
 func (o offsiteSetup) samePlace(other offsiteSetup) bool {
-	return o.install == other.install && o.target.Kind == other.target.Kind &&
-		o.target.Address == other.target.Address && o.target.Folder == other.target.Folder
+	a, b := o.target, other.target
+	return o.install == other.install && a.Kind == b.Kind && a.Address == b.Address && a.Folder == b.Folder &&
+		(a.Kind == offsite.S3 || a.Username == b.Username)
 }
 
 // offsiteState is what a Service knows of off-site backups besides what is
 // stored.
 type offsiteState struct {
-	client  offsite.Client
-	setting sync.Mutex    // held while an admin changes the storage
-	opening sync.Mutex    // held while a copy is opened, which takes a lot of memory
-	changed chan struct{} // holds a value once the storage was changed
+	client   offsite.Client
+	machines pending[offsite.Target] // that wait to be confirmed, by code
+	setting  sync.Mutex              // held while an admin changes the storage
+	opening  sync.Mutex              // held while a copy is opened, which takes a lot of memory
+	changed  chan struct{}           // holds a value once the storage was changed
 
 	restoring   context.Context // ends when no copy may be read any more
 	endRestores context.CancelFunc
@@ -92,6 +97,7 @@ type offsiteState struct {
 	mu   sync.Mutex
 	stop context.CancelFunc // ends the copy on its way
 	last Delivery           // how the last copy went
+	key  string             // that cblstk made last to log in with, "" if none was needed yet
 }
 
 func newOffsiteState(ctx context.Context) *offsiteState {
@@ -143,8 +149,8 @@ func readOffsite(ctx context.Context, db interface {
 }) (offsiteSetup, error) {
 	var o offsiteSetup
 	t := &o.target
-	err := db.QueryRowContext(ctx, `SELECT kind, address, region, folder, username, secret, passphrase, install, keep FROM offsite_target`).
-		Scan(&t.Kind, &t.Address, &t.Region, &t.Folder, &t.Username, &t.Secret, &o.passphrase, &o.install, &o.keep)
+	err := db.QueryRowContext(ctx, `SELECT kind, address, region, folder, username, secret, host_key, passphrase, install, keep FROM offsite_target`).
+		Scan(&t.Kind, &t.Address, &t.Region, &t.Folder, &t.Username, &t.Secret, &t.HostKey, &o.passphrase, &o.install, &o.keep)
 	if errors.Is(err, sql.ErrNoRows) {
 		return offsiteSetup{}, ErrNoOffsite
 	}
@@ -161,10 +167,16 @@ func (s *Service) Offsite(ctx context.Context, by Actor) (OffsiteTarget, error) 
 	if err != nil {
 		return OffsiteTarget{}, fmt.Errorf("off-site backups: %w", err)
 	}
-	return OffsiteTarget{
+	t := OffsiteTarget{
 		Kind: o.target.Kind, Address: o.target.Address, Region: o.target.Region, Folder: o.target.Folder, Username: o.target.Username,
 		Keep: o.keep, Last: s.offsite.lastCopy(),
-	}, nil
+	}
+	if t.Kind == offsite.SFTP {
+		if t.Fingerprint, err = offsite.Fingerprint(o.target.HostKey); err != nil {
+			return OffsiteTarget{}, fmt.Errorf("off-site backups: the machine's key: %w", err)
+		}
+	}
+	return t, nil
 }
 
 // SetOffsite has every backup copied to t, encrypted with passphrase, and keeps
@@ -224,8 +236,8 @@ func (s *Service) changeOffsite(ctx context.Context, by Actor, change func(offsi
 	}
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		t := next.target
-		if err := exec(ctx, tx, `INSERT OR REPLACE INTO offsite_target (id, kind, address, region, folder, username, secret, passphrase, install, keep)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Kind, t.Address, t.Region, t.Folder, t.Username, t.Secret, next.passphrase, next.install, next.keep); err != nil {
+		if err := exec(ctx, tx, `INSERT OR REPLACE INTO offsite_target (id, kind, address, region, folder, username, secret, host_key, passphrase, install, keep)
+			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Kind, t.Address, t.Region, t.Folder, t.Username, t.Secret, t.HostKey, next.passphrase, next.install, next.keep); err != nil {
 			return err
 		}
 		if !next.samePlace(old) {

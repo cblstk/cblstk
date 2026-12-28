@@ -87,7 +87,7 @@ func TestParseSFTP(t *testing.T) {
 		{name: "a folder of two lines", give: with(func(f *fields) { f.folder = "a\nb" }), wantErr: ErrFolder},
 		{name: "a folder too long", give: with(func(f *fields) { f.folder = strings.Repeat("x", 1025) }), wantErr: ErrFolder},
 		{name: "someone's home folder", give: with(func(f *fields) { f.folder = "~pi/backups" }), wantErr: ErrFolder},
-		{name: "no password", give: with(func(f *fields) { f.secret = "" }), wantErr: ErrLogin},
+		{name: "no password", give: with(func(f *fields) { f.secret = "" }), want: but(func(t *Target) { t.Secret = "" })},
 		{name: "a password of two lines", give: with(func(f *fields) { f.secret = "a\nb" }), wantErr: ErrLogin},
 		{name: "a password too long", give: with(func(f *fields) { f.secret = strings.Repeat("x", maxSecret+1) }), wantErr: ErrLogin},
 	}

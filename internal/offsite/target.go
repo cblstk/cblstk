@@ -105,7 +105,8 @@ var (
 )
 
 // ParseSFTP returns the target for a folder on the machine host, but for its
-// HostKey, which Client.HostKey asks it for. An empty port is the usual one.
+// HostKey, which Client.HostKey asks it for. An empty port is the usual one. An
+// empty secret is for the caller to replace with a key of NewKey.
 func ParseSFTP(host, port, user, folder, secret string) (Target, error) {
 	host, port = strings.TrimSpace(host), cmp.Or(strings.TrimSpace(port), "22")
 	number, err := strconv.ParseUint(port, 10, 16)
@@ -119,7 +120,7 @@ func ParseSFTP(host, port, user, folder, secret string) (Target, error) {
 	switch {
 	case folder == "" || len(folder) > maxFolderName || !oneLine(folder) || folder[0] == '~':
 		return Target{}, ErrFolder
-	case !sshUser.MatchString(t.Username) || !isKey(secret) && (secret == "" || len(secret) > maxSecret || !oneLine(secret)):
+	case !sshUser.MatchString(t.Username) || !IsKey(secret) && (len(secret) > maxSecret || !oneLine(secret)):
 		return Target{}, ErrLogin
 	}
 	t.Folder = path.Clean(folder)
@@ -130,7 +131,8 @@ func oneLine(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
-func isKey(secret string) bool {
+// IsKey reports whether secret is a key, such as NewKey's, and no password.
+func IsKey(secret string) bool {
 	_, err := PublicLine(secret)
 	return err == nil
 }

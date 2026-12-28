@@ -200,6 +200,8 @@
 - Copies are always encrypted, with a passphrase and in the `age` format, so that they can be opened without
 	cblstk. The panel reads the backup through the node API, encrypts and sends it: the node knows neither
 	the storage's secret nor the passphrase
+- A machine with SFTP gets nothing, not even a password, before an admin has confirmed its key's fingerprint, and nothing
+	more once it shows another key. cblstk logs in with a key of its own, or a password
 - Deleting a backup or a server leaves its copies. Only scheduled copies are pruned, by a number of their own
 - A restore stores the whole copy on the node and checks it to its end before the world is touched
 - Copies are in a folder with a random name for each install: server ids start over on a new one, which must
