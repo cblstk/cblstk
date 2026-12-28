@@ -21,15 +21,16 @@ const (
 // s3 is a bucket of an S3 service.
 type s3 struct {
 	target Target
+	part   int64 // the least size of a part
 	caller
 }
 
-func newS3(t Target, transport http.RoundTripper) *s3 {
-	return &s3{target: t, caller: newCaller(transport)}
+func newS3(t Target, transport http.RoundTripper, part int64) *s3 {
+	return &s3{target: t, part: part, caller: newCaller(transport)}
 }
 
 func (s *s3) put(ctx context.Context, name string, r io.Reader, size int64) error {
-	part := make([]byte, min(size, partSizeOf(size)))
+	part := make([]byte, min(size, partSizeOf(size, s.part)))
 	if size > int64(len(part)) {
 		return s.putParts(ctx, name, r, size, part)
 	}
@@ -39,11 +40,11 @@ func (s *s3) put(ctx context.Context, name string, r io.Reader, size int64) erro
 	return s.ask(ctx, request{method: http.MethodPut, name: name, body: part}, nil)
 }
 
-// partSizeOf is how long the parts of a file of size bytes are: all the same but
-// the last, as R2 wants it.
-func partSizeOf(size int64) int64 {
+// partSizeOf is how long the parts of a file of size bytes are, at least least: all
+// the same but the last, as R2 wants it.
+func partSizeOf(size, least int64) int64 {
 	const step = 1 << 20
-	return max(partSize, (size/maxParts/step+1)*step)
+	return max(least, (size/maxParts/step+1)*step)
 }
 
 // putParts stores a file in parts, each read into part. They are a file only

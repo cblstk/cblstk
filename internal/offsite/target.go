@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	maxSecret = 255 // bytes, but for a key of NewKey
-	maxFolder = 1024
+	maxSecret     = 255 // bytes, but for a key of NewKey
+	maxFolderName = 1024
 )
 
 // Errors of what an admin typed in, besides endpoint.ErrInvalid.
@@ -119,7 +119,7 @@ func ParseSFTP(host, port, user, folder, secret string) (Target, error) {
 	// SFTP begins in the home folder and has no other way to say so.
 	folder = strings.TrimPrefix(strings.TrimSpace(folder), "~/")
 	switch {
-	case folder == "" || len(folder) > maxFolder || !oneLine(folder) || folder[0] == '~':
+	case folder == "" || len(folder) > maxFolderName || !oneLine(folder) || folder[0] == '~':
 		return Target{}, ErrFolder
 	case !sshUser.MatchString(t.Username) || !isKey(secret) && (secret == "" || len(secret) > maxSecret || !oneLine(secret)):
 		return Target{}, ErrLogin

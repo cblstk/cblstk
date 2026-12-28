@@ -34,7 +34,7 @@ func hostKeyOf(machine *offsitetest.SFTP) string {
 
 func openSFTP(t *testing.T, machine *offsitetest.SFTP, target Target) *Storage {
 	t.Helper()
-	s, err := Client{Dial: machine.Dial, WorkFactor: cheap}.Open(target)
+	s, err := Client{Dial: machine.Dial, WorkFactor: cheap, PartSize: testPart}.Open(target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func answers(err error) func(offsitetest.SFTPRequest) error {
 func TestSFTPPutTriesAgain(t *testing.T) {
 	t.Parallel()
 	const always = 100
-	secondPart := func(r offsitetest.SFTPRequest) bool { return r.Method == "WriteAt" && r.Offset == partSize }
+	secondPart := func(r offsitetest.SFTPRequest) bool { return r.Method == "WriteAt" && r.Offset == testPart }
 	method := func(name string) func(offsitetest.SFTPRequest) bool {
 		return func(r offsitetest.SFTPRequest) bool {
 			return r.Method == name && !strings.HasSuffix(r.Path, "/backups") && r.Path != "backups"
@@ -276,7 +276,7 @@ func TestSFTPPutTriesAgain(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				machine := offsitetest.NewSFTP()
-				s, content := openSFTP(t, machine, sftpTarget(machine)), noise(partSize+1000)
+				s, content := openSFTP(t, machine, sftpTarget(machine)), noise(testPart+1000)
 				put(t, s, "copy", []byte("old"))
 				came := when(machine, tt.match, tt.times, tt.instead)
 				err := s.Put(t.Context(), "copy", bytes.NewReader(content), int64(len(content)), passphrase)
@@ -352,6 +352,22 @@ func TestSFTPClean(t *testing.T) {
 	}
 	if left := machine.Uploads(); !reflect.DeepEqual(left, []string{"b2/7/x"}) || len(machine.Files()) != 1 {
 		t.Errorf("left are %v and %d files", left, len(machine.Files()))
+	}
+}
+
+// The storage can't fill the memory with a list, and is asked for it only once.
+func TestSFTPListWithoutEnd(t *testing.T) {
+	machine := offsitetest.NewSFTP()
+	machine.Endless = true
+	s := openSFTP(t, machine, sftpTarget(machine))
+	if files, err := s.List(t.Context(), "a1/"); !errors.Is(err, errTooMany) || files != nil {
+		t.Errorf("List = %d files, %v", len(files), err)
+	}
+	if err := s.Clean(t.Context(), "a1/"); !errors.Is(err, errTooMany) {
+		t.Errorf("Clean = %v", err)
+	}
+	if _, logins := machine.Logins(); logins != 2 {
+		t.Errorf("it logs in %d times", logins)
 	}
 }
 

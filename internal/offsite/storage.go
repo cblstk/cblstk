@@ -39,7 +39,8 @@ type Client struct {
 	Transport http.RoundTripper // nil: http.DefaultTransport
 	// Dial connects to an SSH server; nil: as package net does.
 	Dial       func(ctx context.Context, network, address string) (net.Conn, error)
-	WorkFactor int // of new copies, for tests; 0: 18, the most that is opened
+	WorkFactor int   // of new copies, for tests; 0: 18, the most that is opened
+	PartSize   int64 // bytes that a file is sent in at a time, at least, for tests; 0: 16 MiB
 }
 
 func (c Client) dialer() dialer {
@@ -83,12 +84,12 @@ type store interface {
 
 // Open returns the storage at t. It asks nothing of it yet.
 func (c Client) Open(t Target) (*Storage, error) {
-	s := &Storage{workFactor: cmp.Or(c.WorkFactor, workFactor)}
+	s, part := &Storage{workFactor: cmp.Or(c.WorkFactor, workFactor)}, cmp.Or(c.PartSize, partSize)
 	switch t.Kind {
 	case S3:
-		s.at = newS3(t, c.Transport)
+		s.at = newS3(t, c.Transport, part)
 	case SFTP:
-		at, err := newSFTP(t, c.dialer())
+		at, err := newSFTP(t, c.dialer(), part)
 		if err != nil {
 			return nil, err
 		}

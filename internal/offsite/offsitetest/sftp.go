@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -32,6 +33,7 @@ type SFTP struct {
 	Key            string     // the line of a key that may log in too, as authorized_keys has it
 	Folder         string     // is there from the start, in the home folder
 	HostKey        ssh.Signer // what the machine shows that it is itself with
+	Endless        bool       // a list of any folder never ends
 	// Before sees every request first, and answers in its place if it returns an
 	// error.
 	Before func(SFTPRequest) error
@@ -277,6 +279,8 @@ func (v visit) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	defer v.mu.Unlock()
 	content, isFile := v.files[r.Filepath]
 	switch {
+	case r.Method == "List" && v.Endless:
+		return endless{}, nil
 	case r.Method == "List" && v.dirs[r.Filepath]:
 		return v.entries(r.Filepath), nil
 	case r.Method != "List" && isFile:
@@ -341,6 +345,15 @@ func (e entries) ListAt(p []os.FileInfo, off int64) (int, error) {
 		return 0, io.EOF
 	}
 	return copy(p, e[off:]), nil
+}
+
+type endless struct{}
+
+func (endless) ListAt(p []os.FileInfo, off int64) (int, error) {
+	for i := range p {
+		p[i] = entry{fmt.Sprintf("%0200d", off+int64(i)), 0, 0o600}
+	}
+	return len(p), nil
 }
 
 type entry struct {

@@ -23,7 +23,8 @@ import (
 
 const (
 	passphrase = "correct horse battery"
-	cheap      = 10 // 1 MiB, so that tests don't each take a second and 256 MiB
+	cheap      = 10      // 1 MiB, so that tests don't each take a second and 256 MiB
+	testPart   = 5 << 20 // the least that S3 takes
 )
 
 // open returns the storage that bucket is, as an admin would set it up.
@@ -38,7 +39,7 @@ func open(t *testing.T, bucket *offsitetest.S3) *Storage {
 
 func openAt(t *testing.T, bucket *offsitetest.S3, target Target) *Storage {
 	t.Helper()
-	s, err := Client{Transport: bucket, WorkFactor: cheap}.Open(target)
+	s, err := Client{Transport: bucket, WorkFactor: cheap, PartSize: testPart}.Open(target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +94,8 @@ func read(s *Storage, name, passphrase string) ([]byte, error) {
 func TestPutAndGet(t *testing.T) {
 	t.Parallel()
 	const chunk = 64 << 10
-	onePart := partSize - 200 - 256*16 // as much as fits into one with 256 chunks
-	for _, size := range []int{0, 1, chunk - 1, chunk, chunk + 1, onePart, onePart + 1, onePart + 2, 2*partSize + 12345} {
+	onePart := testPart - 200 - 80*16 // as much as fits into one with 80 chunks
+	for _, size := range []int{0, 1, chunk - 1, chunk, chunk + 1, onePart, onePart + 1, onePart + 2, 2*testPart + 12345} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			eachKind(t, func(t *testing.T, at place, s *Storage) {
 				content := noise(size)
@@ -118,7 +119,7 @@ func TestPutAndGet(t *testing.T) {
 // S3 itself takes 10 000 parts, and R2 only equal ones.
 func TestPartsAreFewEnough(t *testing.T) {
 	for _, size := range []int64{1, partSize * maxParts, partSize*maxParts + 1, 1 << 40, 17 << 20 * maxParts, 5 << 40} {
-		part := partSizeOf(size)
+		part := partSizeOf(size, partSize)
 		if parts := (size + part - 1) / part; parts > maxParts || part < partSize || part > max(partSize, size/maxParts+1<<20) {
 			t.Errorf("%d bytes are %d parts of %d", size, parts, part)
 		}
@@ -148,9 +149,9 @@ func TestCopyIsAnAgeFile(t *testing.T) {
 	})
 }
 
-// A real copy costs what the age program's do.
-func TestDefaultWorkFactor(t *testing.T) {
-	if opened, err := (Client{}).Open(Target{Kind: S3}); err != nil || opened.workFactor != 18 {
+// A real copy costs what the age program's do, and has parts of 16 MiB.
+func TestDefaults(t *testing.T) {
+	if opened, err := (Client{}).Open(Target{Kind: S3}); err != nil || opened.workFactor != 18 || opened.at.(*s3).part != 16<<20 {
 		t.Errorf("Open = %+v, %v", opened, err)
 	}
 }
@@ -200,7 +201,7 @@ func (b broken) Read(p []byte) (int, error) {
 // A copy that isn't the whole backup is none.
 func TestPutOfAnotherSize(t *testing.T) {
 	t.Parallel()
-	big := noise(2*partSize + 1000)
+	big := noise(2*testPart + 1000)
 	has := func(content []byte) func() io.Reader {
 		return func() io.Reader { return bytes.NewReader(content) }
 	}
@@ -215,7 +216,7 @@ func TestPutOfAnotherSize(t *testing.T) {
 		"shorter, in parts":     {has(big[:len(big)-1]), int64(len(big)), errSize.Error()},
 		"longer, in parts":      {has(big), int64(len(big)) - 1, errSize.Error()},
 		"unreadable":            {func() io.Reader { return broken{bytes.NewReader(big[:1000])} }, 1000, "the disk is gone"},
-		"unreadable after some": {func() io.Reader { return broken{bytes.NewReader(big[:partSize+1000])} }, int64(len(big)), "the disk is gone"},
+		"unreadable after some": {func() io.Reader { return broken{bytes.NewReader(big[:testPart+1000])} }, int64(len(big)), "the disk is gone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			eachKind(t, func(t *testing.T, at place, s *Storage) {
@@ -305,7 +306,7 @@ func TestPutTriesAgain(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				bucket := offsitetest.NewS3()
-				s, content := open(t, bucket), noise(partSize+1000)
+				s, content := open(t, bucket), noise(testPart+1000)
 				came := before(bucket, tt.match, tt.times, tt.instead)
 				err := s.Put(t.Context(), "copy", bytes.NewReader(content), int64(len(content)), passphrase)
 				if got := errText(err); got != tt.wantErr {
@@ -411,7 +412,7 @@ func (u untilDone) Read([]byte) (int, error) {
 func TestPutEndsWithItsContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		bucket := offsitetest.NewS3()
-		s, content := open(t, bucket), noise(partSize+1000)
+		s, content := open(t, bucket), noise(testPart+1000)
 		before(bucket, secondPart, 100, refuse(503, "SlowDown", ""))
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()

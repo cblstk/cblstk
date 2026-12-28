@@ -10,16 +10,21 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net"
 	"os"
 	"path"
 	"strings"
+	"sync/atomic"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
-const readAhead = 4 << 20 // bytes; a file is read in many requests at once
+const (
+	readAhead = 4 << 20  // bytes; a file is read in many requests at once
+	maxFolder = 32 << 20 // bytes that say what is in a folder, enough for some 100 000 files
+)
 
 // ErrHostKey means that a machine isn't the one that an admin confirmed.
 var ErrHostKey = errors.New("the other machine's key is not the one that was confirmed")
@@ -31,16 +36,17 @@ type sshSFTP struct {
 	hostKey ssh.PublicKey
 	login   []ssh.AuthMethod
 	dial    dialer
+	part    int64 // the size of a part
 }
 
 type dialer func(ctx context.Context, network, address string) (net.Conn, error)
 
-func newSFTP(t Target, dial dialer) (*sshSFTP, error) {
+func newSFTP(t Target, dial dialer, part int64) (*sshSFTP, error) {
 	hostKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(t.HostKey))
 	if err != nil {
 		return nil, errors.New("nobody has confirmed the other machine's key")
 	}
-	return &sshSFTP{target: t, hostKey: hostKey, login: login(t.Secret), dial: dial}, nil
+	return &sshSFTP{target: t, hostKey: hostKey, login: login(t.Secret), dial: dial, part: part}, nil
 }
 
 // login is how secret, a key of NewKey or a password, logs in. Some servers ask
@@ -136,11 +142,6 @@ func hostKeyAlgorithms(known ssh.PublicKey) []string {
 	return append([]string{known.Type()}, all...)
 }
 
-// final is an error of connecting that another try doesn't help with.
-type final struct{ error }
-
-func (f final) Unwrap() error { return f.error }
-
 // passes is whether the same may work later: not if the other machine has
 // answered, but if the connection broke.
 func passes(err error) bool {
@@ -153,7 +154,30 @@ func passes(err error) bool {
 type connection struct {
 	files *sftp.Client
 	conn  net.Conn
+	left  atomic.Int64 // bytes that may still come
 	watcher
+}
+
+// readDir returns what is in folder. The client keeps all of an answer, however
+// long it is, so the connection ends once that is too much.
+func (c *connection) readDir(folder string) ([]fs.FileInfo, error) {
+	c.left.Store(maxFolder)
+	defer c.left.Store(math.MaxInt64)
+	return c.files.ReadDir(folder)
+}
+
+// metered is what the other machine sends on c.
+type metered struct {
+	io.Reader
+	c *connection
+}
+
+func (m metered) Read(p []byte) (int, error) {
+	n, err := m.Reader.Read(p)
+	if m.c.left.Add(-int64(n)) < 0 {
+		m.c.cancel(errTooMany)
+	}
+	return n, err
 }
 
 func (c *connection) close() {
@@ -181,6 +205,7 @@ func (s *sshSFTP) connect(ctx context.Context) (*connection, error) {
 	}
 	context.AfterFunc(limited, func() { _ = conn.Close() })
 	c := &connection{conn: conn, watcher: w}
+	c.left.Store(math.MaxInt64)
 	if err := s.begin(c); err != nil {
 		defer c.close()
 		return nil, c.why(err)
@@ -193,7 +218,7 @@ func (s *sshSFTP) begin(c *connection) error {
 	if err != nil {
 		return err
 	}
-	if c.files, err = openFiles(client, c.watcher); err != nil {
+	if c.files, err = openFiles(client, c); err != nil {
 		return fmt.Errorf("the other machine has no SFTP: %w", err)
 	}
 	folder, err := c.files.Stat(s.target.Folder)
@@ -224,9 +249,9 @@ func (s *sshSFTP) logIn(conn net.Conn) (*ssh.Client, error) {
 	return ssh.NewClient(c, channels, requests), nil
 }
 
-// openFiles begins SFTP. Only what moves in it counts for w: a server can keep
-// the connection alive while its disk hangs.
-func openFiles(client *ssh.Client, w watcher) (*sftp.Client, error) {
+// openFiles begins SFTP on c. Only what moves in it counts as moving: a server can
+// keep the connection alive while its disk hangs.
+func openFiles(client *ssh.Client, c *connection) (*sftp.Client, error) {
 	session, err := client.NewSession()
 	if err != nil {
 		return nil, err
@@ -242,7 +267,7 @@ func openFiles(client *ssh.Client, w watcher) (*sftp.Client, error) {
 	if err := session.RequestSubsystem("sftp"); err != nil {
 		return nil, err
 	}
-	return sftp.NewClientPipe(watched{out, w}, watchedWriter{in, w}, sftp.UseConcurrentWrites(true))
+	return sftp.NewClientPipe(metered{watched{out, c.watcher}, c}, watchedWriter{in, c.watcher}, sftp.UseConcurrentWrites(true))
 }
 
 // watchedWriter is watched, for what is written.
@@ -311,7 +336,7 @@ func (s *sshSFTP) putParts(ctx context.Context, name string, r io.Reader, size i
 	l := link{s: s}
 	defer l.close()
 	temporary := s.path(name + unfinished)
-	part := make([]byte, min(size, partSize))
+	part := make([]byte, min(size, s.part))
 	for at := int64(0); at < size; at += int64(len(part)) {
 		part = part[:min(size-at, int64(len(part)))]
 		if _, err := io.ReadFull(r, part); err != nil {
@@ -426,7 +451,7 @@ func (s *sshSFTP) delete(ctx context.Context, name string) error {
 func (s *sshSFTP) list(ctx context.Context, prefix string) ([]File, error) {
 	var whole []File
 	err := s.once(ctx, func(c *connection) error {
-		all, err := s.walk(c.files, prefix)
+		all, err := s.walk(c, prefix)
 		whole, _ = split(all)
 		return err
 	})
@@ -435,7 +460,7 @@ func (s *sshSFTP) list(ctx context.Context, prefix string) ([]File, error) {
 
 func (s *sshSFTP) clean(ctx context.Context, prefix string) error {
 	return s.once(ctx, func(c *connection) error {
-		all, err := s.walk(c.files, prefix)
+		all, err := s.walk(c, prefix)
 		if err != nil {
 			return err
 		}
@@ -449,9 +474,9 @@ func (s *sshSFTP) clean(ctx context.Context, prefix string) error {
 	})
 }
 
-func (s *sshSFTP) walk(c *sftp.Client, prefix string) ([]File, error) {
+func (s *sshSFTP) walk(c *connection, prefix string) ([]File, error) {
 	return walk(prefix, func(folder string) ([]entry, error) {
-		infos, err := c.ReadDir(s.path(folder))
+		infos, err := c.readDir(s.path(folder))
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}

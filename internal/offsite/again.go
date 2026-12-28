@@ -19,7 +19,12 @@ const (
 	idle      = 2 * time.Minute // without a byte sent or received
 )
 
-var errTooMany = errors.New("the storage has too many files")
+// final is an error that another try doesn't help with.
+type final struct{ error }
+
+func (f final) Unwrap() error { return f.error }
+
+var errTooMany error = final{errors.New("the storage has too many files")}
 
 // idleError ends what nothing moved in for so long.
 type idleError time.Duration
