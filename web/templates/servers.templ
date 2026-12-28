@@ -41,7 +41,7 @@ templ ServerList(page ServerListPage) {
 }
 
 // releaseCheck says if cblstk looks for new releases, and changes it.
-templ releaseCheck(v ReleaseCheckView) {
+templ releaseCheck(v SwitchView) {
 	<form class="release-check" method="post" action={ templ.URL(v.URL) } data-testid="release-check">
 		<span class="hint">{ v.Text }</span>
 		<button type="submit" name={ v.Field } value={ v.Value }>{ v.Button }</button>
@@ -141,6 +141,12 @@ templ settings(v SettingsView) {
 			</label>
 			<button type="submit">Save</button>
 		</form>
+		if v.Copying != nil {
+			<form method="post" action={ templ.URL(v.Copying.URL) } data-testid="copying">
+				<p class="hint">{ v.Copying.Text }</p>
+				<button type="submit" name={ v.Copying.Field } value={ v.Copying.Value }>{ v.Copying.Button }</button>
+			</form>
+		}
 	</section>
 }
 
@@ -186,7 +192,7 @@ templ access(a AccessView) {
 		}
 		<form method="post" action={ templ.URL(a.GrantURL) }>
 			<label>
-				Username
+				Username <span class="hint">(of someone who has an account here)</span>
 				<input name="username" autocomplete="off" maxlength="32" required/>
 			</label>
 			<label>
@@ -234,8 +240,11 @@ templ Backups(v BackupsView) {
 		}
 		if v.Confirm != nil {
 			<form method="post" action={ templ.URL(v.Confirm.URL) } hx-post={ templ.URL(v.Confirm.URL) } hx-target="#server-backups" hx-swap="outerHTML" data-testid="restore-confirm">
-				<p>Replace the world with the backup of { v.Confirm.Label }? Everything saved since then is lost.</p>
+				<p>Replace the world with the { v.Confirm.What }? Everything saved since then is lost.</p>
 				<input type="hidden" name="confirm" value="yes"/>
+				if v.Confirm.AskPassphrase {
+					@copyPassphrase()
+				}
 				<button type="submit">Restore</button>
 				<a href={ templ.URL(v.PageURL) } hx-get={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">Cancel</a>
 			</form>
@@ -252,6 +261,9 @@ templ Backups(v BackupsView) {
 						<th>Made</th>
 						<th>Kind</th>
 						<th>Size</th>
+						if v.Offsite {
+							<th>Off-site</th>
+						}
 						if v.Owner {
 							<th>Actions</th>
 						}
@@ -263,17 +275,24 @@ templ Backups(v BackupsView) {
 							<td>{ b.Label }</td>
 							<td>{ b.Kind }</td>
 							<td>{ b.Size }</td>
+							if v.Offsite {
+								<td data-testid="backup-offsite">{ b.Offsite }</td>
+							}
 							if v.Owner {
 								<td class="actions">
-									<a href={ templ.URL(b.DownloadURL) } download data-testid="backup-download">Download</a>
-									if b.CanRestore {
-										<form method="post" action={ templ.URL(b.RestoreURL) } hx-post={ templ.URL(b.RestoreURL) } hx-target="#server-backups" hx-swap="outerHTML">
-											<button type="submit" data-testid="backup-restore">Restore</button>
-										</form>
+									if b.DownloadURL != "" {
+										<a href={ templ.URL(b.DownloadURL) } download data-testid="backup-download">Download</a>
+										if b.CanRestore {
+											@backupButton(b.RestoreURL, "backup-restore", "Restore")
+										}
+										@backupButton(b.DeleteURL, "backup-delete", "Delete")
 									}
-									<form method="post" action={ templ.URL(b.DeleteURL) } hx-post={ templ.URL(b.DeleteURL) } hx-target="#server-backups" hx-swap="outerHTML">
-										<button type="submit" data-testid="backup-delete">Delete</button>
-									</form>
+									if b.DeleteCopyURL != "" {
+										if b.CanRestore {
+											@backupButton(b.RestoreCopyURL, "copy-restore", "Restore copy")
+										}
+										@backupButton(b.DeleteCopyURL, "copy-delete", "Delete copy")
+									}
 								</td>
 							}
 						</tr>
@@ -282,6 +301,13 @@ templ Backups(v BackupsView) {
 			</table>
 		}
 	</section>
+}
+
+// backupButton posts one action on a backup or its copy.
+templ backupButton(url, testID, label string) {
+	<form method="post" action={ templ.URL(url) } hx-post={ templ.URL(url) } hx-target="#server-backups" hx-swap="outerHTML">
+		<button type="submit" data-testid={ testID }>{ label }</button>
+	</form>
 }
 
 // consoleAssets loads xterm.js and the console's own script.

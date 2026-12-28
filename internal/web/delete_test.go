@@ -42,6 +42,12 @@ func TestDeleteSection_ByRole(t *testing.T) {
 	}
 }
 
+// Off-site copies outlive their server, so nobody may be told that all is gone.
+func TestDeleteSection_SaysWhatStays(t *testing.T) {
+	rec, _ := serve(fabricPanel(""), http.MethodGet, "/servers/1", false)
+	wantBody(t, rec.Body.String(), "all its backups on this machine", "Off-site copies of them stay", `<a href="/admin/offsite/older">Older copies</a>`)
+}
+
 func TestDeleteServer(t *testing.T) {
 	p := fabricPanel("")
 	rec, _ := request(panelHandler(p), http.MethodPost, "/servers/1/delete", goodToken, url.Values{"confirm": {"demo"}}, nil)

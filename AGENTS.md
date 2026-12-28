@@ -42,6 +42,9 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 - internal/node, internal/runner: running servers on one machine
 - internal/alert: what an alert says, and how a Telegram bot, ntfy, any address as JSON or a browser
 	gets it
+- internal/offsite: off-site copies of backups: how a copy is encrypted (age), and how it gets to an S3
+	service and back; offsitetest is such a service in memory, for tests
+- internal/endpoint: which addresses typed in by an admin cblstk calls, for the two above
 - internal/metadata: bounded, https-only reads of the documents the next three are about
 - internal/loaders: the server software cblstk can install (Vanilla, Fabric, Paper, Forge,
 	NeoForge): its versions, the build to pin and what to download. It only reads metadata

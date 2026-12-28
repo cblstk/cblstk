@@ -196,7 +196,7 @@ func loaderChoice(page NewServerPage) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "\" hx-trigger=\"change, submit\" hx-target=\"#software\" hx-swap=\"outerHTML\"><label>Loader <select name=\"loader\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "\" hx-trigger=\"change, submit\" hx-target=\"#software\" hx-swap=\"outerHTML\"><label>Loader <span class=\"hint\">(what the server runs on; mods need Fabric, Forge or NeoForge, plugins need Paper)</span> <select name=\"loader\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

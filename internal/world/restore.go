@@ -40,17 +40,33 @@ func restore(r io.Reader, world *os.Root, lim limits) error {
 	if err := empty(world); err != nil {
 		return fmt.Errorf("empty the world: %w", err)
 	}
+	if err := read(r, lim, func(hdr *tar.Header, content io.Reader) error { return unpackEntry(hdr, content, world) }); err != nil {
+		return err
+	}
+	return MarkTemplateCopied(world)
+}
+
+// Check reads r to its end and says whether it is a whole backup, by the same
+// rules as Restore but without a world: what is left for Restore to refuse is a
+// file in a directory that the backup lacks, and the like.
+func Check(r io.Reader) error {
+	return read(r, restoreLimits, func(hdr *tar.Header, _ io.Reader) error {
+		_, err := EntryName(hdr)
+		return err
+	})
+}
+
+// read gives entry every entry of the backup r and its content, within lim, and
+// reads r to its end.
+func read(r io.Reader, lim limits, entry func(hdr *tar.Header, content io.Reader) error) error {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return fmt.Errorf("backup: %w", err)
 	}
-	if err := unpack(tar.NewReader(gz), world, lim); err != nil {
+	if err := readEntries(tar.NewReader(gz), lim, entry); err != nil {
 		return err
 	}
-	if err := checkTail(gz); err != nil {
-		return err
-	}
-	return MarkTemplateCopied(world)
+	return checkTail(gz)
 }
 
 // empty removes every entry of world, without following any link.
@@ -67,8 +83,8 @@ func empty(world *os.Root) error {
 	return nil
 }
 
-// unpack writes every entry of tr into world, within lim.
-func unpack(tr *tar.Reader, world *os.Root, lim limits) error {
+// readEntries gives entry every entry of tr, within lim.
+func readEntries(tr *tar.Reader, lim limits, entry func(*tar.Header, io.Reader) error) error {
 	var entries, size int64
 	for {
 		hdr, err := tr.Next()
@@ -84,7 +100,7 @@ func unpack(tr *tar.Reader, world *os.Root, lim limits) error {
 		if size += hdr.Size; size > lim.bytes {
 			return fmt.Errorf("backup: more than %d bytes", lim.bytes)
 		}
-		if err := unpackEntry(hdr, tr, world); err != nil {
+		if err := entry(hdr, tr); err != nil {
 			return fmt.Errorf("backup entry %q: %w", hdr.Name, err)
 		}
 	}

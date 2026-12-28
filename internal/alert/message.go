@@ -15,6 +15,8 @@ const (
 	Runs         Event = "server_runs" // again, after a crash
 	BackupFailed Event = "backup_failed"
 	BackupWorks  Event = "backup_works" // again, after a failure
+	CopyFailed   Event = "offsite_copy_failed"
+	CopyWorks    Event = "offsite_copy_works" // again, after a failure
 	Test         Event = "test"
 )
 
@@ -25,6 +27,8 @@ func (e Event) Over() Event {
 		return Runs
 	case BackupFailed:
 		return BackupWorks
+	case CopyFailed:
+		return CopyWorks
 	}
 	return e
 }
@@ -54,6 +58,10 @@ func (m Message) Text() string {
 		return "A scheduled backup of " + m.Server + " failed. cblstk's log says why, and it is tried again every minute."
 	case BackupWorks:
 		return "Scheduled backups of " + m.Server + " work again."
+	case CopyFailed:
+		return "An off-site copy of " + m.Server + " failed. cblstk's log says why, and it is tried again."
+	case CopyWorks:
+		return "Off-site copies of " + m.Server + " work again."
 	case Test:
 		return "This is a test: alerts from cblstk arrive here."
 	}

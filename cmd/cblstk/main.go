@@ -214,11 +214,12 @@ func serveAll(ctx context.Context, ln net.Listener, st *stack, cfg allConfig, st
 	if has, err := st.accounts.HasUsers(context.WithoutCancel(ctx)); err == nil && !has {
 		fmt.Fprintln(stdout, "cblstk: no users yet: create the first admin with cblstk user add -name <name> -admin")
 	}
-	// The backup schedule, the watch for releases and the CLI's socket end
-	// with serving, before the node shuts down.
+	// The backup schedule, copying backups off-site, the watch for releases and
+	// the CLI's socket end with serving, before the node shuts down.
 	besideCtx, endBeside := context.WithCancel(ctx)
 	var beside sync.WaitGroup
 	beside.Go(func() { st.panel.Schedule(besideCtx) })
+	beside.Go(func() { st.panel.CopyOffsite(besideCtx) })
 	beside.Go(func() { st.panel.WatchReleases(besideCtx) })
 	beside.Go(func() {
 		if err := control.Serve(besideCtx, st.control, st.panel, log); err != nil {

@@ -50,6 +50,7 @@ type Server struct {
 	MemLimitMB int
 	State      nodeapi.State
 	Settings   ServerSettings
+	Offsite    bool           // its backups are copied off-site, if a storage is set up
 	Software   loaders.Pinned // what cblstk installed; zero for a jar of the server's own
 	// PendingPack is the version of the modpack that the server is made of,
 	// until it has run; then, and for any other server, "".
@@ -95,7 +96,7 @@ func NewStore(db *sql.DB) *Store {
 
 // serverSelect reads servers with user ?1's role on each.
 const serverSelect = `SELECT s.id, s.name, s.dir, s.jar, s.java_path, s.java_args, s.port, s.mem_limit_mb, s.state,
-	s.sleep_after_min, s.backup_every_h, s.backup_keep, s.loader, s.game_version, s.build, s.pending_pack, s.pack, s.next_pack, coalesce(r.role, '')
+	s.sleep_after_min, s.backup_every_h, s.backup_keep, s.loader, s.game_version, s.build, s.pending_pack, s.pack, s.next_pack, s.offsite, coalesce(r.role, '')
 	FROM servers s LEFT JOIN server_roles r ON r.server_id = s.id AND r.user_id = ?1`
 
 // Servers returns every server, by name.
@@ -148,7 +149,7 @@ func scanServer(row interface{ Scan(dest ...any) error }) (Server, error) {
 	var args, state string
 	if err := row.Scan(&srv.ID, &srv.Name, &srv.Dir, &srv.Jar, &srv.JavaPath, &args, &srv.Port, &srv.MemLimitMB, &state,
 		&srv.Settings.SleepAfterMin, &srv.Settings.BackupEveryH, &srv.Settings.BackupKeep,
-		&srv.Software.Loader, &srv.Software.Game, &srv.Software.Build, &srv.PendingPack, &srv.Pack, &srv.NextPack, &srv.Role); err != nil {
+		&srv.Software.Loader, &srv.Software.Game, &srv.Software.Build, &srv.PendingPack, &srv.Pack, &srv.NextPack, &srv.Offsite, &srv.Role); err != nil {
 		return Server{}, err
 	}
 	srv.State = nodeapi.State(state)

@@ -44,8 +44,8 @@ func TestOpenSettings(t *testing.T) {
 		{query: "PRAGMA foreign_keys", want: "1"},
 		{query: "PRAGMA journal_mode", want: "wal"},
 		{query: "PRAGMA busy_timeout", want: "5000"},
-		{query: "PRAGMA user_version", want: "11"},
-		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "alert_targets,audit_log,deleted_usage,nodes,oidc_links,oidc_providers,passkeys,push_browsers,recovery_codes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
+		{query: "PRAGMA user_version", want: "12"},
+		{query: "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name)", want: "alert_targets,audit_log,deleted_usage,nodes,offsite_copies,offsite_target,oidc_links,oidc_providers,passkeys,push_browsers,recovery_codes,server_roles,servers,sessions,settings,sqlite_sequence,usage,users"},
 		{query: "SELECT group_concat(name, ',') FROM nodes", want: "local"},
 	}
 	for _, tt := range tests {
@@ -625,4 +625,53 @@ func TestMigration0011(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMigration0012(t *testing.T) {
+	const (
+		target = `INSERT INTO offsite_target (id, kind, address, region, folder, username, secret, passphrase, install, keep) VALUES `
+		made   = `INSERT INTO offsite_copies (server_id, name, size, copied_at) VALUES `
+	)
+	tests := []struct {
+		name    string
+		query   string
+		wantErr bool
+	}{
+		{name: "S3", query: target + `(1, 's3', 'https://a.example', 'garage', 'b', 'k', 's', 'p', 'cblstk-a', 7)`},
+		{name: "S3 without a region", query: target + `(1, 's3', 'https://a.example', '', 'b', 'k', 's', 'p', 'cblstk-a', 7)`, wantErr: true},
+		{name: "S3 without a bucket", query: target + `(1, 's3', 'https://a.example', 'garage', '', 'k', 's', 'p', 'cblstk-a', 7)`, wantErr: true},
+		{name: "SFTP", query: target + `(1, 'sftp', 'a.example:22', '', '/b', 'k', 's', 'p', 'cblstk-a', 7)`},
+		{name: "WebDAV", query: target + `(1, 'webdav', 'https://a.example', '', '', 'k', 's', 'p', 'cblstk-a', 7)`},
+		{name: "another kind", query: target + `(1, 'ftp', 'a.example', '', '/b', 'k', 's', 'p', 'cblstk-a', 7)`, wantErr: true},
+		{name: "a second target", query: target + `(2, 'sftp', 'a.example:22', '', '/b', 'k', 's', 'p', 'cblstk-a', 7)`, wantErr: true},
+		{name: "no passphrase", query: target + `(1, 'sftp', 'a.example:22', '', '/b', 'k', 's', '', 'cblstk-a', 7)`, wantErr: true},
+		{name: "no folder of its own", query: target + `(1, 'sftp', 'a.example:22', '', '/b', 'k', 's', 'p', '', 7)`, wantErr: true},
+		{name: "keep nothing", query: target + `(1, 'sftp', 'a.example:22', '', '/b', 'k', 's', 'p', 'cblstk-a', 0)`, wantErr: true},
+		{name: "keep too many", query: target + `(1, 'sftp', 'a.example:22', '', '/b', 'k', 's', 'p', 'cblstk-a', 1001)`, wantErr: true},
+		{name: "a copy", query: made + `(1, 'a', 5, 'c')`},
+		{name: "a copy twice", query: made + `(1, 'a', 5, 'c'), (1, 'a', 5, 'c')`, wantErr: true},
+		{name: "a copy of no server's", query: made + `(9, 'a', 5, 'c')`, wantErr: true},
+		{name: "a server that isn't copied", query: `UPDATE servers SET offsite = 0`},
+		{name: "a server that is maybe copied", query: `UPDATE servers SET offsite = 2`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := authDB(t)
+			if _, err := db.ExecContext(t.Context(), tt.query); (err != nil) != tt.wantErr {
+				t.Errorf("%s: %v, want error %t", tt.query, err, tt.wantErr)
+			}
+		})
+	}
+
+	t.Run("a server and its copies", func(t *testing.T) {
+		db := authDB(t)
+		if got := queryString(t, db, `SELECT offsite FROM servers`); got != "1" {
+			t.Errorf("offsite = %s, want it on for every server", got)
+		}
+		mustExec(t, db, made+`(1, 'a', 5, 'c')`)
+		mustExec(t, db, `DELETE FROM servers`)
+		if got := queryString(t, db, `SELECT count(*) FROM offsite_copies`); got != "0" {
+			t.Errorf("%s copies are known of a server that is gone", got)
+		}
+	})
 }

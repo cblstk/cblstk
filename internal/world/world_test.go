@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/world"
@@ -300,8 +302,9 @@ func corrupt(data []byte) []byte {
 func TestRestoreRefusesABadBackup(t *testing.T) {
 	level := tarEntry{name: "level.dat", typeflag: tar.TypeReg, content: "level"}
 	tests := []struct {
-		name string
-		give func(t *testing.T) []byte
+		name  string
+		give  func(t *testing.T) []byte
+		alone bool // only Restore can tell
 	}{
 		{name: "a symlink", give: func(t *testing.T) []byte {
 			return gzipped(t, tarStream(t, level, tarEntry{name: "link", typeflag: tar.TypeSymlink, linkname: "/etc/passwd"}))
@@ -324,7 +327,7 @@ func TestRestoreRefusesABadBackup(t *testing.T) {
 		{name: "a part file", give: func(t *testing.T) []byte {
 			return gzipped(t, tarStream(t, level, tarEntry{name: "a" + world.PartSuffix, typeflag: tar.TypeReg}))
 		}},
-		{name: "a file in a missing directory", give: func(t *testing.T) []byte {
+		{name: "a file in a missing directory", alone: true, give: func(t *testing.T) []byte {
 			return gzipped(t, tarStream(t, level, tarEntry{name: "region/r.0.0.mca", typeflag: tar.TypeReg, content: "r"}))
 		}},
 		{name: "a tar stream not gzipped", give: func(t *testing.T) []byte { return tarStream(t, level) }},
@@ -351,6 +354,9 @@ func TestRestoreRefusesABadBackup(t *testing.T) {
 			if err := world.Restore(bytes.NewReader(tt.give(t)), openRoot(t, dst)); err == nil {
 				t.Error("Restore: no error")
 			}
+			if err := world.Check(bytes.NewReader(tt.give(t))); (err == nil) != tt.alone {
+				t.Errorf("Check: %v", err)
+			}
 
 			got := readWorld(t, parent)
 			if _, ok := got["world/"+world.TemplateMarker]; ok {
@@ -369,11 +375,28 @@ func TestRestoreAcceptsTheTailOfAPaddedTar(t *testing.T) {
 	padded := append(tarStream(t, tarEntry{name: "level.dat", typeflag: tar.TypeReg, content: "level"}), make([]byte, 10240)...)
 	dst := t.TempDir()
 
+	if err := world.Check(bytes.NewReader(gzipped(t, padded))); err != nil {
+		t.Errorf("Check: %v", err)
+	}
 	if err := world.Restore(bytes.NewReader(gzipped(t, padded)), openRoot(t, dst)); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 
 	wantWorld(t, dst, map[string]file{"level.dat": {"level", 0o644}, world.TemplateMarker: marker})
+}
+
+// What Check has read is all there is: whoever stores it meanwhile has it whole,
+// and an error at its very end is not lost.
+func TestCheckReadsToTheEnd(t *testing.T) {
+	give := gzipped(t, tarStream(t, tarEntry{name: "level.dat", typeflag: tar.TypeReg, content: "level"}))
+	var stored bytes.Buffer
+	if err := world.Check(io.TeeReader(bytes.NewReader(give), &stored)); err != nil || !bytes.Equal(stored.Bytes(), give) {
+		t.Errorf("Check read %d of %d bytes, %v", stored.Len(), len(give), err)
+	}
+	broken := errors.New("broken")
+	if err := world.Check(io.MultiReader(bytes.NewReader(give), iotest.ErrReader(broken))); !errors.Is(err, broken) {
+		t.Errorf("Check = %v, want the error at the end", err)
+	}
 }
 
 func TestPackReportsAWorldItCannotRead(t *testing.T) {

@@ -1,0 +1,280 @@
+package web
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/offsite"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
+)
+
+const (
+	offsiteURL = "/admin/offsite"
+	olderURL   = offsiteURL + "/older"
+)
+
+// The fields of the forms about off-site backups; the storage's address is
+// fieldAddress.
+const (
+	fieldRegion     = "region"
+	fieldBucket     = "bucket"
+	fieldKey        = "key"
+	fieldSecret     = "secret"
+	fieldPassphrase = "passphrase"
+	fieldAgain      = "again" // the passphrase once more
+	fieldCopyKeep   = "keep"
+	fieldCopy       = "copy"   // an older copy
+	fieldInto       = "server" // the server to restore it into
+)
+
+// What the form for a first storage begins with: the region that Cloudflare R2
+// has everywhere, and as many copies as a server keeps of its scheduled backups.
+const (
+	defaultRegion   = "auto"
+	defaultCopyKeep = 7
+)
+
+var errPassphrases = errors.New("the two passphrases are not the same")
+
+// offsites serves the pages where admins set where backups are copied to, and
+// find the copies that no server here has. As with admin, the panel decides who
+// may.
+type offsites struct {
+	panel Panel
+	log   *slog.Logger
+}
+
+func (o *offsites) register(private *http.ServeMux) {
+	private.HandleFunc("GET "+offsiteURL, o.page)
+	private.HandleFunc("POST "+offsiteURL, o.set)
+	private.HandleFunc("POST "+offsiteURL+"/change", o.change)
+	private.HandleFunc("POST "+offsiteURL+"/remove", o.remove)
+	private.HandleFunc("GET "+olderURL, o.older)
+	private.HandleFunc("POST "+olderURL+"/restore", o.restoreOlder)
+	private.HandleFunc("POST "+olderURL+"/delete", o.deleteOlder)
+}
+
+func (o *offsites) page(w http.ResponseWriter, r *http.Request) {
+	o.render(w, r, templates.OffsitePage{}, nil)
+}
+
+// set has backups copied to the storage in the form.
+func (o *offsites) set(w http.ResponseWriter, r *http.Request) {
+	if !readForm(w, r) {
+		return
+	}
+	form := r.PostForm
+	target, err := offsite.ParseS3(form.Get(fieldAddress), form.Get(fieldRegion), form.Get(fieldBucket), form.Get(fieldKey), form.Get(fieldSecret))
+	passphrase, keep, choiceErr := copyChoices(form)
+	if err == nil {
+		err = choiceErr
+	}
+	if err == nil {
+		err = o.panel.SetOffsite(r.Context(), actor(r), target, passphrase, keep)
+	}
+	page := templates.OffsitePage{Notice: "Backups are copied to " + target.String() + " now. A small test file got there and back."}
+	if err != nil {
+		page.Storage = templates.StorageFields{Address: form.Get(fieldAddress), Region: form.Get(fieldRegion), Bucket: form.Get(fieldBucket), Key: form.Get(fieldKey)}
+		page.Keep.Value = form.Get(fieldCopyKeep)
+	}
+	o.render(w, r, page, err)
+}
+
+// change stores another passphrase, another number of copies to keep, or both.
+func (o *offsites) change(w http.ResponseWriter, r *http.Request) {
+	if !readForm(w, r) {
+		return
+	}
+	passphrase, keep, err := copyChoices(r.PostForm)
+	if err == nil {
+		err = o.panel.ChangeOffsite(r.Context(), actor(r), passphrase, keep)
+	}
+	page := templates.OffsitePage{Notice: "Saved."}
+	if err != nil {
+		page.Keep.Value = r.PostForm.Get(fieldCopyKeep)
+	}
+	o.render(w, r, page, err)
+}
+
+// copyChoices reads the passphrase, which is empty to keep the one there is,
+// and the number of copies to keep. The panel checks them.
+func copyChoices(form url.Values) (passphrase string, keep int, err error) {
+	passphrase = form.Get(fieldPassphrase)
+	if passphrase != form.Get(fieldAgain) {
+		return "", 0, errPassphrases
+	}
+	keep, err = strconv.Atoi(form.Get(fieldCopyKeep))
+	if err != nil {
+		return "", 0, panel.ErrCopyKeep
+	}
+	return passphrase, keep, nil
+}
+
+func (o *offsites) remove(w http.ResponseWriter, r *http.Request) {
+	err := o.panel.RemoveOffsite(r.Context(), actor(r))
+	o.render(w, r, templates.OffsitePage{Notice: "Removed. Backups are copied nowhere. The copies stay where they are."}, err)
+}
+
+// render writes page with the storage that is set up, or, if err is not nil,
+// with the status and message err calls for in place of its notice. What page
+// says of the storage is what was typed.
+func (o *offsites) render(w http.ResponseWriter, r *http.Request, page templates.OffsitePage, err error) {
+	w.Header().Set("Cache-Control", "no-store")
+	status := http.StatusOK
+	if err != nil {
+		var ok bool
+		if status, page.Error, ok = offsiteError(err); !ok {
+			fail(w, r, o.log, err)
+			return
+		}
+		page.Notice = ""
+	}
+	target, err := o.panel.Offsite(r.Context(), actor(r))
+	switch {
+	case errors.Is(err, panel.ErrNoOffsite):
+		target.Region, target.Keep = defaultRegion, defaultCopyKeep
+	case err != nil:
+		fail(w, r, o.log, err)
+		return
+	default:
+		place := offsite.Target{Address: target.Address, Folder: target.Folder}
+		page.Target = &templates.OffsiteTarget{Place: "S3, " + place.String(), Last: lastCopy(target.Last), Failed: target.Last.Problem != ""}
+	}
+	if page.Storage == (templates.StorageFields{}) {
+		page.Storage = templates.StorageFields{Address: target.Address, Region: target.Region, Bucket: target.Folder, Key: target.Username}
+	}
+	page.Keep.Min, page.Keep.Max = strconv.Itoa(panel.MinCopyKeep), strconv.Itoa(panel.MaxCopyKeep)
+	if page.Keep.Value == "" {
+		page.Keep.Value = strconv.Itoa(target.Keep)
+	}
+	page.MinPassphrase, page.MaxPassphrase = strconv.Itoa(panel.MinPassphrase), strconv.Itoa(panel.MaxPassphrase)
+	render(w, r, o.log, status, templates.Offsite(page))
+}
+
+// offsiteError is the status and message for what err refused; ok is false if
+// it is a refusal that gets a bare answer, or a failure.
+func offsiteError(err error) (status int, message string, ok bool) {
+	message, ok = panel.Refusal(err)
+	if errors.Is(err, errPassphrases) {
+		message, ok = err.Error(), true
+	}
+	if !ok || errors.Is(err, panel.ErrForbidden) || errors.Is(err, panel.ErrNotFound) {
+		return 0, "", false
+	}
+	status = http.StatusBadRequest
+	switch {
+	case errors.Is(err, panel.ErrStorage):
+		status = http.StatusBadGateway
+	case errors.Is(err, panel.ErrNoOffsite), errors.Is(err, offsite.ErrNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, nodeapi.ErrRunning), errors.Is(err, nodeapi.ErrBusy):
+		status = http.StatusConflict
+	}
+	return status, capitalized(message) + ".", true
+}
+
+// lastCopy says how the last copy went.
+func lastCopy(d panel.Delivery) string {
+	at := d.At.UTC().Format(deliveryTime)
+	switch {
+	case d.At.IsZero():
+		return "Nothing was copied since cblstk started or the storage was set up."
+	case d.Problem != "":
+		return "The last copy, on " + at + ", failed: " + d.Problem + "."
+	}
+	return "The last copy was made on " + at + "."
+}
+
+func (o *offsites) older(w http.ResponseWriter, r *http.Request) {
+	o.renderOlder(w, r, templates.OlderCopiesPage{}, nil)
+}
+
+// restoreOlder replaces the world of a server with an older copy, and goes to
+// the server's page, which says how that ends. Without a server in the form it
+// asks for one, and after a wrong passphrase for the right one.
+func (o *offsites) restoreOlder(w http.ResponseWriter, r *http.Request) {
+	if !readForm(w, r) {
+		return
+	}
+	by := actor(r)
+	file, err := panel.ParseCopyFile(r.PostForm.Get(fieldCopy))
+	if err != nil {
+		o.renderOlder(w, r, templates.OlderCopiesPage{}, err)
+		return
+	}
+	id, idErr := strconv.ParseInt(r.PostForm.Get(fieldInto), 10, 64)
+	if idErr != nil {
+		_, err = o.panel.Offsite(r.Context(), by) // only an admin gets as far as the question
+	} else if err = o.panel.RestoreOlder(r.Context(), by, id, file, r.PostForm.Get(fieldPassphrase)); err == nil {
+		http.Redirect(w, r, serverURL(id), http.StatusSeeOther)
+		return
+	}
+	servers, listErr := o.panel.Servers(r.Context(), by)
+	if listErr != nil {
+		fail(w, r, o.log, listErr)
+		return
+	}
+	ask := templates.OlderRestore{Copy: file.String(), What: copyLabel(file), AskPassphrase: errors.Is(err, offsite.ErrPassphrase)}
+	for _, srv := range servers {
+		if srv.State.CanRestore() {
+			ask.Servers = append(ask.Servers, templates.ServerChoice{ID: strconv.FormatInt(srv.ID, 10), Name: srv.Name, Chosen: idErr == nil && srv.ID == id})
+		}
+	}
+	o.renderOlder(w, r, templates.OlderCopiesPage{Confirm: &ask}, err)
+}
+
+func (o *offsites) deleteOlder(w http.ResponseWriter, r *http.Request) {
+	if !readForm(w, r) {
+		return
+	}
+	file, err := panel.ParseCopyFile(r.PostForm.Get(fieldCopy))
+	if err == nil {
+		err = o.panel.DeleteOlder(r.Context(), actor(r), file)
+	}
+	o.renderOlder(w, r, templates.OlderCopiesPage{Notice: "Deleted the copy of " + copyLabel(file) + "."}, err)
+}
+
+// copyLabel names an older copy: its server, and when the backup was made.
+func copyLabel(f panel.CopyFile) string {
+	return f.Server() + " of " + f.Backup().At().Format(backupLabel)
+}
+
+// renderOlder writes page, with the list of older copies unless it asks about
+// one of them, or, if err is not nil, with the status and message err calls for.
+func (o *offsites) renderOlder(w http.ResponseWriter, r *http.Request, page templates.OlderCopiesPage, err error) {
+	w.Header().Set("Cache-Control", "no-store")
+	if page.Confirm == nil {
+		list, listErr := o.panel.OlderCopies(r.Context(), actor(r))
+		if err == nil || errors.Is(listErr, panel.ErrForbidden) {
+			err = listErr
+		}
+		page.Listed = listErr == nil
+		page.Copies = olderRows(list)
+	}
+	status := http.StatusOK
+	if err != nil {
+		var ok bool
+		if status, page.Error, ok = offsiteError(err); !ok {
+			fail(w, r, o.log, err)
+			return
+		}
+		page.Notice = ""
+	}
+	render(w, r, o.log, status, templates.OlderCopies(page))
+}
+
+func olderRows(list []panel.Copy) []templates.OlderCopyRow {
+	rows := make([]templates.OlderCopyRow, 0, len(list))
+	for _, c := range list {
+		rows = append(rows, templates.OlderCopyRow{
+			Copy: c.String(), Server: c.Server(), Folder: c.Folder(), Label: c.Backup().At().Format(backupLabel),
+			Kind: kindLabel(c.Backup().Kind()), Size: formatBytes(c.Size),
+		})
+	}
+	return rows
+}

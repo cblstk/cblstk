@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/endpoint"
 )
 
 func TestParseJSON(t *testing.T) {
@@ -22,16 +24,12 @@ func TestParseJSON(t *testing.T) {
 }
 
 func TestParseRefusesAnAddress(t *testing.T) {
-	for _, give := range []string{
-		"", "ha.example/hook", "http://ha.example/hook", "http://127.0.0.1.example/", "http://localhost.example/", "http://192.168.1.2/",
-		"ftp://ha.example/", "https://", "https:///hook", "https://:443/", "https://ha.example/#x", "https://ha.example/\nx", "https://%zz/",
-		"https://ha.example/" + strings.Repeat("x", maxAddress),
-	} {
-		if got, err := ParseJSON(give); !errors.Is(err, ErrAddress) || got != (Target{}) {
-			t.Errorf("ParseJSON(%.40q) = %v, %v; want ErrAddress", give, got, err)
+	for _, give := range []string{"", "http://ha.example/hook", "https://ha.example/#x"} {
+		if got, err := ParseJSON(give); !errors.Is(err, endpoint.ErrInvalid) || got != (Target{}) {
+			t.Errorf("ParseJSON(%q) = %v, %v; want ErrInvalid", give, got, err)
 		}
-		if got, err := ParseNtfy(give, ""); !errors.Is(err, ErrAddress) || got != (Target{}) {
-			t.Errorf("ParseNtfy(%.40q) = %v, %v; want ErrAddress", give, got, err)
+		if got, err := ParseNtfy(give, ""); !errors.Is(err, endpoint.ErrInvalid) || got != (Target{}) {
+			t.Errorf("ParseNtfy(%q) = %v, %v; want ErrInvalid", give, got, err)
 		}
 	}
 }

@@ -46,11 +46,11 @@ templ edit(v EditView) {
 // existing one.
 templ machineFields(v MachineView) {
 	<label>
-		Memory <span class="hint">(MB)</span>
+		Memory <span class="hint">(MB for Java; the whole server takes about a quarter more, at least 512)</span>
 		@settingInput("memory", v.Memory)
 	</label>
 	<label>
-		Port
+		Port <span class="hint">(where players connect; each server needs its own)</span>
 		@settingInput("port", v.Port)
 	</label>
 	<label>
@@ -114,7 +114,10 @@ templ deleteServer(v DeleteView) {
 			<p class="error" role="alert" data-testid="delete-error">{ v.Error }</p>
 		}
 		<p>
-			This deletes the server's world, its files and all its backups, for good. Download a backup first if you may want the world again. Only its hours of use are kept.
+			This deletes the server's world, its files and all its backups on this machine, for good. Download a backup first if you may want the world again. Its hours of use are kept.
+		</p>
+		<p>
+			Off-site copies of them stay, if there are any. Afterwards they are under <a href="/admin/offsite/older">Older copies</a>, to restore or delete.
 		</p>
 		<form method="post" action={ templ.URL(v.URL) }>
 			<label>

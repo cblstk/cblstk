@@ -87,7 +87,7 @@ func TestCreate(t *testing.T) {
 	want := Server{
 		ID: 3, Name: "smp", Dir: serversDir + "/3", Jar: "fabric-server-26.4-7.jar", JavaPath: "java",
 		JavaArgs: []string{"-Dmotd=hello world"}, Port: 25570, MemLimitMB: 4096,
-		State: nodeapi.StateStopped, Settings: ServerSettings{BackupKeep: 7},
+		State: nodeapi.StateStopped, Settings: ServerSettings{BackupKeep: 7}, Offsite: true,
 		Software: loaders.Pinned{Loader: loaders.Fabric, Game: "26.4", Build: "7"},
 	}
 	if !reflect.DeepEqual(got, want) {

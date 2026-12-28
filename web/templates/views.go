@@ -24,12 +24,12 @@ type ServerListPage struct {
 	CanCreate  bool            // the user may create servers: link to the form
 	NewRelease *NewReleaseView // nil unless there is one and the user may know
 
-	ReleaseCheck *ReleaseCheckView // nil unless there is a check and the user may turn it on and off
+	ReleaseCheck *SwitchView // nil unless there is a check and the user may turn it on and off
 }
 
-// ReleaseCheckView is the button that turns the check for new releases on or
+// SwitchView is a button that turns something, such as the check for new releases, on or
 // off.
-type ReleaseCheckView struct {
+type SwitchView struct {
 	Text         string // what cblstk does now
 	Button       string
 	URL          string // POST Field with Value
@@ -169,8 +169,9 @@ type SettingsView struct {
 	Sleep    SettingField
 	Every    SettingField
 	Keep     SettingField
-	Notice   string   // what the last change did
-	Problems []string // why the last change was refused, one per setting
+	Notice   string      // what the last change did
+	Problems []string    // why the last change was refused, one per setting
+	Copying  *SwitchView // nil while backups are copied nowhere
 }
 
 // SettingField is one number of a form.
@@ -193,23 +194,29 @@ type BackupsView struct {
 	Owner      bool            // show Download, Restore and Delete
 	Confirm    *RestoreConfirm // a restore to confirm, if asked for
 	Rows       []BackupRow     // newest first
+	Offsite    bool            // say of each if it is copied off-site
 }
 
-// BackupRow is one backup in the list.
+// BackupRow is one backup in the list, or the off-site copy that is left of it.
+// The addresses of what it doesn't have are "".
 type BackupRow struct {
-	Label       string // when it was made
-	Kind        string // manual or scheduled
-	Size        string
-	DownloadURL string
-	RestoreURL  string // POST; asks to confirm without confirm=yes
-	DeleteURL   string // POST
-	CanRestore  bool   // no task runs, and no process uses the world
+	Label          string // when it was made
+	Kind           string // manual or scheduled
+	Size           string
+	DownloadURL    string
+	RestoreURL     string // POST; asks to confirm without confirm=yes
+	DeleteURL      string // POST
+	CanRestore     bool   // no task runs, and no process uses the world
+	Offsite        string // if it is copied
+	RestoreCopyURL string // as RestoreURL
+	DeleteCopyURL  string // POST
 }
 
 // RestoreConfirm asks whether to replace the world with a backup.
 type RestoreConfirm struct {
-	Label string // the backup, by when it was made
-	URL   string // POST confirm=yes to restore
+	What          string // the backup or its copy, by when it was made
+	URL           string // POST confirm=yes to restore
+	AskPassphrase bool   // the copy needs another than the stored one: POST passphrase too
 }
 
 // StatsView is a server's stats block. Every value is formatted in Go.
@@ -368,6 +375,62 @@ type AlertBotView struct {
 	Code     string
 	ChatURL  string // sends the code from a chat with the bot
 	GroupURL string // adds the bot to a group and sends the code there
+}
+
+// OffsitePage is where backups are copied to.
+type OffsitePage struct {
+	Target                       *OffsiteTarget // nil while there is none
+	Storage                      StorageFields
+	Keep                         SettingField // how many scheduled copies of a server
+	MinPassphrase, MaxPassphrase string       // characters
+	Notice                       string       // what the last change did
+	Error                        string       // why the last change failed
+}
+
+// OffsiteTarget is the storage that is set up.
+type OffsiteTarget struct {
+	Place  string // the kind, the bucket and the host
+	Last   string // how the last copy went, as a sentence
+	Failed bool   // it was not made
+}
+
+// StorageFields are what the form for a storage begins with. It never has the
+// secret.
+type StorageFields struct {
+	Address, Region, Bucket, Key string
+}
+
+// OlderCopiesPage lists the copies that no server here has.
+type OlderCopiesPage struct {
+	Copies  []OlderCopyRow
+	Listed  bool          // the storage gave Copies
+	Confirm *OlderRestore // a restore to confirm, in place of the list
+	Notice  string        // what the last change did
+	Error   string        // why the last change failed, or why there is no list
+}
+
+// OlderCopyRow is one of these copies.
+type OlderCopyRow struct {
+	Copy   string // its name at the storage, to POST as copy
+	Server string // the server's name when it was made
+	Folder string // where it is at the storage
+	Label  string // when the backup was made
+	Kind   string // manual or scheduled
+	Size   string
+}
+
+// OlderRestore asks into which server to restore a copy.
+type OlderRestore struct {
+	Copy          string // as in OlderCopyRow
+	What          string // its server, and when the backup was made
+	Servers       []ServerChoice
+	AskPassphrase bool // the copy needs another than the stored one
+}
+
+// ServerChoice is a server to choose.
+type ServerChoice struct {
+	ID, Name string
+	Chosen   bool
 }
 
 type viewerKey struct{}

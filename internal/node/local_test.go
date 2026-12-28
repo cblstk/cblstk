@@ -113,6 +113,7 @@ type fakeRunner struct {
 	packErr  error         // what Pack returns instead
 	hold     chan struct{} // Pack, Restore and Remove wait for it to close, when set
 	packs    []runner.Spec // what Pack was asked for
+	begun    int           // how many Restores have begun
 	restores []runner.Spec // what Restore was asked for
 	restored string        // what Restore read last
 	removes  []runner.Spec // what Remove was asked for

@@ -56,6 +56,7 @@ func (r *fakeRunner) Pack(ctx context.Context, s runner.Spec, w io.Writer) error
 
 func (r *fakeRunner) Restore(ctx context.Context, s runner.Spec, backup io.Reader) error {
 	r.mu.Lock()
+	r.begun++
 	hold := r.hold
 	r.mu.Unlock()
 	if err := waitHold(ctx, hold); err != nil {

@@ -90,15 +90,18 @@ func (n *Local) RestoreBackup(_ context.Context, s nodeapi.Server, name nodeapi.
 		return fmt.Errorf("restore server %d: %w", s.ID, err)
 	}
 	spec := runnerSpec(s)
-	n.startTask(srv, nodeapi.TaskRestore, name, func() error {
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = f.Close() }()
-		return worlds.Restore(n.background, spec, f)
-	})
+	n.startTask(srv, nodeapi.TaskRestore, name, func() error { return n.restoreFile(worlds, spec, path) })
 	return nil
+}
+
+// restoreFile replaces the world of spec with the backup in the file path.
+func (n *Local) restoreFile(worlds runner.Worlds, spec runner.Spec, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return worlds.Restore(n.background, spec, f)
 }
 
 // Backups returns server id's backups, newest first, its task, and how its
@@ -262,23 +265,28 @@ func (n *Local) waitForLine(live <-chan []byte, lines *lineDetector, what string
 // becomes the backup only once it is whole. A backup never replaces
 // another.
 func (n *Local) store(id int64, name nodeapi.BackupName, pack func(io.Writer) error) error {
+	final := n.backupPath(id, name)
+	return n.withPart(id, final+partSuffix, pack, func(part string) error { return os.Link(part, final) })
+}
+
+// withPart has write fill the new file part among server id's backups, within
+// the limits of a backup, and then use do with it what it is for. Afterwards it
+// is gone, whatever happened, or at the node's next start.
+func (n *Local) withPart(id int64, part string, write func(io.Writer) error, use func(part string) error) error {
 	dir := n.backupDir(id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	final := n.backupPath(id, name)
-	part := final + partSuffix
 	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	w := &capWriter{w: f, max: n.cfg.backupMax, minFree: n.cfg.minFree, free: func() (uint64, error) { return n.cfg.free(dir) }}
-	err = pack(w)
+	err = write(&capWriter{w: f, max: n.cfg.backupMax, minFree: n.cfg.minFree, free: func() (uint64, error) { return n.cfg.free(dir) }})
 	if err == nil {
 		err = f.Sync()
 	}
 	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Link(part, final)
+		err = use(part)
 	}
 	return errors.Join(err, os.Remove(part))
 }

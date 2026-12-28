@@ -8,9 +8,9 @@
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
 > **Status:** early development, before 1.0. Milestones M0 to M8 are done and M9 is in progress;
-> the latest release is v0.9.0, checked on a Raspberry Pi 5, which adds [alerts](#alerts), such as
-> for a crashed server. Update if yours is older than v0.5.3, a [security fix](#updating). See the
-> [roadmap](#roadmap).
+> the latest release is v0.9.1, checked on a Raspberry Pi 5, which adds encrypted
+> [off-site backups](#off-site-backups) to S3 storage. Update if yours is older than v0.5.3, a
+> [security fix](#updating). See the [roadmap](#roadmap).
 
 What works today:
 
@@ -25,7 +25,9 @@ What works today:
 	Forgejo, Codeberg or Nextcloud, and per-server roles
 - **Backups and sleep:** back worlds up by hand or on a schedule; a server nobody plays on
 	sleeps until a player joins
-- **Alerts:** when a server crashes or a scheduled backup fails, by Telegram, ntfy, JSON to any address
+- **Off-site backups:** every backup is copied, encrypted, to S3 storage such as Backblaze B2, Cloudflare R2
+	or a Garage of your own, and can be restored on a new machine
+- **Alerts:** when a server crashes or a backup fails, by Telegram, ntfy, JSON to any address
 	or a notification in the browser
 - **Running it:** on a systemd machine, such as a Raspberry Pi, each server is its own unit with
 	a memory limit and a user of its own, and keeps running when cblstk restarts. The panel listens
@@ -128,7 +130,8 @@ a backup. Admins also change memory, port and Java. If a download fails the serv
 and Install again retries it.
 
 **Delete.** An admin deletes a server that is not running by typing its name. Its world, its
-files and all its backups are gone for good; only its hours of use are kept.
+files and all its backups on this machine are gone for good. Its hours of use are kept, and so are
+[off-site copies](#off-site-backups) of its backups, until an admin deletes them.
 
 The same from the command line, through the running cblstk, as the user it runs as:
 
@@ -193,7 +196,7 @@ Each user sees only the servers they have a role on:
 - **viewer**: the server, its state, its stats and its console output
 - **operator**: also start, stop, console commands, the list of backups and Back up now
 - **owner**: also rename and upgrade the server, see and change its files and properties,
-	download, restore and delete backups, the sleep and backup settings, and granting and revoking viewer and operator, in the server page's Access section
+	download, restore and delete backups and their off-site copies, the sleep and backup settings, and granting and revoking viewer and operator, in the server page's Access section
 
 A backup holds everything in the server's directory, `server.properties` and any RCON password
 included, which is why only owners may download one, or see the server's files.
@@ -385,7 +388,8 @@ The Backups section says when the last backup or restore finished, or that it fa
 log says why).
 Backups are gzipped tar files in `backups/<id>/` of the data directory, written whole or not at
 all. One may take at most `-backup-max-mb` (of `cblstk all`, default 10240), and a backup stops
-while the disk has less than 1 GiB free. Off-site copies are up to you: copy that directory.
+while the disk has less than 1 GiB free. They are on the same machine as the worlds: set up
+[off-site backups](#off-site-backups) too.
 
 **Sleep.** An owner sets "sleep after N minutes empty" (0 is off, the default; up to 1440). A
 server whose status ping has said "nobody on" for that long is stopped, and cblstk listens on
@@ -395,10 +399,44 @@ read `whitelist.json`. A server whose player count cannot be read (it does not a
 ping, or `server-ip` binds it to another address) never sleeps. Stop on a sleeping server
 lets the port go; a server that was sleeping when cblstk stopped sleeps again when it starts.
 
+## Off-site backups
+
+A dead disk takes the worlds and their backups. cblstk can copy every finished backup to storage elsewhere, over
+S3. An admin sets it up on the Users page, **Off-site backups**:
+
+| Field | What it is |
+|---|---|
+| Address | The service's own, without the bucket, such as `https://s3.eu-central-003.backblazeb2.com`. `https`, or `http` on the same machine |
+| Region | As the service names it: `auto` for Cloudflare R2, which the form begins with, usually `garage` for [Garage](https://garagehq.deuxfleurs.fr) |
+| Bucket, access key, secret key | Take a bucket and a key for this alone. The key must read, write, list and delete |
+| Passphrase | 12 characters or more. The copies are encrypted with it |
+| Keep | How many scheduled copies of each server to keep; manual ones stay until deleted |
+
+- **Keep the passphrase somewhere else too**, such as in a password manager. Without it the copies are lost with
+	the machine. cblstk stores it, and the secret key, in its database as they are, since it needs them to copy: this
+	protects the copies from whoever runs the storage, not from someone who has the machine
+- cblstk looks for new backups every minute and copies the newest first, one at a time. A failure is tried again,
+	after an hour at most, and is an [alert](#alerts)
+- The server page says of each backup if it is copied. An owner restores or deletes copies there, and can switch
+	copying off for the server under Sleep and backups
+- Deleting a backup or a server leaves its copies, as protection against mistakes
+- A restore first stores the whole copy and checks it. A damaged copy, a wrong passphrase or a connection that breaks
+	leaves the world as it was. Opening a copy takes 256 MiB of memory for a moment
+- **On Backblaze B2** a deleted copy is only hidden, and still paid for, unless the bucket has the
+	[lifecycle rule](https://www.backblaze.com/docs/cloud-storage-lifecycle-rules) "Keep only the last version of
+	the file"
+
+**After losing the machine**, install cblstk on another one and set up the same storage. Create a server with the same
+loader and version, then restore its copy into it from **Older copies**, on the page Off-site backups. Users, settings
+and cblstk's own database are not in the copies.
+
+A copy is a gzipped tar in the [age](https://age-encryption.org) format, so it opens without cblstk too:
+`age -d COPY.tar.gz.age | tar xz` asks for the passphrase.
+
 ## Alerts
 
-cblstk can tell you when a server crashes and when a scheduled backup fails, and tells you once more when
-it works again. A failure that repeats is one alert. Admins choose where alerts go on the Users page,
+cblstk can tell you when a server crashes and when a scheduled backup or an off-site copy fails, and tells
+you once more when it works again. A failure that repeats is one alert. Admins choose where alerts go on the Users page,
 **Alerts**; each place gets the alerts of all servers, and has a button that sends it a test.
 
 | Where | What it needs |
@@ -515,8 +553,8 @@ cgroup_memory=1` to the one line in `/boot/firmware/cmdline.txt` and reboot.
 
 ```sh
 sudo apt install openjdk-21-jre-headless   # or the version your servers need
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.9.0/deploy/install.sh
-curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.9.0/deploy/update.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.9.1/deploy/install.sh
+curl -fsSLO https://raw.githubusercontent.com/cblstk/cblstk/v0.9.1/deploy/update.sh
 sudo sh install.sh --public-url https://panel.example --proxy-group caddy
 sudo -u cblstk cblstk user add -data /var/lib/cblstk -name alice -admin
 ```
@@ -584,7 +622,7 @@ why one failed.
 ### Updating
 
 ```sh
-sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.9.0
+sudo sh update.sh            # the latest release, or: sudo sh update.sh v0.9.1
 ```
 
 update.sh is `install.sh --update`: it downloads and checks the release, swaps the binary,
@@ -648,7 +686,7 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [v0.7.3](docs/plans/v0.7.3.md) | Sorting Modrinth's search (most downloads, newest and so on), and a notice for admins when a new cblstk is out, with the commands that update it and a button to turn it off | done, released as v0.7.3 |
 | [v0.7.4](docs/plans/v0.7.4.md) | Mods: switch one off without removing it, update everything at once (mods or plugins, data packs and the resource pack), update a server's modpack | done, released as v0.7.4 |
 | [M8](docs/plans/M8.md) | Logging in: recovery codes and passkeys (v0.8.0), then OIDC with Forgejo, Codeberg and Nextcloud (v0.8.1) | done, released as v0.8.0 and v0.8.1 |
-| [M9](docs/plans/M9.md) | Alerts, such as for a crashed server, by Telegram, ntfy, JSON or browser notification (v0.9.0), then encrypted off-site backups to S3 (v0.9.1), SFTP and Nextcloud (v0.9.2) | in progress, v0.9.0 released |
+| [M9](docs/plans/M9.md) | Alerts, such as for a crashed server, by Telegram, ntfy, JSON or browser notification (v0.9.0), then encrypted off-site backups to S3 (v0.9.1), SFTP and Nextcloud (v0.9.2) | in progress, v0.9.0 and v0.9.1 released |
 | M10 | Java for each server, downloaded by cblstk into its own directory, never system-wide; can be turned off | later |
 | M11 | A Docker image | later |
 | M12 | Packages: Arch Linux (also on the AUR) and `.deb` | later |

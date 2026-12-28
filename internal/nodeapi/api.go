@@ -74,6 +74,12 @@ type API interface {
 	// RestoreBackup starts replacing s's world with its backup name, and
 	// returns. Only a stopped or crashed server is restored.
 	RestoreBackup(ctx context.Context, s Server, name BackupName) error
+	// RestoreCopy replaces s's world with the backup that content has, one
+	// from elsewhere, and returns once that has ended. All of content is
+	// stored and checked first: until then s's world is as it was, and ctx
+	// can end it. What it reads must end with ctx too. s has a restore task
+	// from the start. Only a stopped or crashed server is restored.
+	RestoreCopy(ctx context.Context, s Server, content io.Reader) error
 	// Backups returns server id's backups, its task and its last failure.
 	Backups(ctx context.Context, id int64) (Backups, error)
 	// OpenBackup opens server id's backup name for reading.

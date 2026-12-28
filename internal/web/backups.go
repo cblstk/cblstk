@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -21,7 +22,23 @@ const backupLabel = "2006-01-02 15:04:05 UTC"
 type backupNote struct {
 	notice  string
 	err     string
-	confirm *nodeapi.BackupName
+	confirm *restoreAsk
+}
+
+// restoreAsk is a restore to confirm.
+type restoreAsk struct {
+	name       nodeapi.BackupName
+	copy       bool // of the off-site copy
+	passphrase bool // which was made with another passphrase than the stored one
+}
+
+// view is a as the page asks it of server id's user.
+func (a restoreAsk) view(id int64) *templates.RestoreConfirm {
+	at := a.name.At().Format(backupLabel)
+	if a.copy {
+		return &templates.RestoreConfirm{What: "off-site copy of " + at, URL: copyURL(id, a.name) + "/restore", AskPassphrase: a.passphrase}
+	}
+	return &templates.RestoreConfirm{What: "backup of " + at, URL: serverURL(id) + "/backups/" + a.name.String() + "/restore"}
 }
 
 func (p *pages) serverBackups(w http.ResponseWriter, r *http.Request) {
@@ -33,30 +50,37 @@ func (p *pages) serverBackups(w http.ResponseWriter, r *http.Request) {
 	if refused(w, r, err) {
 		return
 	}
-	p.render(w, r, templates.Backups(p.backupsOf(actor(r), srv, b, err, backupNote{})))
+	p.render(w, r, templates.Backups(p.backupsOf(r, srv, b, err, backupNote{})))
 }
 
 // backups reads srv's backups block for the user of r, with note.
 func (p *pages) backups(r *http.Request, srv panel.Server, note backupNote) templates.BackupsView {
-	by := actor(r)
-	b, err := p.panel.Backups(r.Context(), by, srv.ID)
-	return p.backupsOf(by, srv, b, err, note)
+	b, err := p.panel.Backups(r.Context(), actor(r), srv.ID)
+	return p.backupsOf(r, srv, b, err, note)
 }
 
-// backupsOf is backupsView, with a failure's cause logged.
-func (p *pages) backupsOf(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error, note backupNote) templates.BackupsView {
+// backupsOf is backupsView with the off-site copies, for the user of r, and
+// with a failure's cause logged.
+func (p *pages) backupsOf(r *http.Request, srv panel.Server, b nodeapi.Backups, err error, note backupNote) templates.BackupsView {
+	var copies panel.Copies
 	if err != nil {
 		p.log.Warn("server backups", "server_id", srv.ID, "err", err)
+	} else {
+		var copiesErr error
+		if copies, copiesErr = p.panel.Copies(r.Context(), actor(r), srv.ID); copiesErr != nil {
+			p.log.Warn("off-site copies", "server_id", srv.ID, "err", copiesErr)
+			note.err = cmp.Or(note.err, "Off-site copies are not available right now.")
+		}
 	}
-	return backupsView(by, srv, b, err, note)
+	return backupsView(actor(r), srv, b, copies, err, note)
 }
 
-// backupsView is srv's backups block for by, from the node's backups b, or
-// its failure if err is set, with note. Backing up is offered while the
+// backupsView is srv's backups block for by, from the node's backups b and
+// their off-site copies, or its failure if err is set, with note. Backing up is offered while the
 // node runs no task and the server's state allows it, and Restore while
 // no process uses the world. The template offers Download, Restore and
 // Delete only to owners.
-func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error, note backupNote) templates.BackupsView {
+func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, copies panel.Copies, err error, note backupNote) templates.BackupsView {
 	base := serverURL(srv.ID) + "/backups"
 	v := templates.BackupsView{URL: base, PageURL: serverURL(srv.ID), Notice: note.notice, Error: note.err, Owner: panel.Can(by, srv.Role, panel.RoleOwner)}
 	if err != nil {
@@ -65,23 +89,17 @@ func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error,
 	}
 	idle := b.Task == nodeapi.TaskNone
 	v.Refresh, v.Task = stateEvent+" from:body", taskLine(b.Task)
-	if !idle {
+	switch {
+	case !idle:
 		v.Refresh = "every 2s, " + v.Refresh
+	case len(copies.Waiting) > 0 && note.confirm == nil: // which would lose what is typed
+		v.Refresh = "every 30s, " + v.Refresh
 	}
 	v.CanBackUp = idle && srv.State.CanBackUp()
 	v.Last, v.LastFailed = lastLine(b.Last), b.Last.Failed
-	for _, backup := range b.List {
-		url := base + "/" + backup.Name.String()
-		v.Rows = append(v.Rows, templates.BackupRow{
-			Label: backup.Name.At().Format(backupLabel), Kind: kindLabel(backup.Name.Kind()), Size: formatBytes(backup.Size),
-			DownloadURL: url, RestoreURL: url + "/restore", DeleteURL: url + "/delete",
-			CanRestore: idle && srv.State.CanRestore(),
-		})
-	}
+	v.Offsite, v.Rows = copies.On, backupRows(srv, b, copies)
 	if note.confirm != nil {
-		v.Confirm = &templates.RestoreConfirm{
-			Label: note.confirm.At().Format(backupLabel), URL: base + "/" + note.confirm.String() + "/restore",
-		}
+		v.Confirm = note.confirm.view(srv.ID)
 	}
 	return v
 }
@@ -108,6 +126,8 @@ func lastLine(l nodeapi.LastTask) string {
 		return ""
 	case l.Failed:
 		how = text.failed
+	case l.Task == nodeapi.TaskRestore && l.Backup == (nodeapi.BackupName{}):
+		how = "Restored an off-site copy,"
 	case l.Task == nodeapi.TaskRestore:
 		how = "Restored the backup of " + l.Backup.At().Format(backupLabel) + ","
 	}
@@ -136,7 +156,7 @@ func backUp(ctx context.Context, p Panel, by panel.Actor, id int64, _ nodeapi.Ba
 // restore replaces the whole world.
 func restoreBackup(ctx context.Context, p Panel, by panel.Actor, id int64, name nodeapi.BackupName, form url.Values) (backupNote, error) {
 	if form.Get("confirm") != "yes" {
-		return backupNote{confirm: &name}, nil
+		return backupNote{confirm: &restoreAsk{name: name}}, nil
 	}
 	return backupNote{notice: "Restoring the backup of " + name.At().Format(backupLabel) + "."}, p.Restore(ctx, by, id, name)
 }
@@ -169,16 +189,28 @@ func (p *pages) backupAction(verb string, act backupAct) http.HandlerFunc {
 			p.log.Warn("backup action failed", "action", verb, "server_id", id, "err", err)
 			note = backupNote{err: actionError(by, verb, err)}
 		}
-		srv, ok := p.server(w, r)
-		if !ok {
-			return
-		}
-		if r.Header.Get("HX-Request") != "true" {
-			p.renderServer(w, r, http.StatusOK, srv, pageNotes{backups: note})
-			return
-		}
-		p.render(w, r, templates.Backups(p.backups(r, srv, note)))
+		p.afterBackupAction(w, r, note)
 	}
+}
+
+// afterBackupAction answers with the backups of the server in the path, and
+// note.
+func (p *pages) afterBackupAction(w http.ResponseWriter, r *http.Request, note backupNote) {
+	srv, ok := p.server(w, r)
+	if !ok {
+		return
+	}
+	// Nothing was restored yet, so this picks the answer only: the panel decides
+	// who may restore.
+	if note.confirm != nil && !panel.Can(actor(r), srv.Role, panel.RoleOwner) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if r.Header.Get("HX-Request") != "true" {
+		p.renderServer(w, r, http.StatusOK, srv, pageNotes{backups: note})
+		return
+	}
+	p.render(w, r, templates.Backups(p.backups(r, srv, note)))
 }
 
 // pathBackup reads the backup name in the path, if the route has one: ok

@@ -84,7 +84,7 @@ func TestBackupsView(t *testing.T) {
 	stopped := panel.Server{ID: 1, State: nodeapi.StateStopped, Role: panel.RoleOwner}
 	running := panel.Server{ID: 1, State: nodeapi.StateRunning, Role: panel.RoleOwner}
 
-	v := backupsView(owner, stopped, twoBackups(), nil, backupNote{})
+	v := backupsView(owner, stopped, twoBackups(), panel.Copies{}, nil, backupNote{})
 	if v.URL != "/servers/1/backups" || v.Refresh != "server-state from:body" || v.Task != "" || !v.CanBackUp || !v.Owner || len(v.Rows) != 2 {
 		t.Fatalf("owner, stopped: %+v", v)
 	}
@@ -100,52 +100,52 @@ func TestBackupsView(t *testing.T) {
 	}
 
 	running.Role = panel.RoleOperator
-	v = backupsView(operator, running, twoBackups(), nil, backupNote{})
+	v = backupsView(operator, running, twoBackups(), panel.Copies{}, nil, backupNote{})
 	if v.Owner || !v.CanBackUp || v.Rows[0].CanRestore {
 		t.Errorf("operator, running: %+v; want back up only", v)
 	}
 	stopped.Role = panel.RoleOperator
-	if v = backupsView(operator, stopped, twoBackups(), nil, backupNote{}); v.Owner {
+	if v = backupsView(operator, stopped, twoBackups(), panel.Copies{}, nil, backupNote{}); v.Owner {
 		t.Errorf("operator, stopped: %+v; want no owner actions", v)
 	}
 
 	busy := twoBackups()
 	busy.Task = nodeapi.TaskRestore
-	v = backupsView(owner, stopped, busy, nil, backupNote{})
+	v = backupsView(owner, stopped, busy, panel.Copies{}, nil, backupNote{})
 	if v.Refresh != "every 2s, server-state from:body" || v.Task != "Restoring a backup..." || v.CanBackUp || v.Rows[0].CanRestore {
 		t.Errorf("while a restore runs: %+v", v)
 	}
 	busy.Task = nodeapi.TaskInstall
-	if v = backupsView(owner, stopped, busy, nil, backupNote{}); v.Task != "Installing..." || v.CanBackUp {
+	if v = backupsView(owner, stopped, busy, panel.Copies{}, nil, backupNote{}); v.Task != "Installing..." || v.CanBackUp {
 		t.Errorf("while an install runs: %+v", v)
 	}
 	busy.Task = nodeapi.TaskContent
-	if v = backupsView(owner, stopped, busy, nil, backupNote{}); v.Task != "Downloading from Modrinth..." || v.CanBackUp {
+	if v = backupsView(owner, stopped, busy, panel.Copies{}, nil, backupNote{}); v.Task != "Downloading from Modrinth..." || v.CanBackUp {
 		t.Errorf("while content is added: %+v", v)
 	}
 	busy.Task = nodeapi.TaskDelete
-	if v = backupsView(owner, stopped, busy, nil, backupNote{}); v.Task != "Deleting the server..." || v.CanBackUp {
+	if v = backupsView(owner, stopped, busy, panel.Copies{}, nil, backupNote{}); v.Task != "Deleting the server..." || v.CanBackUp {
 		t.Errorf("while a delete runs: %+v", v)
 	}
-	v = backupsView(owner, panel.Server{ID: 1, State: nodeapi.StateStarting, Role: panel.RoleOwner}, twoBackups(), nil, backupNote{})
+	v = backupsView(owner, panel.Server{ID: 1, State: nodeapi.StateStarting, Role: panel.RoleOwner}, twoBackups(), panel.Copies{}, nil, backupNote{})
 	if v.CanBackUp || v.Rows[0].CanRestore {
 		t.Errorf("while starting: %+v; want nothing enabled", v)
 	}
 
 	failed := twoBackups()
 	failed.Last = nodeapi.LastTask{Task: nodeapi.TaskBackup, At: time.Date(2026, 12, 15, 9, 5, 0, 0, time.UTC), Failed: true}
-	v = backupsView(owner, stopped, failed, nil, backupNote{})
+	v = backupsView(owner, stopped, failed, panel.Copies{}, nil, backupNote{})
 	if v.Last != "The last backup failed, at 2026-12-15 09:05 UTC." || !v.LastFailed {
 		t.Errorf("Last = %q, LastFailed = %t; want the failure", v.Last, v.LastFailed)
 	}
 
-	v = backupsView(owner, stopped, nodeapi.Backups{}, errors.New("readdir /secret: denied"), backupNote{})
+	v = backupsView(owner, stopped, nodeapi.Backups{}, panel.Copies{}, errors.New("readdir /secret: denied"), backupNote{})
 	if v.Error != "Backups are not available right now." || v.CanBackUp {
 		t.Errorf("a failure: %+v", v)
 	}
 
-	v = backupsView(owner, stopped, twoBackups(), nil, backupNote{confirm: &manualName, notice: "n", err: "e"})
-	if v.Confirm == nil || v.Confirm.Label != "2026-12-15 10:30:00 UTC" || v.Confirm.URL != "/servers/1/backups/20261215T103000Z-manual/restore" ||
+	v = backupsView(owner, stopped, twoBackups(), panel.Copies{}, nil, backupNote{confirm: &restoreAsk{name: manualName}, notice: "n", err: "e"})
+	if v.Confirm == nil || v.Confirm.What != "backup of 2026-12-15 10:30:00 UTC" || v.Confirm.URL != "/servers/1/backups/20261215T103000Z-manual/restore" ||
 		v.Notice != "n" || v.Error != "e" {
 		t.Errorf("a restore to confirm: %+v", v)
 	}
@@ -162,6 +162,7 @@ func TestLastLine(t *testing.T) {
 		{name: "no task yet", last: nodeapi.LastTask{}, want: ""},
 		{name: "backup made", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, Backup: manualName, At: at}, want: "Backed up at 2026-12-15 11:02 UTC."},
 		{name: "restored", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: at}, want: "Restored the backup of 2026-12-15 10:30:00 UTC, at 2026-12-15 11:02 UTC."},
+		{name: "restored a copy", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, At: at}, want: "Restored an off-site copy, at 2026-12-15 11:02 UTC."},
 		{name: "backup failed", last: nodeapi.LastTask{Task: nodeapi.TaskBackup, Backup: manualName, At: at, Failed: true}, want: "The last backup failed, at 2026-12-15 11:02 UTC."},
 		{name: "restore failed", last: nodeapi.LastTask{Task: nodeapi.TaskRestore, Backup: manualName, At: at, Failed: true}, want: "The last restore failed, at 2026-12-15 11:02 UTC."},
 		{name: "installed", last: nodeapi.LastTask{Task: nodeapi.TaskInstall, At: at}, want: "Installed at 2026-12-15 11:02 UTC."},

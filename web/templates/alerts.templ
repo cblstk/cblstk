@@ -12,7 +12,7 @@ templ Alerts(page AlertsPage) {
 				<p class="error" role="alert" data-testid="admin-error">{ page.Error }</p>
 			}
 			<p>
-				You are told when a server crashes, when a scheduled backup fails, and when either works again.
+				You are told when a server crashes, when a scheduled backup or an off-site copy fails, and when it works again.
 				A failure that repeats is one alert. Every alert goes to every place below, for all servers.
 			</p>
 			if page.Bot != nil {
@@ -32,7 +32,7 @@ templ Alerts(page AlertsPage) {
 			</p>
 			<form method="post" action="/admin/alerts/telegram">
 				<label>
-					Token
+					Token <span class="hint">{ "(from @BotFather)" }</span>
 					<input type="password" name="token" maxlength="255" autocomplete="off" required/>
 				</label>
 				<button type="submit">Find the bot</button>
@@ -45,8 +45,8 @@ templ Alerts(page AlertsPage) {
 			<form method="post" action="/admin/alerts/ntfy">
 				@alertName(page.Name)
 				<label>
-					Address of the topic <span class="hint">(such as https://ntfy.sh/my-topic)</span>
-					<input type="url" name="address" maxlength="2048" autocomplete="off" required/>
+					Address of the topic <span class="hint">(add the topic's name, or use your own server's address)</span>
+					<input type="url" name="address" value="https://ntfy.sh/" maxlength="2048" autocomplete="off" required/>
 				</label>
 				<label>
 					Access token <span class="hint">(if the topic wants one)</span>

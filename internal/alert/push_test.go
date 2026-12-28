@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/endpoint"
 )
 
 func unb64(t testing.TB, s string) []byte {
@@ -223,7 +225,7 @@ func TestParseBrowser(t *testing.T) {
 		"a short secret":    give(b.Address, b64(b.Key), b64(b.Auth[:15])),
 		"a long secret":     give(b.Address, b64(b.Key), b64(append(b.Auth, 1))),
 		"not base64url":     give(b.Address, b64(b.Key), "!"),
-		"too long a string": give("https://push.example/"+strings.Repeat("x", maxAddress), b64(b.Key), b64(b.Auth)),
+		"too long a string": give("https://push.example/"+strings.Repeat("x", endpoint.MaxLen), b64(b.Key), b64(b.Auth)),
 	} {
 		if got, err := ParseBrowser(give); !errors.Is(err, ErrBrowser) || !reflect.DeepEqual(got, Browser{}) {
 			t.Errorf("%s: %v, %v; want ErrBrowser", name, got, err)

@@ -54,7 +54,7 @@ templ loaderChoice(page NewServerPage) {
 		hx-swap="outerHTML"
 	>
 		<label>
-			Loader
+			Loader <span class="hint">(what the server runs on; mods need Fabric, Forge or NeoForge, plugins need Paper)</span>
 			<select name="loader">
 				@selectOptions(page.Loaders)
 			</select>
