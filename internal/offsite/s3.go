@@ -18,17 +18,10 @@ import (
 )
 
 const (
-	partSize  = 16 << 20 // bytes; a part is kept in memory, and more is sent in one of those at a time
-	maxParts  = 10_000   // of one file, as S3 has it
-	maxLists  = 200      // answers of 1000 files each
-	maxAnswer = 8 << 20  // bytes, of all but a file
-
-	tries     = 3 // for each request
-	retryWait = 5 * time.Second
-	idle      = 2 * time.Minute // without a byte sent or received
+	maxParts  = 10_000  // of one file, as S3 has it
+	maxLists  = 200     // answers of 1000 files each
+	maxAnswer = 8 << 20 // bytes, of all but a file
 )
-
-var errIdle = fmt.Errorf("the storage did nothing for %v", idle)
 
 // s3 is a bucket of an S3 service.
 type s3 struct {
@@ -77,7 +70,7 @@ func (s *s3) putParts(ctx context.Context, name string, r io.Reader, size int64,
 	}
 	err := s.sendParts(ctx, name, begun.UploadID, r, size, part)
 	if err != nil {
-		last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		last, cancel := lastWords(ctx)
 		defer cancel()
 		_ = s.abort(last, name, begun.UploadID) // clean does it otherwise
 	}
@@ -168,7 +161,7 @@ func (s *s3) list(ctx context.Context, prefix string) ([]File, error) {
 		}
 		query.Set("continuation-token", page.NextContinuationToken)
 	}
-	return nil, errors.New("the storage has too many files")
+	return nil, errTooMany
 }
 
 // clean asks for the first uploads again and again, since those it was told of
@@ -253,20 +246,15 @@ func (s *s3) ask(ctx context.Context, r request, answer any) error {
 // do sends r and returns the answer, if it is a success. It tries again when
 // that may help.
 func (s *s3) do(ctx context.Context, r request) (*http.Response, error) {
-	for left := tries - 1; ; left-- {
-		resp, err := s.try(ctx, r)
-		if err == nil {
-			return resp, nil
-		}
-		if r, ok := errors.AsType[refusal](err); left == 0 || ok && !r.passes() {
-			return nil, err
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(retryWait):
-		}
-	}
+	var resp *http.Response
+	err := again(ctx, func() (err error) {
+		resp, err = s.try(ctx, r)
+		return err
+	}, func(err error) bool {
+		r, ok := errors.AsType[refusal](err)
+		return !ok || r.passes()
+	})
+	return resp, err
 }
 
 func (s *s3) try(ctx context.Context, r request) (*http.Response, error) {
@@ -291,7 +279,7 @@ func (s *s3) try(ctx context.Context, r request) (*http.Response, error) {
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		w.stop()
+		defer w.stop()
 		return nil, w.why(withoutAddress(err))
 	}
 	resp.Body = body{watched{resp.Body, w}, resp.Body}
@@ -315,57 +303,5 @@ func withoutAddress(err error) error {
 	if e, ok := errors.AsType[*url.Error](err); ok {
 		return e.Err
 	}
-	return err
-}
-
-// watcher ends a request in which nothing moves, however long all of it takes.
-type watcher struct {
-	ctx    context.Context
-	cancel context.CancelCauseFunc
-	timer  *time.Timer
-}
-
-func watch(ctx context.Context) (context.Context, watcher) {
-	limited, cancel := context.WithCancelCause(ctx)
-	return limited, watcher{limited, cancel, time.AfterFunc(idle, func() { cancel(errIdle) })}
-}
-
-func (w watcher) stop() {
-	w.timer.Stop()
-	w.cancel(nil)
-}
-
-// why is err, or errIdle if that is what ended the request.
-func (w watcher) why(err error) error {
-	if errors.Is(context.Cause(w.ctx), errIdle) {
-		return errIdle
-	}
-	return err
-}
-
-// watched is what a request sends or receives, seen by its watcher.
-type watched struct {
-	r io.Reader
-	w watcher
-}
-
-func (b watched) Read(p []byte) (int, error) {
-	n, err := b.r.Read(p)
-	b.w.timer.Reset(idle)
-	if err != nil && !errors.Is(err, io.EOF) {
-		err = b.w.why(err)
-	}
-	return n, err
-}
-
-// body is an answer. Closing it ends its request.
-type body struct {
-	watched
-	io.Closer
-}
-
-func (b body) Close() error {
-	err := b.Closer.Close()
-	b.w.stop()
 	return err
 }

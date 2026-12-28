@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"filippo.io/age"
 )
@@ -186,7 +185,7 @@ func (s *Storage) Check(ctx context.Context, name, passphrase string) error {
 		return fmt.Errorf("store a test file: %w", err)
 	}
 	err := s.readsBack(ctx, name, passphrase, content)
-	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	last, cancel := lastWords(ctx)
 	defer cancel()
 	if gone := s.Delete(last, name); err == nil && gone != nil {
 		return fmt.Errorf("delete the test file: %w", gone)
