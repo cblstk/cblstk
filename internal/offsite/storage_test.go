@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -65,14 +66,23 @@ func eachKind(t *testing.T, test func(t *testing.T, at place, s *Storage)) {
 		at := offsitetest.NewSFTP()
 		test(t, at, openSFTP(t, at, sftpTarget(at)))
 	})
+	for name, at := range map[string]*offsitetest.WebDAV{"WebDAV": offsitetest.NewWebDAV(), "Nextcloud": offsitetest.NewNextcloud()} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			test(t, at, openWebDAV(t, at))
+		})
+	}
 }
 
-// noise returns size bytes, always the same.
-func noise(size int) []byte {
-	b := make([]byte, size)
+// noise returns size bytes, always the same. They are made once, since that is
+// slow with the race detector, so nobody may change them.
+func noise(size int) []byte { return allNoise()[:size:size] }
+
+var allNoise = sync.OnceValue(func() []byte {
+	b := make([]byte, 3*testPart)
 	_, _ = rand.NewChaCha8([32]byte{}).Read(b)
 	return b
-}
+})
 
 func put(t *testing.T, s *Storage, name string, content []byte) {
 	t.Helper()
@@ -461,6 +471,22 @@ func TestStorageThatIsNotThere(t *testing.T) {
 		}
 	})
 }
+
+func TestStorageThatHangsUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, err := Client{Transport: hangingUp{}, WorkFactor: cheap}.Open(Target{Kind: S3, Address: "https://s3.example", Region: "x", Folder: "b", Username: "GKs3cret", Secret: "s3cret"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Delete(t.Context(), "copy"); !errors.Is(err, errHungUp) || errors.Is(err, io.EOF) {
+			t.Errorf("Delete = %v", err)
+		}
+	})
+}
+
+type hangingUp struct{}
+
+func (hangingUp) RoundTrip(*http.Request) (*http.Response, error) { return nil, io.EOF }
 
 type nobody struct{}
 

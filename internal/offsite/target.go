@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -29,6 +28,7 @@ var (
 	ErrKey       = errors.New("invalid key or secret")
 	ErrHost      = errors.New("invalid host or port: only a name or an IP address, and a number")
 	ErrFolder    = errors.New("invalid folder: such as backups, in the user's home folder, or /srv/backups")
+	ErrWebDAV    = errors.New("invalid address: the one for WebDAV, such as https://cloud.example.com/remote.php/dav/files/name")
 	ErrLogin     = errors.New("invalid user or password")
 )
 
@@ -37,35 +37,33 @@ type Kind string
 
 // The kinds.
 const (
-	S3   Kind = "s3"
-	SFTP Kind = "sftp"
+	S3     Kind = "s3"
+	SFTP   Kind = "sftp"
+	WebDAV Kind = "webdav"
 )
 
-// Target is storage, and all that is needed to use it: ParseS3 and ParseSFTP
-// make one.
+// Target is storage, and all that is needed to use it: ParseS3, ParseSFTP
+// and ParseWebDAV make one.
 type Target struct {
 	Kind     Kind
-	Address  string // of an S3 service, without the bucket; host:port for SFTP
+	Address  string // of an S3 service, without the bucket; host:port for SFTP; WebDAV's, with the folder
 	Region   string // S3's
-	Folder   string // S3's bucket
+	Folder   string // S3's bucket; "" for WebDAV
 	Username string // S3's access key
 	Secret   string // for SFTP a password, or a key of NewKey
 	HostKey  string // what an SFTP machine must show, of Client.HostKey, once an admin has confirmed it
 }
 
 // String is what may be shown of t, in pages, logs and error messages.
-func (t Target) String() string { return t.Folder + " at " + t.host() }
-
-// host is the host in t's address, which was parsed before.
-func (t Target) host() string {
-	if t.Kind == SFTP {
+func (t Target) String() string {
+	switch t.Kind {
+	case WebDAV:
 		return t.Address
+	case SFTP:
+		return t.Folder + " at " + t.Address
 	}
-	u, err := url.Parse(t.Address)
-	if err != nil {
-		return ""
-	}
-	return u.Host
+	_, host, _ := strings.Cut(t.Address, "://")
+	return t.Folder + " at " + host
 }
 
 // These are wider than what S3 itself allows, for the services that are like it.
@@ -135,4 +133,27 @@ func oneLine(s string) bool {
 func isKey(secret string) bool {
 	_, err := PublicLine(secret)
 	return err == nil
+}
+
+// notWebDAV is what people take for the address of a Nextcloud's WebDAV: its
+// pages, and an older address that takes no chunks.
+var notWebDAV = regexp.MustCompile(`/index\.php(/|$)|/apps/files(/|$)|/remote\.php(/webdav(/.*)?|/dav(/files)?)?$`)
+
+// ParseWebDAV returns the target for the folder at address, on a Nextcloud or
+// another WebDAV server.
+func ParseWebDAV(address, user, password string) (Target, error) {
+	u, err := endpoint.Parse(address)
+	if err != nil {
+		return Target{}, err
+	}
+	folder := strings.TrimSuffix(u.EscapedPath(), "/")
+	t := Target{Kind: WebDAV, Address: u.Scheme + "://" + u.Host + folder, Username: strings.TrimSpace(user), Secret: strings.TrimSpace(password)}
+	switch {
+	case u.User != nil || u.RawQuery != "" || notWebDAV.MatchString(folder) || folder != "" && path.Clean(u.Path) != strings.TrimSuffix(u.Path, "/"):
+		return Target{}, ErrWebDAV
+	case t.Username == "" || len(t.Username) > maxSecret || !oneLine(t.Username) || strings.Contains(t.Username, ":"),
+		t.Secret == "" || len(t.Secret) > maxSecret || !oneLine(t.Secret):
+		return Target{}, ErrLogin
+	}
+	return t, nil
 }

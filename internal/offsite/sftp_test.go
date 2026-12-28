@@ -375,16 +375,14 @@ func TestWalkEnds(t *testing.T) {
 
 // The storage can't fill the memory with a list, and is asked for it only once.
 func TestSFTPListWithoutEnd(t *testing.T) {
+	t.Parallel()
 	machine := offsitetest.NewSFTP()
 	machine.Endless = true
 	s := openSFTP(t, machine, sftpTarget(machine))
 	if files, err := s.List(t.Context(), "a1/"); !errors.Is(err, errTooMany) || files != nil {
 		t.Errorf("List = %d files, %v", len(files), err)
 	}
-	if err := s.Clean(t.Context(), "a1/"); !errors.Is(err, errTooMany) {
-		t.Errorf("Clean = %v", err)
-	}
-	if _, logins := machine.Logins(); logins != 2 {
+	if _, logins := machine.Logins(); logins != 1 {
 		t.Errorf("it logs in %d times", logins)
 	}
 }

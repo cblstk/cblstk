@@ -16,6 +16,9 @@ import (
 
 const maxAnswer = 8 << 20 // bytes, of all but a file
 
+// errHungUp is what net/http only calls an EOF.
+var errHungUp = errors.New("the storage ended the connection")
+
 // caller sends requests to storage that speaks HTTP.
 type caller struct{ client *http.Client }
 
@@ -54,7 +57,10 @@ func (c caller) call(ctx context.Context, r call) (*http.Response, error) {
 	resp, err := c.client.Do(req)
 	if err != nil {
 		defer w.stop()
-		return nil, w.why(withoutAddress(err))
+		if err = withoutAddress(err); errors.Is(err, io.EOF) {
+			err = errHungUp
+		}
+		return nil, w.why(err)
 	}
 	resp.Body = body{watched{resp.Body, w}, resp.Body}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -83,7 +89,7 @@ func (r refusal) Error() string {
 
 // passes is whether the same request may work later.
 func (r refusal) passes() bool {
-	return r.status == http.StatusTooManyRequests || r.status >= http.StatusInternalServerError || r.Code == "RequestTimeout"
+	return r.status == http.StatusTooManyRequests || r.status == http.StatusLocked || r.status >= http.StatusInternalServerError || r.Code == "RequestTimeout"
 }
 
 // answerPasses is whether the request that ended with err may work later: if the

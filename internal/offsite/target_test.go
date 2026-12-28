@@ -101,6 +101,45 @@ func TestParseSFTP(t *testing.T) {
 	}
 }
 
+func TestParseWebDAV(t *testing.T) {
+	target := func(address string) Target {
+		return Target{Kind: WebDAV, Address: address, Username: "me too", Secret: "abcde-fghij"}
+	}
+	const cloud = "https://cloud.example/remote.php/dav/files/me%20too"
+	tests := []struct {
+		name, address, user, password string
+		want                          Target
+		wantErr                       error
+	}{
+		{name: "all good", address: cloud, user: "me too", password: "abcde-fghij", want: target(cloud)},
+		{name: "spaces around", address: " " + cloud + "/ ", user: " me too ", password: " abcde-fghij ", want: target(cloud)},
+		{name: "a folder with a space", address: cloud + "/back ups/", user: "me too", password: "abcde-fghij", want: target(cloud + "/back%20ups")},
+		{name: "a server's root", address: "https://dav.example/", user: "me too", password: "abcde-fghij", want: target("https://dav.example")},
+		{name: "on this machine", address: "http://localhost:8080/dav", user: "me too", password: "abcde-fghij", want: target("http://localhost:8080/dav")},
+		{name: "no https", address: "http://cloud.example/remote.php/dav/files/me", user: "me", password: "x", wantErr: endpoint.ErrInvalid},
+		{name: "a page of Nextcloud", address: "https://cloud.example/index.php/apps/files/files", user: "me", password: "x", wantErr: ErrWebDAV},
+		{name: "another page of it", address: "https://cloud.example/apps/files/", user: "me", password: "x", wantErr: ErrWebDAV},
+		{name: "its old address", address: "https://cloud.example/remote.php/webdav/", user: "me", password: "x", wantErr: ErrWebDAV},
+		{name: "all of its WebDAV", address: "https://cloud.example/remote.php/dav", user: "me", password: "x", wantErr: ErrWebDAV},
+		{name: "a query", address: "https://dav.example/?dir=x", user: "me", password: "x", wantErr: ErrWebDAV},
+		{name: "a user in it", address: "https://me:x@dav.example/", user: "me", password: "x", wantErr: ErrWebDAV},
+		{name: "a way up", address: "https://dav.example/a/../b", user: "me", password: "x", wantErr: ErrWebDAV},
+		{name: "no user", address: cloud, password: "x", wantErr: ErrLogin},
+		{name: "a user with a colon", address: cloud, user: "a:b", password: "x", wantErr: ErrLogin},
+		{name: "a user of two lines", address: cloud, user: "a\nb", password: "x", wantErr: ErrLogin},
+		{name: "no password", address: cloud, user: "me", password: " ", wantErr: ErrLogin},
+		{name: "a password too long", address: cloud, user: "me", password: strings.Repeat("x", maxSecret+1), wantErr: ErrLogin},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseWebDAV(tt.address, tt.user, tt.password)
+			if !errors.Is(err, tt.wantErr) || got != tt.want {
+				t.Errorf("ParseWebDAV = %#v, %v; want %#v, %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
 // What is printed of a target ends up on pages and in the log.
 func TestTargetShowsNoSecret(t *testing.T) {
 	target := Target{Kind: S3, Address: "https://s3.example", Region: "garage", Folder: "my-backups", Username: "GKs3cret", Secret: "s3cret"}
@@ -109,6 +148,10 @@ func TestTargetShowsNoSecret(t *testing.T) {
 	}
 	target = Target{Kind: SFTP, Address: "nas.lan:22", Folder: "backups", Username: "backup", Secret: "s3cret"}
 	if got := fmt.Sprintf("%v", target); got != "backups at nas.lan:22" {
+		t.Errorf("printed, it is %q", got)
+	}
+	target = Target{Kind: WebDAV, Address: "https://cloud.example/remote.php/dav/files/me", Username: "me", Secret: "s3cret"}
+	if got := fmt.Sprintf("%v", target); got != "https://cloud.example/remote.php/dav/files/me" {
 		t.Errorf("printed, it is %q", got)
 	}
 }

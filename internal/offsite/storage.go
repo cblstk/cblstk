@@ -94,6 +94,8 @@ func (c Client) Open(t Target) (*Storage, error) {
 			return nil, err
 		}
 		s.at = at
+	case WebDAV:
+		s.at = newWebDAV(t, c.Transport, part)
 	default:
 		return nil, fmt.Errorf("unknown kind of storage %q", t.Kind)
 	}
