@@ -1,8 +1,10 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -19,12 +21,17 @@ const (
 )
 
 // The fields of the forms about off-site backups; the storage's address is
-// fieldAddress.
+// fieldAddress, an SFTP machine's port fieldPort, and the code of one that was
+// found fieldCode.
 const (
 	fieldRegion     = "region"
 	fieldBucket     = "bucket"
 	fieldKey        = "key"
 	fieldSecret     = "secret"
+	fieldHost       = "host"
+	fieldFolder     = "folder"
+	fieldLogin      = "user"
+	fieldPassword   = "password"
 	fieldPassphrase = "passphrase"
 	fieldAgain      = "again" // the passphrase once more
 	fieldCopyKeep   = "keep"
@@ -32,10 +39,12 @@ const (
 	fieldInto       = "server" // the server to restore it into
 )
 
-// What the form for a first storage begins with: the region that Cloudflare R2
-// has everywhere, and as many copies as a server keeps of its scheduled backups.
+// What the forms for a storage begin with: the region that Cloudflare R2 has
+// everywhere, SSH's port, and as many copies as a server keeps of its scheduled
+// backups.
 const (
 	defaultRegion   = "auto"
+	defaultPort     = "22"
 	defaultCopyKeep = 7
 )
 
@@ -51,7 +60,14 @@ type offsites struct {
 
 func (o *offsites) register(private *http.ServeMux) {
 	private.HandleFunc("GET "+offsiteURL, o.page)
-	private.HandleFunc("POST "+offsiteURL, o.set)
+	private.HandleFunc("POST "+offsiteURL, o.set(offsite.S3, func(form url.Values) (offsite.Target, error) {
+		return offsite.ParseS3(form.Get(fieldAddress), form.Get(fieldRegion), form.Get(fieldBucket), form.Get(fieldKey), form.Get(fieldSecret))
+	}))
+	private.HandleFunc("POST "+offsiteURL+"/webdav", o.set(offsite.WebDAV, func(form url.Values) (offsite.Target, error) {
+		return offsite.ParseWebDAV(form.Get(fieldAddress), form.Get(fieldLogin), form.Get(fieldPassword))
+	}))
+	private.HandleFunc("POST "+offsiteURL+"/sftp", o.findMachine)
+	private.HandleFunc("POST "+offsiteURL+"/sftp/confirm", o.confirmMachine)
 	private.HandleFunc("POST "+offsiteURL+"/change", o.change)
 	private.HandleFunc("POST "+offsiteURL+"/remove", o.remove)
 	private.HandleFunc("GET "+olderURL, o.older)
@@ -63,26 +79,115 @@ func (o *offsites) page(w http.ResponseWriter, r *http.Request) {
 	o.render(w, r, templates.OffsitePage{}, nil)
 }
 
-// set has backups copied to the storage in the form.
-func (o *offsites) set(w http.ResponseWriter, r *http.Request) {
+// set has backups copied to the storage of that kind that parse makes of the
+// form.
+func (o *offsites) set(kind offsite.Kind, parse func(url.Values) (offsite.Target, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !readForm(w, r) {
+			return
+		}
+		target, err := parse(r.PostForm)
+		passphrase, keep, choiceErr := copyChoices(r.PostForm)
+		if err == nil {
+			err = choiceErr
+		}
+		if err == nil {
+			err = o.panel.SetOffsite(r.Context(), actor(r), target, passphrase, keep)
+		}
+		page := templates.OffsitePage{Notice: copiedTo(target.String())}
+		if err != nil {
+			page.Storage = typedStorage(kind, r.PostForm)
+			page.Keep.Value = r.PostForm.Get(fieldCopyKeep)
+		}
+		o.render(w, r, page, err)
+	}
+}
+
+func copiedTo(place string) string {
+	return "Backups are copied to " + place + " now. A small test file got there and back."
+}
+
+// findMachine asks the machine in the form for its key, which an admin then
+// confirms.
+func (o *offsites) findMachine(w http.ResponseWriter, r *http.Request) {
 	if !readForm(w, r) {
 		return
 	}
 	form := r.PostForm
-	target, err := offsite.ParseS3(form.Get(fieldAddress), form.Get(fieldRegion), form.Get(fieldBucket), form.Get(fieldKey), form.Get(fieldSecret))
-	passphrase, keep, choiceErr := copyChoices(form)
+	page := templates.OffsitePage{Storage: typedStorage(offsite.SFTP, form)}
+	target, err := offsite.ParseSFTP(form.Get(fieldHost), form.Get(fieldPort), form.Get(fieldLogin), form.Get(fieldFolder), form.Get(fieldPassword))
 	if err == nil {
-		err = choiceErr
-	}
-	if err == nil {
-		err = o.panel.SetOffsite(r.Context(), actor(r), target, passphrase, keep)
-	}
-	page := templates.OffsitePage{Notice: "Backups are copied to " + target.String() + " now. A small test file got there and back."}
-	if err != nil {
-		page.Storage = templates.StorageFields{Address: form.Get(fieldAddress), Region: form.Get(fieldRegion), Bucket: form.Get(fieldBucket), Key: form.Get(fieldKey)}
-		page.Keep.Value = form.Get(fieldCopyKeep)
+		var found panel.OffsiteMachine
+		if found, err = o.panel.FindOffsiteMachine(r.Context(), actor(r), target); err == nil {
+			page.Machine = foundView(found)
+		}
 	}
 	o.render(w, r, page, err)
+}
+
+// confirmMachine has backups copied to the machine that was found. If that
+// fails, the page still asks about it.
+func (o *offsites) confirmMachine(w http.ResponseWriter, r *http.Request) {
+	if !readForm(w, r) {
+		return
+	}
+	code := r.PostForm.Get(fieldCode)
+	found, err := o.panel.OffsiteMachine(actor(r), code)
+	if err != nil {
+		o.render(w, r, templates.OffsitePage{}, err)
+		return
+	}
+	passphrase, keep, err := copyChoices(r.PostForm)
+	if err == nil {
+		err = o.panel.ConfirmOffsiteMachine(r.Context(), actor(r), code, passphrase, keep)
+	}
+	page := templates.OffsitePage{Notice: copiedTo(found.Place)}
+	if err != nil {
+		page.Machine = foundView(found)
+		page.Keep.Value = r.PostForm.Get(fieldCopyKeep)
+	}
+	o.render(w, r, page, err)
+}
+
+func foundView(m panel.OffsiteMachine) *templates.OffsiteMachine {
+	return &templates.OffsiteMachine{Code: m.Code, Place: m.Place, Fingerprint: m.Fingerprint, KeyLine: m.KeyLine}
+}
+
+// typedStorage is what was typed in the form for a storage of that kind.
+func typedStorage(kind offsite.Kind, form url.Values) templates.StorageFields {
+	switch kind {
+	case offsite.SFTP:
+		return templates.StorageFields{SFTP: templates.SFTPFields{Host: form.Get(fieldHost), Port: form.Get(fieldPort), User: form.Get(fieldLogin), Folder: form.Get(fieldFolder)}}
+	case offsite.WebDAV:
+		return templates.StorageFields{WebDAV: templates.WebDAVFields{Address: form.Get(fieldAddress), User: form.Get(fieldLogin)}}
+	}
+	return templates.StorageFields{S3: templates.S3Fields{Address: form.Get(fieldAddress), Region: form.Get(fieldRegion), Bucket: form.Get(fieldBucket), Key: form.Get(fieldKey)}}
+}
+
+// storageFields is what the forms begin with: typed, or else the storage that is
+// set up, or else what most need.
+func storageFields(typed templates.StorageFields, t panel.OffsiteTarget) templates.StorageFields {
+	f := templates.StorageFields{S3: templates.S3Fields{Region: defaultRegion}, SFTP: templates.SFTPFields{Port: defaultPort}}
+	switch t.Kind {
+	case offsite.S3:
+		f.S3 = templates.S3Fields{Address: t.Address, Region: t.Region, Bucket: t.Folder, Key: t.Username}
+	case offsite.SFTP:
+		host, port, _ := net.SplitHostPort(t.Address) // ParseSFTP joined them
+		f.SFTP = templates.SFTPFields{Host: host, Port: port, User: t.Username, Folder: t.Folder}
+	case offsite.WebDAV:
+		f.WebDAV = templates.WebDAVFields{Address: t.Address, User: t.Username}
+	}
+	return templates.StorageFields{S3: cmp.Or(typed.S3, f.S3), SFTP: cmp.Or(typed.SFTP, f.SFTP), WebDAV: cmp.Or(typed.WebDAV, f.WebDAV)}
+}
+
+func storageKind(k offsite.Kind) string {
+	switch k {
+	case offsite.SFTP:
+		return "SFTP"
+	case offsite.WebDAV:
+		return "WebDAV"
+	}
+	return "S3"
 }
 
 // change stores another passphrase, another number of copies to keep, or both.
@@ -137,17 +242,18 @@ func (o *offsites) render(w http.ResponseWriter, r *http.Request, page templates
 	target, err := o.panel.Offsite(r.Context(), actor(r))
 	switch {
 	case errors.Is(err, panel.ErrNoOffsite):
-		target.Region, target.Keep = defaultRegion, defaultCopyKeep
+		target.Keep = defaultCopyKeep
 	case err != nil:
 		fail(w, r, o.log, err)
 		return
 	default:
-		place := offsite.Target{Address: target.Address, Folder: target.Folder}
-		page.Target = &templates.OffsiteTarget{Place: "S3, " + place.String(), Last: lastCopy(target.Last), Failed: target.Last.Problem != ""}
+		place := offsite.Target{Kind: target.Kind, Address: target.Address, Folder: target.Folder}
+		page.Target = &templates.OffsiteTarget{
+			Place: storageKind(target.Kind) + ", " + place.String(), Fingerprint: target.Fingerprint,
+			Last: lastCopy(target.Last), Failed: target.Last.Problem != "",
+		}
 	}
-	if page.Storage == (templates.StorageFields{}) {
-		page.Storage = templates.StorageFields{Address: target.Address, Region: target.Region, Bucket: target.Folder, Key: target.Username}
-	}
+	page.Storage = storageFields(page.Storage, target)
 	page.Keep.Min, page.Keep.Max = strconv.Itoa(panel.MinCopyKeep), strconv.Itoa(panel.MaxCopyKeep)
 	if page.Keep.Value == "" {
 		page.Keep.Value = strconv.Itoa(target.Keep)
@@ -170,7 +276,7 @@ func offsiteError(err error) (status int, message string, ok bool) {
 	switch {
 	case errors.Is(err, panel.ErrStorage):
 		status = http.StatusBadGateway
-	case errors.Is(err, panel.ErrNoOffsite), errors.Is(err, offsite.ErrNotFound):
+	case errors.Is(err, panel.ErrNoOffsite), errors.Is(err, offsite.ErrNotFound), errors.Is(err, panel.ErrMachineForgotten):
 		status = http.StatusNotFound
 	case errors.Is(err, nodeapi.ErrRunning), errors.Is(err, nodeapi.ErrBusy):
 		status = http.StatusConflict

@@ -46,6 +46,7 @@ type fakePanel struct {
 
 	// in offsite_test.go and copies_test.go
 	offsite    *panel.OffsiteTarget // what Offsite returns; nil for ErrNoOffsite
+	keyLine    string               // of the machine that is found, "" if a password logs in
 	offsiteErr error                // returned by the changes of the storage and the older copies when set
 	older      []panel.Copy         // what OlderCopies returns
 	olderErr   error                // returned by OlderCopies when set

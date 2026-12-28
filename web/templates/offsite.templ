@@ -6,6 +6,9 @@ templ Offsite(page OffsitePage) {
 		<section class="settings" data-testid="offsite">
 			<h1>Off-site backups</h1>
 			@offsiteNotes(page.Notice, page.Error)
+			if page.Machine != nil {
+				@offsiteMachine(*page.Machine, page)
+			}
 			<p>
 				Every finished backup is copied to storage elsewhere, encrypted, so that a dead disk doesn't take both. A
 				server's owners can switch that off for it. Deleting a backup or a server here leaves its copies.
@@ -22,48 +25,138 @@ templ Offsite(page OffsitePage) {
 				<h2>Another storage</h2>
 				<p>
 					Copying starts anew there. The copies at the old one stay, and are found again when it is set up again. This
-					is also the place for a new key.
+					is also the place for a new key or password.
 				</p>
 			} else {
-				<p data-testid="no-offsite">Backups are copied nowhere yet.</p>
-				<h2>S3 storage</h2>
+				<p data-testid="no-offsite">Backups are copied nowhere yet. Set up one of these three.</p>
 			}
-			<p>
-				Any service that speaks S3, such as Backblaze B2, Cloudflare R2 or a Garage of your own. Take a
-				bucket and a key for this alone. The key must read, write, list and delete.
-			</p>
-			<form method="post" action="/admin/offsite">
-				<label>
-					Address <span class="hint">{ "(without the bucket, such as https://<account ID>.r2.cloudflarestorage.com)" }</span>
-					<input type="url" name="address" value={ page.Storage.Address } maxlength="2048" autocomplete="off" required/>
-				</label>
-				<label>
-					Region <span class="hint">(auto for Cloudflare R2, usually garage for Garage, otherwise as your service names it)</span>
-					<input name="region" value={ page.Storage.Region } maxlength="64" autocomplete="off" required/>
-				</label>
-				<label>
-					Bucket <span class="hint">(only its name)</span>
-					<input name="bucket" value={ page.Storage.Bucket } maxlength="63" autocomplete="off" required/>
-				</label>
-				<label>
-					Access key <span class="hint">(the access key ID)</span>
-					<input name="key" value={ page.Storage.Key } maxlength="128" autocomplete="off" required/>
-				</label>
-				<label>
-					Secret key <span class="hint">(the secret access key; it is not shown again)</span>
-					<input type="password" name="secret" maxlength="255" autocomplete="off" required/>
-				</label>
-				@passphraseTwice(page)
-				if page.Target == nil {
-					@copyKeep(page.Keep)
-				} else {
-					<input type="hidden" name="keep" value={ page.Keep.Value }/>
-				}
-				<p class="hint">A small test file is written there, read back and deleted before anything is stored.</p>
-				<button type="submit">Copy backups there</button>
-			</form>
+			@s3Form(page)
+			@sftpForm(page.Storage.SFTP)
+			@webDAVForm(page)
 		</section>
 	}
+}
+
+templ s3Form(page OffsitePage) {
+	<h2>S3 storage</h2>
+	<p>
+		Any service that speaks S3, such as Backblaze B2, Cloudflare R2 or a Garage of your own. Take a
+		bucket and a key for this alone. The key must read, write, list and delete.
+	</p>
+	<form method="post" action="/admin/offsite">
+		<label>
+			Address <span class="hint">{ "(without the bucket, such as https://<account ID>.r2.cloudflarestorage.com)" }</span>
+			<input type="url" name="address" value={ page.Storage.S3.Address } maxlength="2048" autocomplete="off" required/>
+		</label>
+		<label>
+			Region <span class="hint">(auto for Cloudflare R2, usually garage for Garage, otherwise as your service names it)</span>
+			<input name="region" value={ page.Storage.S3.Region } maxlength="64" autocomplete="off" required/>
+		</label>
+		<label>
+			Bucket <span class="hint">(only its name)</span>
+			<input name="bucket" value={ page.Storage.S3.Bucket } maxlength="63" autocomplete="off" required/>
+		</label>
+		<label>
+			Access key <span class="hint">(the access key ID)</span>
+			<input name="key" value={ page.Storage.S3.Key } maxlength="128" autocomplete="off" required/>
+		</label>
+		<label>
+			Secret key <span class="hint">(the secret access key; it is not shown again)</span>
+			<input type="password" name="secret" maxlength="255" autocomplete="off" required/>
+		</label>
+		@copyThere(page)
+	</form>
+}
+
+templ sftpForm(f SFTPFields) {
+	<h2>SFTP</h2>
+	<p>
+		A machine with an SSH server, such as a NAS. Take a user and a folder for this alone. The password is not sent
+		until you have confirmed that it is the right machine.
+	</p>
+	<form method="post" action="/admin/offsite/sftp">
+		<label>
+			Host <span class="hint">(a name or an IP address)</span>
+			<input name="host" value={ f.Host } maxlength="253" autocomplete="off" required/>
+		</label>
+		<label>
+			Port <span class="hint">(22 unless it was changed)</span>
+			<input type="number" name="port" value={ f.Port } min="1" max="65535" required/>
+		</label>
+		<label>
+			User
+			<input name="user" value={ f.User } maxlength="128" autocomplete="off" required/>
+		</label>
+		<label>
+			Folder <span class="hint">(it must be there already; in the user's home folder, or a whole path such as /srv/backups)</span>
+			<input name="folder" value={ f.Folder } maxlength="1024" autocomplete="off" required/>
+		</label>
+		<label>
+			Password <span class="hint">(empty: cblstk logs in with a key of its own)</span>
+			<input type="password" name="password" maxlength="255" autocomplete="off"/>
+		</label>
+		<button type="submit">Find the machine</button>
+	</form>
+}
+
+// offsiteMachine asks an admin whether a machine is the one they mean. Anyone in
+// between could show a key of their own.
+templ offsiteMachine(m OffsiteMachine, page OffsitePage) {
+	<div class="notice" data-testid="offsite-machine">
+		<p>Found a machine for { m.Place }. Nothing is sent to it until you confirm it. Its key has the fingerprint</p>
+		<p><code class="address">{ m.Fingerprint }</code></p>
+		<p>
+			Is that the right one? On the machine itself,
+			<code>{ "for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done" }</code> shows the fingerprints of its
+			keys.
+		</p>
+		if m.KeyLine != "" {
+			<p>
+				Then add this line to the user's <code>.ssh/authorized_keys</code> there, so that cblstk's own key can log in:
+			</p>
+			<p><code class="address" data-testid="key-line">{ m.KeyLine }</code></p>
+		}
+		<form method="post" action="/admin/offsite/sftp/confirm">
+			<input type="hidden" name="code" value={ m.Code }/>
+			@copyThere(page)
+		</form>
+	</div>
+}
+
+templ webDAVForm(page OffsitePage) {
+	<h2>WebDAV</h2>
+	<p>
+		A Nextcloud, or another server with WebDAV. cblstk is tested with Nextcloud only. What it deletes there goes to
+		Nextcloud's trash bin, and takes space until that is emptied.
+	</p>
+	<form method="post" action="/admin/offsite/webdav">
+		<label>
+			Address, with the folder <span class="hint">(Nextcloud: https://cloud.example.com/remote.php/dav/files/your-name/folder)</span>
+			<input type="url" name="address" value={ page.Storage.WebDAV.Address } maxlength="2048" autocomplete="off" required/>
+		</label>
+		<label>
+			User
+			<input name="user" value={ page.Storage.WebDAV.User } maxlength="255" autocomplete="off" required/>
+		</label>
+		<label>
+			Password <span class="hint">(an app password, from Nextcloud's settings, Security)</span>
+			<input type="password" name="password" maxlength="255" autocomplete="off" required/>
+		</label>
+		<p class="hint">The folder must be there already.</p>
+		@copyThere(page)
+	</form>
+}
+
+// copyThere ends the form for a storage.
+templ copyThere(page OffsitePage) {
+	@passphraseTwice(page)
+	if page.Target == nil {
+		@copyKeep(page.Keep)
+	} else {
+		<input type="hidden" name="keep" value={ page.Keep.Value }/>
+	}
+	<p class="hint">A small test file is written there, read back and deleted before anything is stored.</p>
+	<button type="submit">Copy backups there</button>
 }
 
 // offsiteNotes says what the last change did, or why it failed.
@@ -80,6 +173,9 @@ templ offsiteNotes(notice, problem string) {
 templ offsiteTarget(t OffsiteTarget) {
 	<div data-testid="offsite-target">
 		<p class="address">{ t.Place }</p>
+		if t.Fingerprint != "" {
+			<p class="address">The machine's fingerprint is { t.Fingerprint }.</p>
+		}
 		<p class={ templ.KV("error", t.Failed) }>{ t.Last }</p>
 		<p><a href="/admin/offsite/older">Older copies</a>: of servers that are gone, or from a machine that was lost.</p>
 		<form method="post" action="/admin/offsite/remove">
