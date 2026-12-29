@@ -351,6 +351,12 @@ In this order; each gets a plan before any code:
 - M10 portable Java: creating or upgrading a server downloads the Java its Minecraft version needs
 	(Adoptium's builds) into cblstk's own directory, never system-wide. An admin can still set a
 	Java path, and a setting turns the downloads off
+- Uninstalling (decided 2026-12-29, without a number either): a command of cblstk that removes all that
+	install.sh set up (the service and units, the polkit rules, the D-Bus policy, the settings, the program). It
+	asks about each kind of data by itself, such as the servers, their backups, and the database with users and
+	settings, and keeps what isn't confirmed. It needs root, so an admin runs it in a terminal, never the panel.
+	It touches nothing that cblstk didn't make, and leaves off-site copies. Before the database goes it says
+	that the passphrase of those copies goes with it
 - M11 the Docker image. With M10 it needs no Java inside
 - M12 packages, attached to each GitHub release: Arch Linux (also on the AUR) and .deb, for amd64
 	and arm64. They set up what install.sh does. No Windows installer: cblstk runs only on Linux
@@ -362,11 +368,6 @@ Wanted (2026-12-29), without a place in that order or a date; each gets a plan t
 	its own, so that one can go and the other stays. M9 has one at a time: setting up another replaces it, which the
 	page doesn't say clearly enough. The plan has to say whether every
 	backup goes to all of them, and it probably needs a migration, since the database has room for one
-- Uninstalling: a command of cblstk that removes all that install.sh set up (the service and units, the polkit
-	rules, the D-Bus policy, the settings, the program). It asks about each kind of data by itself, such as the
-	servers, their backups, and the database with users and settings, and keeps what isn't confirmed. It needs root,
-	so an admin runs it in a terminal, never the panel. It touches nothing that cblstk didn't make, and leaves
-	off-site copies. Before the database goes it says that the passphrase of those copies goes with it
 
 - Optional, if someone wants them: CurseForge (its API needs a key, which an open-source binary
 	can't keep secret, and authors can forbid downloads by other apps; its files can be uploaded
@@ -374,5 +375,5 @@ Wanted (2026-12-29), without a place in that order or a date; each gets a plan t
 	mods without being asked to, content in the CLI, alerts by email, and an .rpm package (it needs
 	testing with SELinux)
 
-Only M11 builds on the one before it; any other can move up. Plans written before 2026-12-26 use the
+Only M11 builds on an earlier one, M10; any other can move up. Plans written before 2026-12-26 use the
 old numbers: M9 for the Docker image, M10 for off-site backups and alerts
