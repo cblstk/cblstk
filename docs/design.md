@@ -368,6 +368,10 @@ Wanted (2026-12-29), without a place in that order or a date; each gets a plan t
 	its own, so that one can go and the other stays. M9 has one at a time: setting up another replaces it, which the
 	page doesn't say clearly enough. The plan has to say whether every
 	backup goes to all of them, and it probably needs a migration, since the database has room for one
+- A live demo page: anyone can look around the panel in a browser before installing it, without an account of
+	their own. The plan has to say whether it is a real cblstk with stand-in servers, as `make dev-demo` has, or
+	a static copy of the pages, what a visitor may change and when that is reset, and where it runs. A visitor
+	must never reach a real server, start a process of their choice, or make cblstk call an address they typed
 
 - Optional, if someone wants them: CurseForge (its API needs a key, which an open-source binary
 	can't keep secret, and authors can forbid downloads by other apps; its files can be uploaded

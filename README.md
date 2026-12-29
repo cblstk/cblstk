@@ -88,7 +88,8 @@ without Java.
 │
 ├── <b>Ideas, no date yet</b>
 │   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/relay-plan.md">Relay</a>                 optional: play without port forwarding
-│   └── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Several storages</a>      off-site backups to more than one place at once
+│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Several storages</a>      off-site backups to more than one place at once
+│   └── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Live demo</a>             a page to try the panel on before installing it
 │
 └── <b>Released</b>
     ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M1.md">v0.1</a>  First servers   start and stop a server, with a live console in the browser
