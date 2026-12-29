@@ -16,7 +16,7 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 
 ### Stack
 - Go (latest stable, as set in `go.mod`), single static binary; CGO disabled
-- UI: templ + htmx + Alpine.js, xterm.js for the console; assets embedded with go:embed
+- UI: templ + htmx and a little plain JavaScript, xterm.js for the console; assets embedded with go:embed
 - Storage: SQLite (modernc.org/sqlite, pure Go), migrations in internal/db/migrations
 - Auth: local accounts (argon2id + optional TOTP), optional OIDC (Forgejo)
 - Targets: linux/arm64 (Raspberry Pi 5, 16K pages) and linux/amd64

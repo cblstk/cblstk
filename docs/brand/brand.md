@@ -3,34 +3,46 @@
 ## Name
 - Product: cblstk [cobblestack], written lowercase; full name "Cobblestack" in titles/meta
 - Binary: cblstk; domain: cblstk.dev
-- Hero: `cblstk [cobblestack]`, IPA [ˈkɒb.əl.stæk] below in smaller, dimmer text
+- Hero: `cblstk [cobblestack]`, IPA /ˈkɒb.əl.stæk/ below in smaller, dimmer text
 - "stk" is always rendered in ember
 
 ## Typography
 - JetBrains Mono everywhere (self-hosted woff2, no Google Fonts at runtime)
-- Console font stack: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace
+- The console uses the same embedded font, not one installed on the computer
+- Icons: a self-hosted subset of Symbols Nerd Font, only `nf-md-*` and `nf-linux-*`, with its license. Always with text,
+	and hidden from screen readers
 
 ## Colors (Rosé Pine based, dark is default)
-Dark:
-	--bg:        #191724  /* base */
-	--surface:   #1F1D2E
-	--overlay:   #26233A
-	--console:   #13111C
-	--text:      #E0DEF4
-	--subtle:    #908CAA
-	--muted:     #6E6A86
-	--accent:    #EF8E7A  /* ember */
-Light (Rosé Pine Dawn):
-	--bg:        #FAF4ED
-	--text:      #575279
-	--accent:    #B4553F  /* darker ember for contrast */
+The same as on cblstk.dev (decided on 2026-12-29). Light is Rosé Pine Dawn, darker where text needs it.
+
+| Token | Dark | Light | For |
+|---|---|---|---|
+| `--base` | #191724 | #FAF4ED | the page |
+| `--surface` | #1F1D2E | #FFFAF3 | input fields |
+| `--overlay` | #26233A | #F2E9E1 | bars, what is selected |
+| `--text` | #E0DEF4 | #575279 | text |
+| `--secondary` | #908CAA | #575279 | hints and other small secondary text |
+| `--subtle` | #908CAA | #797593 | large text and marks; too faint in light for small text |
+| `--muted` | #6E6A86 | #9893A5 | borders only, never text |
+
+These pass AA (4.5) as small text on all three backgrounds, in both themes:
+
+| Token | Dark | Light | Means |
+|---|---|---|---|
+| `--ember` | #EF8E7A | #A34733 | servers, links, main actions |
+| `--iris` | #C4A7E7 | #725C8A | admin and account |
+| `--foam` | #9CCFD8 | #286983 | running, success |
+| `--gold` | #F6C177 | #8F5B0E | starting, stopping, warnings |
+| `--love` | #EB6F92 | #9C4B62 | crashed, errors, deleting |
+
+- In light, large text, borders and marks can also have the brighter ember #B4553F (`--accent`), gold #EA9D34 (`--warn`)
+	and love #B4637A (`--error`). In dark these are the same as above
+- In the panel a color always has the meaning above. cblstk.dev uses the same colors for its sections
+- The console is dark in both themes: #13111C, its text #E0DEF4
 
 ## Server states
-- running:  #9CCFD8 (foam)
-- waking:   #F6C177 (gold)
-- crashed:  #EB6F92 (love)
-- sleeping: #6E6A86 (muted)
-- State must also be shown as text or icon, never by color alone
+- running: foam. starting and stopping: gold. crashed: love. stopped and sleeping: the color of secondary text
+- State must also be shown as text and by the shape of its icon, never by color alone
 
 ## Logo
 - Three stacked slabs, top slab in ember (the "awake" server)
@@ -38,4 +50,5 @@ Light (Rosé Pine Dawn):
 - No Minecraft assets, logos or textures anywhere
 
 ## Theme switching
-- Dark default; light via prefers-color-scheme or a user toggle stored per user
+- Auto, light or dark, with a button. Auto follows the system and is the default; dark if the system says nothing
+- Stored per browser, as on cblstk.dev

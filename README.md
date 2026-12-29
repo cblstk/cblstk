@@ -80,7 +80,8 @@ without Java.
 <b>cblstk</b>
 │
 ├── <b>Next, in this order</b>
-│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Restyle</a>               the look of cblstk.dev, a sidebar, tabs on a server's page
+│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/restyle.md">Restyle</a>               the look of cblstk.dev, a sidebar, tabs on a server's page
+│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Several mods</a>          chosen in the search and installed at once
 │   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">M10</a>   Java            downloaded by cblstk for each server, never system-wide
 │   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Uninstall</a>             a command that asks what to do with servers and backups
 │   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">M11</a>   Docker          an image
