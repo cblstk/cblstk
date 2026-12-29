@@ -86,7 +86,8 @@ func TestModpackPage(t *testing.T) {
 	wantBody(t, rec.Body.String(), "Pack &lt;P&gt;", `<a href="/servers/new">New server</a> / <a href="/servers/new/modpacks?kind=modpack">Modpacks</a>`,
 		`<option value="pversio2">6.0 (beta) - Fabric 26.3</option>`, `<option value="pversio1" selected>5.4 - Fabric 1.21 to 1.21.1</option>`,
 		`hx-get="/servers/new/modpacks/offer"`, `<img src="/servers/new/modpacks/image?path=%2Fdata%2Fshot.png"`,
-		`method="get" action="/servers/new" data-testid="offer-install"`, `name="pack" value="pversio1"`, ">Make a server of 5.4<")
+		`method="get" action="/servers/new" data-testid="offer-install"`, `name="pack" value="pversio1"`)
+	wantButtons(t, rec.Body.String(), "Make a server of 5.4")
 	if !slices.Equal(p.tasks, []string{"offer modpack pppppppp ", "about modpack pppppppp"}) {
 		t.Errorf("asked %q", p.tasks)
 	}

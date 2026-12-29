@@ -3,7 +3,7 @@ package templates
 // edit is a server's own section: its name, its software, and for admins the
 // machine's values. Each form changes only what it has a field for.
 templ edit(v EditView) {
-	<section class="settings" data-testid="server-edit">
+	<section class="settings box" data-testid="server-edit">
 		<h2>Server</h2>
 		if v.Notice != "" {
 			<p class="notice" role="status" data-testid="edit-notice">{ v.Notice }</p>
@@ -30,13 +30,19 @@ templ edit(v EditView) {
 				Name <span class="hint">(1 to 32 of a-z, 0-9 and -)</span>
 				<input name="name" value={ v.Name } maxlength="32" pattern="[a-z0-9\-]+" autocomplete="off" required/>
 			</label>
-			<button type="submit">Rename</button>
+			<button type="submit">
+				@icon(IconRename)
+				Rename
+			</button>
 		</form>
 		if v.Machine != nil {
 			<form method="post" action={ templ.URL(v.URL) } data-testid="server-machine">
 				@machineFields(*v.Machine)
 				<p class="hint">The server must be stopped to change these.</p>
-				<button type="submit">Save</button>
+				<button type="submit" class="main">
+					@icon(IconSave)
+					Save
+				</button>
 			</form>
 		}
 	</section>
@@ -86,7 +92,10 @@ templ Install(v InstallView) {
 		}
 		if v.Retry != "" {
 			<form method="post" action={ templ.URL(v.URL) } hx-post={ templ.URL(v.URL) } hx-target="#server-install" hx-swap="outerHTML">
-				<button type="submit" data-testid="install-again">{ v.Retry }</button>
+				<button type="submit" data-testid="install-again">
+					@icon(IconAgain)
+					{ v.Retry }
+				</button>
 			</form>
 		}
 	</section>
@@ -102,13 +111,16 @@ templ Upgrade(v UpgradeView) {
 		<p class="hint">
 			The server must be stopped. Back it up first: an upgraded world can't go back to an older version. Its own version gets the newest build.
 		</p>
-		<button type="submit">Upgrade</button>
+		<button type="submit" class="main">
+			@icon(IconUpdate)
+			Upgrade
+		</button>
 	</form>
 }
 
 // deleteServer deletes a server, once its name is typed.
 templ deleteServer(v DeleteView) {
-	<section class="settings" data-testid="server-delete">
+	<section class="settings box danger" data-testid="server-delete">
 		<h2>Delete</h2>
 		if v.Error != "" {
 			<p class="error" role="alert" data-testid="delete-error">{ v.Error }</p>
@@ -124,7 +136,10 @@ templ deleteServer(v DeleteView) {
 				<span>Type <strong>{ v.Name }</strong> to delete it</span>
 				<input name="confirm" maxlength="32" autocomplete="off" required/>
 			</label>
-			<button type="submit">Delete the server</button>
+			<button type="submit" class="danger">
+				@icon(IconDelete)
+				Delete the server
+			</button>
 		</form>
 	</section>
 }

@@ -5,12 +5,12 @@ import (
 	"strconv"
 )
 
-// icon is a project's, or its place if it has none.
-templ icon(address string, size string) {
+// projectIcon is a project's, or its place if it has none.
+templ projectIcon(address string, size string) {
 	if address != "" {
-		<img class="icon" src={ address } alt="" width={ size } height={ size } loading="lazy"/>
+		<img class="project-icon" src={ address } alt="" width={ size } height={ size } loading="lazy"/>
 	} else {
-		<span class="icon" style={ "width: " + size + "px; height: " + size + "px" }></span>
+		<span class="project-icon" style={ "width: " + size + "px; height: " + size + "px" }></span>
 	}
 }
 

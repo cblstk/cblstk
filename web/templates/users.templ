@@ -19,7 +19,7 @@ templ Users(page UsersPage) {
 		if page.Error != "" {
 			<p class="error" role="alert" data-testid="admin-error">{ page.Error }</p>
 		}
-		<table class="users" data-testid="user-list">
+		<table class="list" data-testid="user-list">
 			<thead>
 				<tr><th>User</th><th>Admin</th><th>Two-factor</th><th>Status</th><th>Actions</th></tr>
 			</thead>
@@ -29,7 +29,7 @@ templ Users(page UsersPage) {
 				}
 			</tbody>
 		</table>
-		<section class="settings">
+		<section class="settings box">
 			<h2>Add a user</h2>
 			<p>The panel makes a password and shows it once: pass it on safely.</p>
 			<form method="post" action="/admin/users">
@@ -41,7 +41,10 @@ templ Users(page UsersPage) {
 					<input type="checkbox" name="admin"/>
 					Admin
 				</label>
-				<button type="submit">Add user</button>
+				<button type="submit" class="main">
+					@icon(IconAdd)
+					Add user
+				</button>
 			</form>
 		</section>
 	}
@@ -50,15 +53,15 @@ templ Users(page UsersPage) {
 // userRow is one user and the actions on them.
 templ userRow(u UserRow) {
 	<tr data-testid="user-row">
-		<td>
+		<td class="main">
 			{ u.Username }
 			if u.NoPassword {
 				<span class="hint">(no password)</span>
 			}
 		</td>
-		<td>{ yesNo(u.Admin) }</td>
-		<td>{ onOff(u.TOTP) }</td>
-		<td>
+		<td data-label="Admin">{ yesNo(u.Admin) }</td>
+		<td data-label="Two-factor">{ onOff(u.TOTP) }</td>
+		<td data-label="Status">
 			if u.Disabled {
 				disabled
 			} else {
@@ -67,26 +70,29 @@ templ userRow(u UserRow) {
 		</td>
 		<td class="actions">
 			if u.Disabled {
-				@userButton(u.ActionURL, "enable", "Enable")
+				@userButton(u.ActionURL, "enable", "Enable", IconConfirm)
 			} else if !u.Self {
-				@userButton(u.ActionURL, "disable", "Disable")
+				@userButton(u.ActionURL, "disable", "Disable", IconRefuse)
 			}
-			@userButton(u.ActionURL, "reset-password", "Reset password")
+			@userButton(u.ActionURL, "reset-password", "Reset password", IconPassword)
 			if u.TOTP {
-				@userButton(u.ActionURL, "reset-totp", "Reset two-factor")
+				@userButton(u.ActionURL, "reset-totp", "Reset two-factor", IconTwoFactor)
 			}
 			if !u.Admin {
-				@userButton(u.ActionURL, "make-admin", "Make admin")
+				@userButton(u.ActionURL, "make-admin", "Make admin", IconAdmin)
 			} else if !u.Self {
-				@userButton(u.ActionURL, "remove-admin", "Remove admin")
+				@userButton(u.ActionURL, "remove-admin", "Remove admin", IconRefuse)
 			}
 		</td>
 	</tr>
 }
 
 // userButton posts one action on a user.
-templ userButton(base, action, label string) {
+templ userButton(base, action, label string, glyph Icon) {
 	<form method="post" action={ templ.URL(base + "/" + action) }>
-		<button type="submit">{ label }</button>
+		<button type="submit">
+			@icon(glyph)
+			{ label }
+		</button>
 	</form>
 }

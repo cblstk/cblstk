@@ -31,7 +31,10 @@ templ Properties(page PropertiesPage) {
 					for _, f := range page.Fields {
 						@propertyField(f)
 					}
-					<button type="submit">Save</button>
+					<button type="submit" class="main">
+						@icon(IconSave)
+						Save
+					</button>
 				</form>
 			}
 			if page.TextURL != "" {

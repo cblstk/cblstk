@@ -31,7 +31,10 @@ templ Providers(page ProvidersPage) {
 					<input type="url" name="address" value={ page.New.Address } maxlength="255" autocomplete="off" required/>
 				</label>
 				@providerFields(page.New)
-				<button type="submit">Add provider</button>
+				<button type="submit" class="main">
+					@icon(IconAdd)
+					Add provider
+				</button>
 			</form>
 		</section>
 	}
@@ -46,7 +49,10 @@ templ provider(p ProviderRow) {
 		<p>{ p.Links }</p>
 		<form method="post" action={ templ.URL(p.URL) }>
 			@providerFields(p.Form)
-			<button type="submit">Save</button>
+			<button type="submit" class="main">
+				@icon(IconSave)
+				Save
+			</button>
 		</form>
 		<details>
 			<summary>Remove</summary>
@@ -55,7 +61,10 @@ templ provider(p ProviderRow) {
 				any more, until you give them one with "Reset password" on the Users page.
 			</p>
 			<form method="post" action={ templ.URL(p.URL + "/remove") }>
-				<button type="submit">Remove this provider</button>
+				<button type="submit" class="danger">
+					@icon(IconDelete)
+					Remove this provider
+				</button>
 			</form>
 		</details>
 	</div>

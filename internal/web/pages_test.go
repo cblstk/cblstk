@@ -1,0 +1,183 @@
+package web
+
+import (
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/net/html"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+)
+
+// everyPage are the addresses of whole pages that an admin can open on the
+// panel that wholePanel returns.
+var everyPage = []string{
+	"/", "/servers/new", "/servers/new/modpacks", "/servers/1", "/servers/1/files", "/servers/1/files/edit?path=a.txt",
+	"/servers/1/files/item?path=a.txt", "/servers/1/properties", "/servers/1/content", "/servers/1/content/updates",
+	"/admin/users", "/admin/providers", "/admin/alerts", "/admin/offsite", "/admin/offsite/older", "/account",
+}
+
+// wholePanel has something to show on each of them.
+func wholePanel() *fakePanel {
+	p := offsitePanel()
+	p.servers = fabricPanel("").servers
+	p.contents = contentPanel().contents
+	p.updates = []panel.Change{{Kind: modrinth.Mod, File: "a.jar", Project: modrinth.Project{ID: "aaaaaaaa", Title: "A"}, To: aVersion("aversio2", "2.0", modrinth.Release)}}
+	p.files = nodeapi.FileList{Entries: []nodeapi.FileEntry{{Name: "a.txt", Kind: nodeapi.KindFile, Size: 5}, {Name: "sub", Kind: nodeapi.KindFolder}}}
+	p.backups = nodeapi.Backups{List: []nodeapi.Backup{{Name: mustBackup("20261215T103000Z-manual"), Size: 1 << 20}}}
+	return p
+}
+
+func mustBackup(name string) nodeapi.BackupName {
+	n, err := nodeapi.ParseBackupName(name)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+// find returns the elements in n that match.
+func find(n *html.Node, match func(*html.Node) bool) []*html.Node {
+	var list []*html.Node
+	for d := range n.Descendants() {
+		if d.Type == html.ElementNode && match(d) {
+			list = append(list, d)
+		}
+	}
+	return list
+}
+
+func attr(n *html.Node, name string) string {
+	for _, a := range n.Attr {
+		if a.Key == name {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+func hasClass(n *html.Node, class string) bool {
+	return strings.Contains(" "+attr(n, "class")+" ", " "+class+" ")
+}
+
+// spoken is the text of n that a screen reader reads: without the icons.
+func spoken(n *html.Node) string {
+	if n.Type == html.TextNode {
+		return n.Data
+	}
+	if attr(n, "aria-hidden") == "true" {
+		return ""
+	}
+	var b strings.Builder
+	for c := range n.ChildNodes() {
+		b.WriteString(spoken(c))
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// parse reads a page or a block as a browser without JavaScript does.
+func parse(t *testing.T, body io.Reader) *html.Node {
+	t.Helper()
+	doc, err := html.ParseWithOptions(body, html.ParseOptionEnableScripting(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+// rows are the rows of the lists in body: what their cells say, without the last,
+// which has the buttons.
+func rows(t *testing.T, body string) []string {
+	t.Helper()
+	var list []string
+	for _, row := range find(parse(t, strings.NewReader(body)), func(n *html.Node) bool { return n.Data == "tr" }) {
+		var cells []string
+		for _, c := range find(row, func(n *html.Node) bool { return n.Data == "td" && !hasClass(n, "actions") }) {
+			cells = append(cells, spoken(c))
+		}
+		list = append(list, strings.Join(cells, " "))
+	}
+	return list
+}
+
+// buttons are the words of the buttons in body, a page or a block, with "(off)"
+// after those that can't be used.
+func buttons(t *testing.T, body string) []string {
+	t.Helper()
+	var list []string
+	doc := parse(t, strings.NewReader(body))
+	for _, b := range find(doc, func(n *html.Node) bool { return n.Data == "button" }) {
+		words := spoken(b)
+		if slices.ContainsFunc(b.Attr, func(a html.Attribute) bool { return a.Key == "disabled" || a.Key == "aria-disabled" }) {
+			words += " (off)"
+		}
+		list = append(list, words)
+	}
+	return list
+}
+
+func wantButtons(t *testing.T, body string, want ...string) {
+	t.Helper()
+	list := buttons(t, body)
+	for _, w := range want {
+		if !slices.Contains(list, w) {
+			t.Errorf("no button %q, only %q", w, list)
+		}
+	}
+}
+
+// open reads the page at path as an admin's browser.
+func open(t *testing.T, p Panel, path string) *html.Node {
+	t.Helper()
+	rec, _ := serve(p, http.MethodGet, path, false)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s: status %d", path, rec.Code)
+	}
+	return parse(t, rec.Body)
+}
+
+// TestIconsHaveText checks that no icon stands alone: it is hidden from screen
+// readers, and what it belongs to says the same in words. Every button has one.
+func TestIconsHaveText(t *testing.T) {
+	for _, path := range everyPage {
+		t.Run(path, func(t *testing.T) {
+			doc := open(t, wholePanel(), path)
+			for _, icon := range find(doc, func(n *html.Node) bool { return hasClass(n, "icon") }) {
+				if attr(icon, "aria-hidden") != "true" || spoken(icon.Parent) == "" {
+					t.Errorf("an icon in <%s %v> is not hidden, or has no text beside it", icon.Parent.Data, icon.Parent.Attr)
+				}
+			}
+			for _, b := range find(doc, func(n *html.Node) bool { return n.Data == "button" || hasClass(n, "button") }) {
+				if len(find(b, func(n *html.Node) bool { return hasClass(n, "icon") })) == 0 {
+					t.Errorf("the button %q has no icon", spoken(b))
+				}
+			}
+		})
+	}
+}
+
+// TestTablesNameTheirCells checks that each cell of a list names its column: on
+// a phone a row is a block, without the table's head. Cells that speak for
+// themselves, such as the buttons, have the class actions or main.
+func TestTablesNameTheirCells(t *testing.T) {
+	tables := 0
+	for _, path := range everyPage {
+		doc := open(t, wholePanel(), path)
+		for _, table := range find(doc, func(n *html.Node) bool { return n.Data == "table" && hasClass(n, "list") }) {
+			tables++
+			for _, cell := range find(table, func(n *html.Node) bool { return n.Data == "td" }) {
+				if attr(cell, "data-label") == "" && !hasClass(cell, "actions") && !hasClass(cell, "main") {
+					t.Errorf("%s: the cell %q names no column", path, spoken(cell))
+				}
+			}
+		}
+	}
+	if tables < 4 {
+		t.Errorf("only %d lists on all the pages", tables)
+	}
+}

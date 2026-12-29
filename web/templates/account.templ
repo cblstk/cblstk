@@ -23,7 +23,12 @@ templ Account(page AccountPage) {
 			if page.Continue.URL != "" {
 				<div class="notice" data-testid="continue-link">
 					<p>One more step: log in there with the account to link.</p>
-					<p><a class="button" href={ templ.URL(page.Continue.URL) }>Continue to { page.Continue.Name }</a></p>
+					<p>
+						<a class="button main" href={ templ.URL(page.Continue.URL) }>
+							@icon(IconLogIn)
+							Continue to { page.Continue.Name }
+						</a>
+					</p>
 				</div>
 			}
 			if page.NoPassword {
@@ -86,7 +91,10 @@ templ accountForms(page AccountPage) {
 			New password again
 			<input type="password" name="again" autocomplete="new-password" minlength="12" maxlength="256" required/>
 		</label>
-		<button type="submit">Change password</button>
+		<button type="submit" class="main">
+			@icon(IconPassword)
+			Change password
+		</button>
 	</form>
 	<h2>Two-factor login</h2>
 	if page.TOTP {
@@ -118,7 +126,10 @@ templ links(page AccountPage) {
 			if page.TOTP {
 				@anyCode()
 			}
-			<button type="submit">Remove the selected link</button>
+			<button type="submit" class="danger">
+				@icon(IconUnlink)
+				Remove the selected link
+			</button>
 			<p class="hint">Your other sessions end.</p>
 		</form>
 	}
@@ -136,7 +147,10 @@ templ links(page AccountPage) {
 			if page.TOTP {
 				@anyCode()
 			}
-			<button type="submit">Link an account</button>
+			<button type="submit" class="main">
+				@icon(IconLink)
+				Link an account
+			</button>
 		</form>
 	}
 }
@@ -172,7 +186,10 @@ templ totpOn(key, uri string) {
 			Code from the app
 			<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required/>
 		</label>
-		<button type="submit">Turn on</button>
+		<button type="submit" class="main">
+			@icon(IconTwoFactor)
+			Turn on
+		</button>
 	</form>
 }
 
@@ -182,7 +199,10 @@ templ totpOff() {
 	<form method="post" action="/account/totp/off">
 		@passwordField()
 		@anyCode()
-		<button type="submit">Turn off</button>
+		<button type="submit" class="danger">
+			@icon(IconOff)
+			Turn off
+		</button>
 	</form>
 }
 
@@ -191,14 +211,17 @@ templ recovery(left int) {
 	<h2>Recovery codes</h2>
 	<p>Each code logs you in once in place of a code from the app, for when you don't have your phone. The password is still needed.</p>
 	if left == 0 {
-		<p class="notice" data-testid="no-recovery-codes">You have no recovery codes: make some now, or only an admin can let you back in without your phone.</p>
+		<p class="notice warn" data-testid="no-recovery-codes">You have no recovery codes: make some now, or only an admin can let you back in without your phone.</p>
 	} else {
 		<p>Recovery codes left: <strong data-testid="recovery-left">{ left }</strong></p>
 	}
 	<form method="post" action="/account/recovery">
 		@passwordField()
 		@anyCode()
-		<button type="submit">Make new codes</button>
+		<button type="submit">
+			@icon(IconAgain)
+			Make new codes
+		</button>
 		<p class="hint">Making new codes ends the ones you have.</p>
 	</form>
 }
@@ -226,7 +249,10 @@ templ newPasskey(options string) {
 	<form method="post" action="/account/passkeys" class="notice" data-passkey data-passkey-new={ options } data-testid="new-passkey" hidden>
 		<p>One more step: your device makes the passkey. It asks for your PIN, fingerprint or face.</p>
 		<input type="hidden" name="answer"/>
-		<button type="submit">Create the passkey</button>
+		<button type="submit" class="main">
+			@icon(IconPasskey)
+			Create the passkey
+		</button>
 		<p class="error" role="alert" hidden></p>
 	</form>
 }
@@ -247,7 +273,10 @@ templ passkeys(page AccountPage) {
 			if page.TOTP {
 				@anyCode()
 			}
-			<button type="submit">Remove the selected passkey</button>
+			<button type="submit" class="danger">
+				@icon(IconDelete)
+				Remove the selected passkey
+			</button>
 			<p class="hint">Remove it on the device too. Your other sessions end.</p>
 		</form>
 	}
@@ -266,7 +295,10 @@ templ passkeys(page AccountPage) {
 			if page.TOTP {
 				@anyCode()
 			}
-			<button type="submit">Add a passkey</button>
+			<button type="submit" class="main">
+				@icon(IconPasskey)
+				Add a passkey
+			</button>
 			<p class="hint">It works only at { page.PasskeyHost }: if the panel gets another name, add new ones there.</p>
 		</form>
 		<p class="hint" data-passkey-missing>To add one you need JavaScript and a browser that knows passkeys.</p>

@@ -212,7 +212,8 @@ func TestUpdatesPage(t *testing.T) {
 		t.Errorf("status %d, asked %q: %s", rec.Code, p.tasks, body)
 	}
 	wantBody(t, body, "Mod &lt;A&gt;", "a.jar.disabled", "2.0 (beta)", "Lib B", "needed by the others", "Pack R", "Resource pack",
-		updateAll, `name="kind" value="datapack"`, ">Update everything (3)</button>", `href="/servers/1/content?kind=datapack"`)
+		updateAll, `name="kind" value="datapack"`, `href="/servers/1/content?kind=datapack"`)
+	wantButtons(t, body, "Update everything (3)")
 	if strings.Contains(body, `data-testid="updates-running"`) {
 		t.Error("a stopped server is said to run")
 	}
@@ -438,9 +439,10 @@ func TestOfferPage(t *testing.T) {
 	wantBody(t, rec.Body.String(),
 		"does &amp; makes", "players need it too", `<option value="aversio3">3.0 (beta)</option>`, `<option value="aversio2" selected>2.0</option>`,
 		"Lib B", "0.9", "Gone M", "Foe X", "a.jar", `data-testid="offer-needs"`, `data-testid="offer-missing"`, `data-testid="offer-conflicts"`,
-		`hx-get="/servers/1/content/offer"`, `hx-trigger="change, submit"`, `<noscript><button type="submit">Show this version`,
-		`action="/servers/1/content/install"`, `name="project" value="aaaaaaaa"`, `name="version" value="aversio2"`, ">Replace 1.0 with 2.0<",
+		`hx-get="/servers/1/content/offer"`, `hx-trigger="change, submit"`,
+		`action="/servers/1/content/install"`, `name="project" value="aaaaaaaa"`, `name="version" value="aversio2"`,
 	)
+	wantButtons(t, rec.Body.String(), "Replace 1.0 with 2.0", "Show this version")
 
 	p.offer.Off = []modrinth.Project{{ID: "oooooooo", Title: "Lib <O>"}}
 	p.offer.Replaces = "a.jar.disabled"
@@ -475,7 +477,7 @@ func TestOfferPage(t *testing.T) {
 		want  []string // none for no warning
 	}{
 		{name: "a release"},
-		{name: "a beta that was picked", spoil: func(o *panel.Offer) { o.Version = beta }, want: []string{"Its author calls this version a beta. It may have serious bugs: back the server up first.", ">Replace 1.0 with 3.0 (beta)<"}},
+		{name: "a beta that was picked", spoil: func(o *panel.Offer) { o.Version = beta }, want: []string{"Its author calls this version a beta. It may have serious bugs: back the server up first."}},
 		{name: "only betas", spoil: func(o *panel.Offer) { o.Version, o.Versions = beta, []modrinth.Version{beta} }, want: []string{"It has no finished release for Fabric 26.3 yet: its author calls this version a beta."}},
 		{name: "a beta brought along", spoil: func(o *panel.Offer) { o.Needs[0].Version = alpha }, want: []string{"back the server up first", "It brings along what is not finished: Lib B 0.9 (alpha)."}},
 	} {
@@ -490,6 +492,7 @@ func TestOfferPage(t *testing.T) {
 			t.Errorf("%s: a warning before the button: %v, installing offered: %v", tt.name, got, offered)
 		}
 		wantBody(t, rec.Body.String(), tt.want...)
+		wantButtons(t, rec.Body.String(), "Replace 1.0 with "+versionLabel(p.offer.Version))
 	}
 
 	p.offer = offer

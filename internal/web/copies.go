@@ -94,9 +94,9 @@ func deleteCopy(ctx context.Context, p Panel, by panel.Actor, id int64, name nod
 func copyingView(srv panel.Server) *templates.SwitchView {
 	v := &templates.SwitchView{URL: serverURL(srv.ID) + "/offsite", Field: fieldOn, Value: strconv.FormatBool(!srv.Offsite)}
 	if srv.Offsite {
-		v.Text, v.Button = "Every finished backup is also copied off-site, encrypted.", "Don't copy"
+		v.Text, v.Button, v.Icon = "Every finished backup is also copied off-site, encrypted.", "Don't copy", templates.IconOff
 	} else {
-		v.Text, v.Button = "Backups are not copied off-site.", "Copy off-site"
+		v.Text, v.Button, v.Icon = "Backups are not copied off-site.", "Copy off-site", templates.IconOn
 	}
 	return v
 }

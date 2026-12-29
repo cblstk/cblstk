@@ -20,7 +20,10 @@ templ Offsite(page OffsitePage) {
 				<form method="post" action="/admin/offsite/change">
 					@passphraseTwice(page)
 					@copyKeep(page.Keep)
-					<button type="submit">Save</button>
+					<button type="submit" class="main">
+						@icon(IconSave)
+						Save
+					</button>
 				</form>
 				<h2>Another storage</h2>
 				<p>
@@ -95,7 +98,10 @@ templ sftpForm(f SFTPFields) {
 			Password <span class="hint">(empty: cblstk logs in with a key of its own)</span>
 			<input type="password" name="password" maxlength="255" autocomplete="off"/>
 		</label>
-		<button type="submit">Find the machine</button>
+		<button type="submit" class="main">
+			@icon(IconSearch)
+			Find the machine
+		</button>
 	</form>
 }
 
@@ -156,7 +162,10 @@ templ copyThere(page OffsitePage) {
 		<input type="hidden" name="keep" value={ page.Keep.Value }/>
 	}
 	<p class="hint">A small test file is written there, read back and deleted before anything is stored.</p>
-	<button type="submit">Copy backups there</button>
+	<button type="submit" class="main">
+		@icon(IconOffsite)
+		Copy backups there
+	</button>
 }
 
 // offsiteNotes says what the last change did, or why it failed.
@@ -180,7 +189,10 @@ templ offsiteTarget(t OffsiteTarget) {
 		<p data-testid="offsite-total">{ t.Total }</p>
 		<p><a href="/admin/offsite/older">Older copies</a>: of servers that are gone, or from a machine that was lost.</p>
 		<form method="post" action="/admin/offsite/remove">
-			<button type="submit">Remove</button>
+			<button type="submit" class="danger">
+				@icon(IconDelete)
+				Remove
+			</button>
 		</form>
 	</div>
 }
@@ -241,20 +253,20 @@ templ olderList(copies []OlderCopyRow, total string) {
 			<p data-testid="no-older">There are none.</p>
 		} else {
 			<p data-testid="older-total">Together they take { total }.</p>
-			<table class="users">
+			<table class="list">
 				<thead>
 					<tr><th>Server</th><th>Made</th><th>Kind</th><th>Size</th><th>Actions</th></tr>
 				</thead>
 				<tbody>
 					for _, c := range copies {
 						<tr data-testid="older-row">
-							<td>{ c.Server } <span class="hint address">{ c.Folder }</span></td>
-							<td>{ c.Label }</td>
-							<td>{ c.Kind }</td>
-							<td>{ c.Size }</td>
+							<td class="main">{ c.Server } <span class="hint address">{ c.Folder }</span></td>
+							<td data-label="Made">{ c.Label }</td>
+							<td data-label="Kind">{ c.Kind }</td>
+							<td data-label="Size">{ c.Size }</td>
 							<td class="actions">
-								@olderButton("/admin/offsite/older/restore", c.Copy, "Restore")
-								@olderButton("/admin/offsite/older/delete", c.Copy, "Delete")
+								@olderButton("/admin/offsite/older/restore", c.Copy, "Restore", IconRestore)
+								@olderButton("/admin/offsite/older/delete", c.Copy, "Delete", IconDelete)
 							</td>
 						</tr>
 					}
@@ -264,10 +276,13 @@ templ olderList(copies []OlderCopyRow, total string) {
 	</div>
 }
 
-templ olderButton(url, name, label string) {
+templ olderButton(url, name, label string, glyph Icon) {
 	<form method="post" action={ templ.URL(url) }>
 		<input type="hidden" name="copy" value={ name }/>
-		<button type="submit">{ label }</button>
+		<button type="submit" class={ templ.KV("danger", glyph == IconDelete) }>
+			@icon(glyph)
+			{ label }
+		</button>
 	</form>
 }
 
@@ -293,7 +308,10 @@ templ olderRestore(v OlderRestore) {
 				if v.AskPassphrase {
 					@copyPassphrase()
 				}
-				<button type="submit">Restore</button>
+				<button type="submit" class="danger">
+					@icon(IconRestore)
+					Restore
+				</button>
 			</form>
 		}
 		<p><a href="/admin/offsite/older">Back to the list</a></p>

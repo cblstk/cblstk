@@ -32,6 +32,7 @@ type ServerListPage struct {
 type SwitchView struct {
 	Text         string // what cblstk does now
 	Button       string
+	Icon         Icon
 	URL          string // POST Field with Value
 	Field, Value string
 }

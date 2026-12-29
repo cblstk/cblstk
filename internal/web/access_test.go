@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -78,8 +79,10 @@ func TestAccessSection_ByRole(t *testing.T) {
 			wantBody(t, body,
 				`action="/servers/1/access/grant"`, `name="username"`, `name="role"`,
 				`<option value="viewer">viewer</option>`, `<option value="operator">operator</option>`,
-				`<td>bob</td><td>owner</td>`, `<td>carol</td><td>viewer</td>`,
 			)
+			if got := rows(t, body); !slices.Contains(got, "bob owner") || !slices.Contains(got, "carol viewer") {
+				t.Errorf("listed %q, want bob as owner and carol as viewer", got)
+			}
 			if got := strings.Contains(body, `<option value="owner">`); got != tt.wantOwner {
 				t.Errorf("owner offered = %v, want %v", got, tt.wantOwner)
 			}
@@ -266,7 +269,7 @@ func TestAccessWithRealAccounts(t *testing.T) {
 		if rec.Code != step.wantCode || !strings.Contains(body, step.want) {
 			t.Errorf("%s: status %d, want %d with %q", step.name, rec.Code, step.wantCode, step.want)
 		}
-		if got := strings.Contains(body, "<td>dave</td><td>viewer</td>"); got != step.wantDave {
+		if got := slices.Contains(rows(t, body), "dave viewer"); got != step.wantDave {
 			t.Errorf("%s: dave listed as viewer = %v, want %v", step.name, got, step.wantDave)
 		}
 	}

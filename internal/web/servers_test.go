@@ -385,9 +385,8 @@ func TestServerPage(t *testing.T) {
 		"/data/servers/demo", "2048 MB",
 		`hx-get="/servers/1/state?shown=running" hx-trigger="every 2s"`,
 		`action="/servers/1/start" hx-post="/servers/1/start"`,
-		`<button type="submit" data-testid="start" disabled>Start</button>`,
-		`<button type="submit" data-testid="stop">Stop</button>`,
 	)
+	wantButtons(t, rec.Body.String(), "Start (off)", "Stop")
 }
 
 // TestPagesAskAsTheSessionsUser checks that every page asks the panel as
@@ -495,11 +494,8 @@ func TestStateFragment(t *testing.T) {
 	if rec.Code != http.StatusOK || strings.Contains(body, "<html") {
 		t.Fatalf("status %d, body %q; want only the fragment", rec.Code, body)
 	}
-	wantBody(t, body,
-		`id="server-state"`,
-		`<button type="submit" data-testid="start">Start</button>`,
-		`<button type="submit" data-testid="stop" disabled>Stop</button>`,
-	)
+	wantBody(t, body, `id="server-state"`)
+	wantButtons(t, body, "Start", "Stop (off)")
 }
 
 func TestActions(t *testing.T) {

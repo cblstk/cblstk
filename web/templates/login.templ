@@ -7,7 +7,7 @@ templ Login(page LoginPage) {
 		<section class="login" data-testid="login">
 			<h1>Log in</h1>
 			if page.NoUsers {
-				<p class="notice" data-testid="no-users">
+				<p class="notice warn" data-testid="no-users">
 					No users yet. Create the first admin on the server with
 					<code>cblstk user add -name &lt;name&gt; -admin</code>
 					and log in with the password it prints.
@@ -31,18 +31,29 @@ templ Login(page LoginPage) {
 					<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"/>
 				</label>
 				@recoveryField(page.Recovery)
-				<button type="submit">Log in</button>
+				<button type="submit" class="main">
+					@icon(IconLogIn)
+					Log in
+				</button>
 			</form>
 			if page.Passkeys {
 				<form method="post" action="/login/passkey" data-passkey data-passkey-login data-testid="passkey-login" hidden>
 					<input type="hidden" name="next" value={ page.Next }/>
 					<input type="hidden" name="answer"/>
-					<button type="submit">Log in with a passkey</button>
+					<button type="submit">
+						@icon(IconPasskey)
+						Log in with a passkey
+					</button>
 					<p class="error" role="alert" hidden></p>
 				</form>
 			}
 			for _, p := range page.Providers {
-				<p><a class="button" href={ templ.URL(p.URL) } data-testid="provider-login">Log in with { p.Name }</a></p>
+				<p>
+					<a class="button" href={ templ.URL(p.URL) } data-testid="provider-login">
+						@icon(IconLogIn)
+						Log in with { p.Name }
+					</a>
+				</p>
 			}
 		</section>
 	}

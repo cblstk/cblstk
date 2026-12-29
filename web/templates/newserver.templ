@@ -37,7 +37,10 @@ templ NewServer(page NewServerPage) {
 					<input type="checkbox" name="eula" value="yes" required checked?={ page.EULA }/>
 					<span>I accept the <a href="https://aka.ms/MinecraftEULA" rel="noreferrer">Minecraft EULA</a></span>
 				</label>
-				<button type="submit">Create</button>
+				<button type="submit" class="main">
+					@icon(IconAdd)
+					Create
+				</button>
 			</form>
 		</section>
 	}
@@ -59,7 +62,12 @@ templ loaderChoice(page NewServerPage) {
 				@selectOptions(page.Loaders)
 			</select>
 		</label>
-		<noscript><button type="submit">Show its versions</button></noscript>
+		<noscript>
+			<button type="submit">
+				@icon(IconShow)
+				Show its versions
+			</button>
+		</noscript>
 	</form>
 }
 
@@ -69,7 +77,7 @@ templ newPack(v NewPackView, packsURL string) {
 	<input type="hidden" name="pack" value={ v.Version }/>
 	if v.Software != "" {
 		<div class="project" data-testid="new-pack">
-			@icon(v.Icon, "48")
+			@projectIcon(v.Icon, "48")
 			<div>
 				<a href={ templ.URL(v.Pack.URL) }>{ v.Pack.Label }</a>
 				<br/>
@@ -98,7 +106,7 @@ templ Software(v SoftwareView) {
 				<p class="hint" data-testid="needs-java">{ v.Java }</p>
 			}
 			if v.Unstable != "" {
-				<p class="notice" role="status" data-testid="unstable">{ v.Unstable }</p>
+				<p class="notice warn" role="status" data-testid="unstable">{ v.Unstable }</p>
 				<label class="checkbox">
 					<input type="checkbox" name="unstable" value="yes" required checked?={ v.Accepted }/>
 					Install it all the same

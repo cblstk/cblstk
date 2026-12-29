@@ -25,7 +25,7 @@ METRIC_FILES = $(shell { git diff --name-only --diff-filter=AM $(METRICS_BASE) -
 	git ls-files --others --exclude-standard -- cmd internal; } | \
 	grep '\.go$$' | grep -v -e '_test\.go$$' -e '_templ\.go$$' | sort -u)
 
-.PHONY: generate deploy build build-all test lint check metrics clean dev-demo dev-systemd
+.PHONY: generate deploy build build-all test lint check metrics clean dev-demo dev-systemd icons
 
 ## generate: format .templ files and regenerate *_templ.go (commit the result)
 generate:
@@ -37,6 +37,19 @@ generate:
 deploy:
 	mkdir -p deploy
 	go run $(PKG) units -out deploy
+
+## icons: cut the icon font anew after a change of symbols.txt, from the font
+## SYMBOLS (see web/static/fonts/README.md)
+FONTS := web/static/fonts
+icons:
+	@test -n "$(SYMBOLS)" || { echo "usage: make icons SYMBOLS=/path/to/SymbolsNerdFont-Regular.ttf"; exit 1; }
+	@grep -q "$$(sha256sum "$(SYMBOLS)" | cut -d' ' -f1)" $(FONTS)/README.md || \
+		{ echo "$(SYMBOLS) is not the font that $(FONTS)/README.md names"; exit 1; }
+	pyftsubset "$(SYMBOLS)" --unicodes-file=$(FONTS)/symbols.txt --flavor=woff2 --layout-features= \
+		--output-file=$(FONTS)/new.woff2
+	@name="SymbolsNerdFont-subset-$$(sha256sum $(FONTS)/new.woff2 | cut -c1-8).woff2"; \
+		rm -f $(FONTS)/SymbolsNerdFont-subset-*.woff2; mv $(FONTS)/new.woff2 "$(FONTS)/$$name"; \
+		sed -i "s/SymbolsNerdFont-subset-[0-9a-f]*\.woff2/$$name/" web/static/css/cblstk.css; echo "$$name"
 
 ## build: binary for this machine, in dist/
 build:

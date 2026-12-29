@@ -68,8 +68,9 @@ func TestServerModpackPage(t *testing.T) {
 	}
 	wantBody(t, body, "Pack &lt;P&gt;", `data-testid="pack-version">1.0<`, "3.0 (beta)", `<option value="newpack1" selected`,
 		"Fabric 26.3 (build 0.19.5+1.1.1)", "Fabric 26.4 (build 0.20.0+1.1.1)", "Mod &lt;A&gt;", "added", "updated", "removed", "Mine &lt;M&gt;",
-		packForm, `name="version" value="newpack1"`, `name="backup" value="yes" checked`, ">Update to 2.0</button>",
+		packForm, `name="version" value="newpack1"`, `name="backup" value="yes" checked`,
 		`href="/servers/1/content?kind=mod"`, `aria-current="page">Modpack</a>`)
+	wantButtons(t, body, "Update to 2.0")
 	if n := strings.Count(body, packChange); n != 3 {
 		t.Errorf("%d mods change, want 3", n)
 	}
@@ -100,7 +101,8 @@ func TestServerModpackPageUnfinished(t *testing.T) {
 	p.modpack.Newer, p.modpack.Unfinished = p.modpack.Newer[1:], true
 	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/modpack", false)
 	body := rec.Body.String()
-	wantBody(t, body, `data-testid="pack-unfinished"`, packForm, `name="version" value="newpack1"`, ">Finish the update to 2.0</button>")
+	wantBody(t, body, `data-testid="pack-unfinished"`, packForm, `name="version" value="newpack1"`)
+	wantButtons(t, body, "Finish the update to 2.0")
 	if strings.Contains(body, `name="backup"`) || len(p.tasks) != 1 {
 		t.Errorf("asked %q; want no more than to finish: %s", p.tasks, body)
 	}

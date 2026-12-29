@@ -1,18 +1,17 @@
 /*
- * cblstk theme. Colours come from docs/brand/brand.md: Rose Pine (dark) and
- * Rose Pine Dawn (light). Templates use these variables only, never hex values.
+ * cblstk's look, that of https://cblstk.dev but tighter. docs/brand/brand.md says
+ * what each colour means. Templates use classes only, never colours.
  *
- * Theme: dark unless the OS prefers light. data-theme="light" or "dark" on
- * <html> overrides the OS either way. Every colour is one light-dark() pair, so
- * each value is defined once.
+ * Theme: the system's, dark if it has none. data-theme="light" or "dark" on
+ * <html> overrides it. Every colour is one light-dark() pair, so each value is
+ * defined once.
  */
 
-/* JetBrains Mono 2.304, self-hosted (OFL-1.1, see /static/fonts/OFL.txt). */
+/* Fonts, see /static/fonts/README.md. Their names change with their content. */
 @font-face {
 	font-family: "JetBrains Mono";
 	src: url("/static/fonts/JetBrainsMono-Regular-a9cb1cd8.woff2") format("woff2");
 	font-weight: 400;
-	font-style: normal;
 	font-display: swap;
 }
 
@@ -20,34 +19,48 @@
 	font-family: "JetBrains Mono";
 	src: url("/static/fonts/JetBrainsMono-Bold-c503cc5e.woff2") format("woff2");
 	font-weight: 700;
-	font-style: normal;
 	font-display: swap;
+}
+
+/* "block" hides an icon until its font is there, instead of an empty box. */
+@font-face {
+	font-family: "Symbols Nerd Font";
+	src: url("/static/fonts/SymbolsNerdFont-subset-50791061.woff2") format("woff2");
+	font-display: block;
 }
 
 :root {
 	color-scheme: dark light;
 
-	/*                         light     dark */
-	--bg:             light-dark(#FAF4ED, #191724);
-	--surface:        light-dark(#FFFAF3, #1F1D2E);
-	--overlay:        light-dark(#F2E9E1, #26233A);
-	--console:        light-dark(#F2E9E1, #13111C);
-	--text:           light-dark(#575279, #E0DEF4);
-	--subtle:         light-dark(#797593, #908CAA);
-	--muted:          light-dark(#9893A5, #6E6A86);
-	--accent:         light-dark(#B4553F, #EF8E7A); /* ember */
+	/* Backgrounds: the page, input fields, bars and what is selected */
+	--base: light-dark(#FAF4ED, #191724);
+	--surface: light-dark(#FFFAF3, #1F1D2E);
+	--overlay: light-dark(#F2E9E1, #26233A);
 
-	/* Server states. Always shown with text or an icon too, never colour alone. */
-	--state-running:  light-dark(#56949F, #9CCFD8); /* foam */
-	--state-waking:   light-dark(#EA9D34, #F6C177); /* gold */
-	--state-crashed:  light-dark(#B4637A, #EB6F92); /* love */
-	--state-sleeping: light-dark(#9893A5, #6E6A86); /* muted */
+	/* Text. All of these pass AA as small text on all three: a test checks it. */
+	--text: light-dark(#575279, #E0DEF4);
+	--secondary: light-dark(#575279, #908CAA);
+	--ember: light-dark(#A34733, #EF8E7A);
+	--iris: light-dark(#725C8A, #C4A7E7);
+	--foam: light-dark(#286983, #9CCFD8);
+	--gold: light-dark(#8F5B0E, #F6C177);
+	--love: light-dark(#9C4B62, #EB6F92);
+
+	/* Borders and marks only, never text */
+	--subtle: light-dark(#797593, #908CAA);
+	--muted: light-dark(#9893A5, #6E6A86);
+	--accent: light-dark(#B4553F, #EF8E7A);
+
+	--console: light-dark(#F2E9E1, #13111C);
 
 	/* QR codes stay dark on light in both themes: scanners need it. */
-	--qr-dark:        #191724;
-	--qr-light:       #FFFAF3;
-	--font-ui: "JetBrains Mono", ui-monospace, monospace;
-	--font-console: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+	--qr-dark: #191724;
+	--qr-light: #FFFAF3;
+
+	--mono: "JetBrains Mono", ui-monospace, monospace;
+	--small: 0.875rem;
+	/* How high what one taps or clicks is at least */
+	--target: 1.5rem;
 }
 
 :root[data-theme="light"] {
@@ -58,6 +71,14 @@
 	color-scheme: dark;
 }
 
+@media (max-width: 40rem), (pointer: coarse) {
+	:root {
+		--target: 2.75rem;
+	}
+}
+
+/* Base. --c is the colour of an element's meaning: its icon, its border, and
+ * itself once the pointer is on it. */
 *,
 *::before,
 *::after {
@@ -66,129 +87,579 @@
 
 body {
 	margin: 0;
-	background: var(--bg);
+	background: var(--base);
 	color: var(--text);
-	font-family: var(--font-ui);
-	line-height: 1.5;
+	font: 400 0.9375rem/1.5 var(--mono);
+	overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+	margin: 0;
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+}
+
+h1 {
+	font-size: 1.375rem;
+}
+
+h2 {
+	font-size: 1.0625rem;
+}
+
+h3 {
+	font-size: 0.9375rem;
+}
+
+main h1::before {
+	content: "> ";
+	content: "> " / "";
+	color: var(--c, var(--ember));
+}
+
+p {
+	margin: 0.75rem 0;
+}
+
+code,
+pre {
+	font: inherit;
+}
+
+a {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--c, var(--accent));
+	text-decoration-thickness: 2px;
+	text-underline-offset: 0.25em;
+}
+
+a:hover,
+a:active {
+	color: var(--c, var(--ember));
+}
+
+:focus-visible {
+	outline: 2px solid var(--c, var(--accent));
+	outline-offset: 2px;
 }
 
 .ember {
-	color: var(--accent);
+	color: var(--ember);
 }
 
+.hint {
+	color: var(--secondary);
+	font-size: var(--small);
+}
+
+.warning {
+	color: var(--gold);
+}
+
+.nowrap {
+	white-space: nowrap;
+}
+
+.address,
+.totp-key,
+.trail {
+	overflow-wrap: anywhere;
+}
+
+/* A fixed width, so that no text moves when the font is there. */
+.icon {
+	display: inline-block;
+	width: 1.25em;
+	color: var(--c, var(--secondary));
+	font: 400 1.125em/1 "Symbols Nerd Font";
+	text-align: center;
+}
+
+/* Buttons: an icon and words in brackets */
+button,
+.button {
+	display: inline-block;
+	min-height: var(--target);
+	padding: calc((var(--target) - 1.3125rem) / 2) 0;
+	border: 0;
+	background: none;
+	color: var(--text);
+	font: 400 var(--small)/1.5 var(--mono);
+	text-align: left;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+:is(button, .button)::before {
+	content: "[ ";
+	content: "[ " / "";
+}
+
+:is(button, .button)::after {
+	content: " ]";
+	content: " ]" / "";
+}
+
+:is(button, .button):is(:hover, :active, :focus-visible) {
+	color: var(--c, var(--ember));
+}
+
+:is(button, .button).main {
+	--c: var(--ember);
+}
+
+:is(button, .button).danger {
+	--c: var(--love);
+}
+
+button:disabled {
+	color: var(--secondary);
+	opacity: 0.6;
+	cursor: default;
+}
+
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1.5rem;
+	margin: 0.75rem 0;
+}
+
+/* Boxes: thin, with the title set into the top border */
+.box {
+	margin: 1.5rem 0 0;
+	padding: 0 1rem 1rem;
+	border: 1px solid color-mix(in srgb, var(--c, var(--muted)) 50%, var(--base));
+	border-radius: 0.5rem;
+}
+
+.box > h2:first-child {
+	width: fit-content;
+	max-width: 100%;
+	margin: -0.7em 0 0.75rem -0.5rem;
+	padding: 0 0.5rem;
+	background: var(--base);
+	color: var(--c, var(--text));
+}
+
+.box.danger {
+	--c: var(--love);
+}
+
+.box > :last-child {
+	margin-bottom: 0;
+}
+
+/* Notices: what was done, what to watch out for, what failed */
+.notice,
+.error {
+	margin: 0.75rem 0;
+	padding: 0.5rem 0.75rem;
+	border-left: 3px solid var(--c);
+	background: var(--surface);
+	overflow-wrap: anywhere;
+}
+
+.notice {
+	--c: var(--foam);
+}
+
+.notice.warn {
+	--c: var(--gold);
+}
+
+.error {
+	--c: var(--love);
+	color: var(--love);
+}
+
+ul.error {
+	list-style: none;
+}
+
+:is(.notice, .error) > :first-child {
+	margin-top: 0;
+}
+
+:is(.notice, .error) > :last-child {
+	margin-bottom: 0;
+}
+
+.notice code {
+	color: var(--c);
+}
+
+.notice pre {
+	overflow-x: auto;
+}
+
+/* Forms. Fields keep a whole border, so that they are seen as fields. */
+.settings,
+.login {
+	max-width: 40rem;
+}
+
+.settings h2:not(:first-child) {
+	margin-top: 2rem;
+}
+
+.login form,
+.settings form,
+.settings .fields {
+	display: flex;
+	flex-direction: column;
+	gap: 0.875rem;
+}
+
+.login form + form,
+.settings form + form,
+.settings .fields + form,
+.settings .error + form {
+	margin-top: 1rem;
+}
+
+/* Or the display above would show what passkey.js or alerts.js has not. */
+.login form[hidden],
+.settings form[hidden] {
+	display: none;
+}
+
+.settings .fields p,
+.settings form p {
+	margin: 0;
+}
+
+.login label,
+.settings label {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.settings label.checkbox {
+	flex-direction: row;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: var(--target);
+}
+
+input,
+select,
+textarea {
+	max-width: 100%;
+	min-height: max(2rem, var(--target));
+	padding: 0.25rem 0.5rem;
+	border: 1px solid var(--subtle);
+	border-radius: 0.25rem;
+	background: var(--surface);
+	color: var(--text);
+	font: inherit;
+}
+
+:is(input, select, textarea):focus-visible {
+	outline-offset: 0;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+	flex: none;
+	width: 1.125rem;
+	height: 1.125rem;
+	min-height: 0;
+	margin: 0;
+	accent-color: var(--ember);
+}
+
+input[type="file"] {
+	padding-block: 0.375rem;
+}
+
+/* It has a whole outline of its own, but not the brackets of the others. */
+input::file-selector-button {
+	border: 0;
+	background: none;
+	color: var(--ember);
+	font: inherit;
+	cursor: pointer;
+}
+
+.login button,
+.settings button {
+	align-self: flex-start;
+}
+
+summary {
+	width: fit-content;
+	min-height: var(--target);
+	padding-block: calc((var(--target) - 1.40625rem) / 2);
+	cursor: pointer;
+}
+
+summary:hover {
+	color: var(--c, var(--ember));
+}
+
+.login details label,
+.settings details label {
+	margin-top: 0.5rem;
+}
+
+/* Lists. On a phone each row is a block, with the column's name before each value. */
+.list {
+	width: 100%;
+	margin: 0.75rem 0;
+	border-collapse: collapse;
+}
+
+.list :is(th, td) {
+	padding: 0.375rem 1.25rem 0.375rem 0;
+	border-bottom: 1px solid var(--overlay);
+	text-align: left;
+	vertical-align: middle;
+	overflow-wrap: anywhere;
+}
+
+.list th {
+	color: var(--secondary);
+	font-size: var(--small);
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+.list :is(th, td):last-child {
+	padding-right: 0;
+}
+
+/* What the buttons of a row are in: a form each, or links in a <div> */
+.list td.actions form,
+.list td.actions a:not(:last-child) {
+	display: inline-block;
+	margin: 0 0.75rem 0 0;
+}
+
+@media (max-width: 40rem) {
+	.list,
+	.list tbody,
+	.list tr {
+		display: block;
+	}
+
+	.list thead {
+		position: absolute;
+		overflow: hidden;
+		width: 1px;
+		height: 1px;
+		clip-path: inset(50%);
+	}
+
+	.list tr {
+		padding: 0.5rem 0;
+		border-bottom: 1px solid var(--overlay);
+	}
+
+	.list td {
+		display: block;
+		padding: 0.125rem 0;
+		border: 0;
+	}
+
+	.list td:empty {
+		display: none;
+	}
+
+	.list td.nowrap {
+		white-space: normal;
+	}
+
+	.list td[data-label]::before {
+		content: attr(data-label) ": ";
+		color: var(--secondary);
+	}
+}
+
+/* Facts: a name and a value on each line */
+.details {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 0.25rem 1.25rem;
+	margin: 0.75rem 0;
+}
+
+.details dt {
+	color: var(--secondary);
+}
+
+.details dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+/* Links to pages of which one is open. That one has a line below, too. */
+.tabs,
+.links,
+.trail {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1.25rem;
+	margin: 0.75rem 0;
+}
+
+.tabs a {
+	min-height: var(--target);
+	padding-block: calc((var(--target) - 1.40625rem) / 2);
+	border-bottom: 2px solid transparent;
+	text-decoration: none;
+}
+
+.tabs [aria-current] {
+	border-bottom-color: var(--accent);
+	font-weight: 700;
+}
+
+.trail {
+	gap: 0.25rem 0.5rem;
+}
+
+/* The page around it all */
 .site-header {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	background: var(--surface);
+	gap: 0.25rem 1.5rem;
+	padding: 0.5rem 1rem;
 	border-bottom: 1px solid var(--overlay);
-	padding: 0.75rem 1.5rem;
 }
 
-/* The logged-in user and the logout button, at the header's right. */
 .account {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 1rem;
-	color: var(--subtle);
-}
-
-.account form {
-	margin: 0;
+	gap: 0.25rem 1rem;
 }
 
 .brand {
 	display: inline-flex;
 	align-items: center;
-	gap: 0.625rem;
-	color: var(--text);
-	text-decoration: none;
+	gap: 0.5rem;
+	font-size: 1.125rem;
 	font-weight: 700;
-	font-size: 1.25rem;
+	text-decoration: none;
 }
 
 main {
-	padding: 2rem 1.5rem;
-}
-
-.hero h1 {
-	margin: 0;
-	font-size: 2rem;
+	max-width: 110rem;
+	margin-inline: auto;
+	padding: 1rem 1rem 3rem;
 }
 
 .pronunciation {
-	color: var(--subtle);
+	color: var(--secondary);
 	font-weight: 400;
 }
 
 .ipa {
-	margin-top: 0.25rem;
-	color: var(--muted);
-	font-size: 0.875rem;
+	color: var(--secondary);
 }
 
-/* Server states (design.md): running foam; starting and stopping gold;
- * crashed love; stopped muted. The name is always shown as text too. */
+.release-check {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 1rem;
+	margin-top: 2rem;
+}
+
+.recovery-codes {
+	margin: 0.5rem 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* A server's state: its name, in its colour, after a mark in its shape */
 .state {
+	--c: var(--secondary);
+	--shape: inset(12%);
+	position: relative;
 	display: inline-block;
-	padding: 0.125rem 0.5rem;
-	border: 1px solid currentColor;
-	border-radius: 0.25rem;
-	font-size: 0.875rem;
+	padding-left: 1rem;
+	color: var(--c);
+	font-size: var(--small);
+	white-space: nowrap;
+}
+
+.state::before,
+.state::after {
+	content: "";
+	position: absolute;
+	top: calc(50% - 0.3125rem);
+	left: 0;
+	width: 0.625rem;
+	height: 0.625rem;
+	background: currentColor;
+	clip-path: var(--shape);
+	forced-color-adjust: none;
+}
+
+/* The pulse. It can't be seen until it moves. */
+.state::after {
+	opacity: 0;
 }
 
 .state-running {
-	color: var(--state-running);
+	--c: var(--foam);
+	--shape: circle(50%);
 }
 
-.state-starting,
+.state-starting {
+	--c: var(--gold);
+	--shape: polygon(50% 4%, 100% 96%, 0 96%);
+}
+
 .state-stopping {
-	color: var(--state-waking);
+	--c: var(--gold);
+	--shape: polygon(0 4%, 100% 4%, 50% 96%);
 }
 
 .state-crashed {
-	color: var(--state-crashed);
+	--c: var(--love);
+	--shape: polygon(22% 0, 50% 28%, 78% 0, 100% 22%, 72% 50%, 100% 78%, 78% 100%, 50% 72%, 22% 100%, 0 78%, 28% 50%, 0 22%);
 }
 
-.state-stopped,
+.state-stopped {
+	--shape: inset(12%);
+}
+
 .state-sleeping {
-	color: var(--state-sleeping);
+	--shape: circle(50%);
 }
 
-a {
-	color: var(--accent);
+/* A crescent */
+.state-sleeping::before {
+	mask: radial-gradient(circle at 80% 25%, transparent 45%, currentColor 48%);
 }
 
-table.servers {
-	border-collapse: collapse;
+.server-state {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 1.25rem;
+	margin: 1rem 0;
 }
 
-table.servers th,
-table.servers td {
-	padding: 0.375rem 1rem 0.375rem 0;
-	text-align: left;
-}
-
-table.servers th {
-	color: var(--subtle);
-	font-weight: 400;
-}
-
-.details {
-	display: grid;
-	grid-template-columns: max-content 1fr;
-	gap: 0.25rem 1rem;
-}
-
-.details dt {
-	color: var(--subtle);
-}
-
-.details dd {
+.server-state form {
 	margin: 0;
 }
 
-/* Stats: the last hour of memory (ember) and players (foam). */
+.server-state .error {
+	flex-basis: 100%;
+	margin: 0;
+}
+
+/* Stats: the last hour of memory (ember) and players (foam) */
 .sparklines {
 	display: flex;
 	flex-wrap: wrap;
@@ -202,8 +673,8 @@ table.servers th {
 }
 
 .sparkline-box figcaption {
-	color: var(--subtle);
-	font-size: 0.85em;
+	color: var(--secondary);
+	font-size: var(--small);
 }
 
 .sparkline {
@@ -221,215 +692,42 @@ table.servers th {
 }
 
 .sparkline-memory polyline {
-	stroke: var(--accent);
+	stroke: var(--ember);
 }
 
 .sparkline-players polyline {
-	stroke: var(--state-running);
-}
-
-.server-state {
-	display: flex;
-	align-items: center;
-	gap: 0.75rem;
-	flex-wrap: wrap;
-	margin: 1.5rem 0;
-}
-
-.server-state form {
-	margin: 0;
-}
-
-button,
-a.button {
-	font: inherit;
-	color: var(--text);
-	background: var(--overlay);
-	border: 1px solid var(--muted);
-	border-radius: 0.25rem;
-	padding: 0.25rem 1rem;
-	cursor: pointer;
-}
-
-a.button {
-	display: inline-block;
-	text-decoration: none;
-}
-
-button:disabled {
-	color: var(--muted);
-	cursor: default;
-}
-
-.error {
-	color: var(--state-crashed);
-	flex-basis: 100%;
-	margin: 0;
+	stroke: var(--foam);
 }
 
 /* Console: console.js reads the screen's computed colours for xterm.js
  * (background, foreground, outline = cursor, border = selection). */
-.console h2 {
-	font-size: 1rem;
-	font-weight: 400;
-	color: var(--subtle);
-}
-
 .console-screen {
 	height: 28rem;
 	padding: 0.5rem;
+	border: 1px solid var(--overlay);
+	border-radius: 0.5rem;
+	outline-color: var(--accent);
 	background: var(--console);
 	color: var(--text);
-	outline-color: var(--accent);
-	border: 1px solid var(--overlay);
-	border-radius: 0.25rem;
-	font-family: var(--font-console);
+	font-family: var(--mono);
 }
 
 .console-input {
 	display: flex;
-	gap: 0.5rem;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 0.75rem;
 	margin-top: 0.5rem;
-}
-
-.console-input label {
-	align-self: center;
-	color: var(--subtle);
 }
 
 .console-input input {
-	flex: 1;
-	font: inherit;
-	color: var(--text);
-	background: var(--surface);
-	border: 1px solid var(--muted);
-	border-radius: 0.25rem;
-	padding: 0.25rem 0.5rem;
+	flex: 1 1 10rem;
+	min-width: 0;
 }
 
 .console-status {
-	color: var(--subtle);
-	font-size: 0.875rem;
-}
-
-/* Login form */
-.login,
-.settings {
-	max-width: 24rem;
-}
-
-.login form,
-.settings form,
-.settings .fields {
-	display: flex;
-	flex-direction: column;
-	gap: 1rem;
-}
-
-.login form + form,
-.settings form + form,
-.settings .fields + form {
-	margin-top: 1rem;
-}
-
-/* A last alert that did not arrive, on the Alerts page. */
-.settings .error + form {
-	margin-top: 1rem;
-}
-
-/* Or the display above would show what passkey.js or alerts.js has not. */
-.login form[hidden],
-.settings form[hidden] {
-	display: none;
-}
-
-.settings .fields p,
-.settings form p {
-	margin: 0;
-}
-
-.login summary,
-.settings summary {
-	color: var(--subtle);
-	cursor: pointer;
-}
-
-.login details label,
-.settings details label {
-	margin-top: 0.5rem;
-}
-
-.login label,
-.settings label {
-	display: flex;
-	flex-direction: column;
-	gap: 0.25rem;
-	color: var(--subtle);
-}
-
-.login input,
-.settings input,
-.settings select {
-	font: inherit;
-	color: var(--text);
-	background: var(--surface);
-	border: 1px solid var(--muted);
-	border-radius: 0.25rem;
-	padding: 0.375rem 0.5rem;
-}
-
-.login input:focus-visible,
-.login button:focus-visible,
-a.button:focus-visible,
-.settings input:focus-visible,
-.settings select:focus-visible,
-.settings button:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
-
-.hint {
-	color: var(--muted);
-	font-size: 0.875rem;
-}
-
-.login button,
-.settings button {
-	align-self: flex-start;
-}
-
-.notice {
-	color: var(--text);
-	background: var(--surface);
-	border-left: 3px solid var(--accent);
-	padding: 0.5rem 0.75rem;
-	overflow-wrap: anywhere;
-}
-
-.notice code {
-	color: var(--accent);
-}
-
-.recovery-codes {
-	list-style: none;
-	margin: 0.5rem 0;
-	padding: 0;
-}
-
-.notice pre {
-	overflow-x: auto;
-}
-
-.release-check {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0.5rem 1rem;
-	margin-top: 2rem;
-}
-
-.settings h2 {
-	margin-top: 2rem;
+	color: var(--secondary);
+	font-size: var(--small);
 }
 
 .totp-qr {
@@ -451,60 +749,7 @@ a.button:focus-visible,
 	fill: var(--qr-dark);
 }
 
-.totp-key,
-.address {
-	overflow-wrap: anywhere;
-}
-
-table.users {
-	border-collapse: collapse;
-	margin: 1rem 0 2rem;
-}
-
-table.users th,
-table.users td {
-	text-align: left;
-	padding: 0.375rem 0.75rem 0.375rem 0;
-	border-bottom: 1px solid var(--overlay);
-	vertical-align: middle;
-}
-
-table.users th {
-	color: var(--subtle);
-	font-weight: normal;
-}
-
-table.users .actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.5rem;
-}
-
-table.users .actions form {
-	margin: 0;
-}
-
-/* A section is as narrow as its form, but its table takes the room there is. */
-.settings table.users {
-	width: max-content;
-	max-width: calc(100vw - 3rem);
-}
-
-.settings label.checkbox {
-	flex-direction: row;
-	align-items: center;
-	gap: 0.5rem;
-}
-
-/* Files: the list, the way down to a folder, and the text editor. */
-table.users .nowrap {
-	white-space: nowrap;
-}
-
-.trail {
-	overflow-wrap: anywhere;
-}
-
+/* The text editor */
 .editor {
 	display: flex;
 	flex-direction: column;
@@ -516,51 +761,22 @@ table.users .nowrap {
 .editor textarea {
 	width: 100%;
 	height: 65vh;
-	padding: 0.5rem;
-	color: var(--text);
-	background: var(--console);
-	border: 1px solid var(--muted);
-	border-radius: 0.25rem;
-	font-family: var(--font-console);
-	font-size: 0.875rem;
+	font-size: var(--small);
 	tab-size: 4;
 }
 
-/* Content: its kinds, the list, and what a search found. */
-.tabs {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 1rem;
-	margin-bottom: 1rem;
-}
-
-.tabs [aria-current] {
-	color: var(--text);
-	text-decoration: none;
-	border-bottom: 2px solid var(--accent);
-}
-
-.warning {
-	color: var(--state-waking);
-}
-
-.buttons {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.5rem;
-	margin-bottom: 1rem;
-}
-
+/* Content: what a search found, and the choices that narrow it */
 .settings.filters {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 1rem;
+	gap: 0.75rem 1rem;
 	max-width: 48rem;
 	margin-top: 1rem;
 }
 
 .results {
 	max-width: 48rem;
+	margin: 0.75rem 0;
 	padding: 0;
 	list-style: none;
 }
@@ -571,29 +787,22 @@ table.users .nowrap {
 	overflow-wrap: anywhere;
 }
 
-/* A project: its icon beside its name, its page, and what its author wrote. */
+/* A project: its icon beside its name, its page, and what its author wrote */
 .project {
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
 }
 
-.project h1 {
-	margin: 0;
-	overflow-wrap: anywhere;
+.project > div {
+	min-width: 0;
 }
 
-.icon {
+.project-icon {
 	flex: none;
-	background: var(--overlay);
 	border-radius: 0.25rem;
+	background: var(--overlay);
 	object-fit: contain;
-}
-
-.links {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.5rem 1rem;
 }
 
 #project-tabs {
@@ -622,13 +831,12 @@ table.users .nowrap {
 
 .markup pre {
 	padding: 0.5rem 0.75rem;
-	background: var(--console);
 	border-radius: 0.25rem;
+	background: var(--overlay);
 }
 
 .markup code {
-	font-family: var(--font-console);
-	color: var(--accent);
+	color: var(--ember);
 }
 
 .markup pre code {
@@ -639,7 +847,7 @@ table.users .nowrap {
 	margin: 1rem 0;
 	padding-left: 0.75rem;
 	border-left: 3px solid var(--muted);
-	color: var(--subtle);
+	color: var(--secondary);
 }
 
 .markup table {
@@ -660,7 +868,7 @@ table.users .nowrap {
 
 .gallery {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
 	gap: 1rem;
 	padding: 0;
 	list-style: none;
@@ -677,13 +885,40 @@ table.users .nowrap {
 	display: block;
 	width: 100%;
 	aspect-ratio: 16 / 9;
-	object-fit: contain;
-	background: var(--surface);
 	border-radius: 0.25rem;
+	background: var(--surface);
+	object-fit: contain;
 }
 
 .version {
 	max-width: 48rem;
-	padding: 0.5rem 0;
+	padding: 0.25rem 0;
 	border-bottom: 1px solid var(--overlay);
+}
+
+/* Motion: colours fade, and the mark of a server that runs, starts or stops
+ * pulses. Nothing else moves, and nothing at all for who asks for that. */
+@media (prefers-reduced-motion: no-preference) {
+	a,
+	button,
+	summary,
+	.icon {
+		transition: color 0.15s, text-decoration-color 0.15s;
+	}
+
+	:is(.state-running, .state-starting, .state-stopping)::after {
+		animation: pulse 0.6s ease-in-out infinite alternate;
+	}
+}
+
+@keyframes pulse {
+	from {
+		opacity: 0;
+		transform: scale(1);
+	}
+
+	to {
+		opacity: 0.4;
+		transform: scale(1.8);
+	}
 }

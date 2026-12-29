@@ -221,9 +221,9 @@ const (
 func releaseCheckView(on bool) *templates.SwitchView {
 	v := &templates.SwitchView{URL: releaseCheckURL, Field: fieldOn, Value: strconv.FormatBool(!on)}
 	if on {
-		v.Text, v.Button = "cblstk asks GitHub once a day if a new version is out.", "Turn off"
+		v.Text, v.Button, v.Icon = "cblstk asks GitHub once a day if a new version is out.", "Turn off", templates.IconOff
 	} else {
-		v.Text, v.Button = "cblstk doesn't look for new versions.", "Turn on"
+		v.Text, v.Button, v.Icon = "cblstk doesn't look for new versions.", "Turn on", templates.IconOn
 	}
 	return v
 }

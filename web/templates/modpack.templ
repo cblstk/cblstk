@@ -29,7 +29,7 @@ templ Modpack(page ModpackPage) {
 
 templ serverPack(page ModpackPage, v ServerPackView) {
 	<div class="project">
-		@icon(v.Icon, "64")
+		@projectIcon(v.Icon, "64")
 		<h2 data-testid="pack-name">
 			@outside(v.Project)
 		</h2>
@@ -63,7 +63,12 @@ templ serverPack(page ModpackPage, v ServerPackView) {
 					@selectOptions(v.Newer)
 				</select>
 			</label>
-			<noscript><button type="submit">Show this version</button></noscript>
+			<noscript>
+				<button type="submit">
+					@icon(IconShow)
+					Show this version
+				</button>
+			</noscript>
 		</form>
 	}
 	if v.Refused != "" {
@@ -93,14 +98,17 @@ templ packUpdate(page ModpackPage, v PackUpdateView) {
 				Back up first
 			</label>
 		}
-		<button type="submit">{ v.Button }</button>
+		<button type="submit" class="main">
+			@icon(IconUpdate)
+			{ v.Button }
+		</button>
 	</form>
 }
 
 // packChanges is what an update changes on the server.
 templ packChanges(v PackUpdateView) {
 	if v.Early != "" {
-		<p class="notice" role="status" data-testid="pack-early">{ v.Early }</p>
+		<p class="notice warn" role="status" data-testid="pack-early">{ v.Early }</p>
 	}
 	if v.Software != "" {
 		<p data-testid="pack-software">{ "The server will run " + v.Software + "." }</p>
@@ -111,13 +119,13 @@ templ packChanges(v PackUpdateView) {
 	if len(v.Mods) == 0 {
 		<p data-testid="pack-same-mods">No mod changes.</p>
 	} else {
-		<table class="users">
+		<table class="list">
 			<thead>
 				<tr><th>Mod</th><th>What happens</th><th>Now</th><th>After</th></tr>
 			</thead>
 			<tbody>
 				for _, m := range v.Mods {
-					@updateRow(m)
+					@updateRow("What happens", m)
 				}
 			</tbody>
 		</table>

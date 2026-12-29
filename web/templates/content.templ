@@ -21,7 +21,7 @@ templ Content(page ContentPage) {
 		<p><a href={ templ.URL(page.UpdatesURL) } data-testid="updates-link">Update everything</a></p>
 		@ContentTask(page.Task)
 		@contentList(page.List)
-		<section class="settings">
+		<section class="settings box">
 			<h2>Add from Modrinth</h2>
 			@contentSearch(page)
 		</section>
@@ -64,29 +64,32 @@ templ Updates(page UpdatesPage) {
 			if page.Running {
 				<p class="hint" data-testid="updates-running">The server is running. Stop it before you update.</p>
 			}
-			<table class="users">
+			<table class="list">
 				<thead>
 					<tr><th>Name</th><th>What it is</th><th>Now</th><th>Newer</th></tr>
 				</thead>
 				<tbody>
 					for _, u := range page.Rows {
-						@updateRow(u)
+						@updateRow("What it is", u)
 					}
 				</tbody>
 			</table>
 			<form method="post" action={ templ.URL(page.URL) }>
 				<input type="hidden" name="kind" value={ page.Kind }/>
-				<button type="submit">{ page.Button }</button>
+				<button type="submit" class="main">
+					@icon(IconUpdate)
+					{ page.Button }
+				</button>
 			</form>
 		}
 	}
 }
 
-templ updateRow(u UpdateRow) {
+templ updateRow(what string, u UpdateRow) {
 	<tr data-testid="update-item">
-		<td>
+		<td class="main">
 			<div class="project">
-				@icon(u.Icon, "32")
+				@projectIcon(u.Icon, "32")
 				<div>
 					@outside(u.Project)
 					if u.File != "" {
@@ -96,9 +99,9 @@ templ updateRow(u UpdateRow) {
 				</div>
 			</div>
 		</td>
-		<td>{ u.Kind }</td>
-		<td>{ u.From }</td>
-		<td>{ u.To }</td>
+		<td data-label={ what }>{ u.Kind }</td>
+		<td data-label="Now">{ u.From }</td>
+		<td data-label="Newer">{ u.To }</td>
 	</tr>
 }
 
@@ -137,7 +140,10 @@ templ contentSearch(page ContentPage) {
 			Search
 			<input type="search" name="q" value={ page.Query } maxlength="100" autocomplete="off"/>
 		</label>
-		<button type="submit">Search</button>
+		<button type="submit" class="main">
+			@icon(IconSearch)
+			Search
+		</button>
 	</form>
 }
 
@@ -191,7 +197,7 @@ templ contentList(v ContentListView) {
 templ contentTable(v ContentListView) {
 	<form method="post" action={ templ.URL(v.UpdateURL) }>
 		<input type="hidden" name="kind" value={ v.Kind }/>
-		<table class="users">
+		<table class="list">
 			<thead>
 				<tr><th></th><th>Name</th><th>Version</th><th>Newer</th><th>Size</th></tr>
 			</thead>
@@ -203,15 +209,27 @@ templ contentTable(v ContentListView) {
 		</table>
 		<div class="buttons">
 			if v.UpdateAll != "" {
-				<button type="submit" data-testid="update-chosen">Update the chosen</button>
+				<button type="submit" data-testid="update-chosen">
+					@icon(IconUpdate)
+					Update the chosen
+				</button>
 			}
 			if v.AnyOn {
-				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="off">Switch off the chosen</button>
+				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="off">
+					@icon(IconOff)
+					Switch off the chosen
+				</button>
 			}
 			if v.AnyOff {
-				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="on">Switch on the chosen</button>
+				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="on">
+					@icon(IconOn)
+					Switch on the chosen
+				</button>
 			}
-			<button type="submit" formaction={ templ.URL(v.RemoveURL) } data-testid="remove-chosen">Remove the chosen</button>
+			<button type="submit" class="danger" formaction={ templ.URL(v.RemoveURL) } data-testid="remove-chosen">
+				@icon(IconDelete)
+				Remove the chosen
+			</button>
 		</div>
 	</form>
 	if v.UpdateAll != "" {
@@ -220,17 +238,20 @@ templ contentTable(v ContentListView) {
 			for _, file := range v.Updates {
 				<input type="hidden" name="file" value={ file }/>
 			}
-			<button type="submit">{ v.UpdateAll }</button>
+			<button type="submit" class="main">
+				@icon(IconUpdate)
+				{ v.UpdateAll }
+			</button>
 		</form>
 	}
 }
 
 templ contentRow(r ContentRow) {
 	<tr data-testid="content-item">
-		<td><input type="checkbox" name="file" value={ r.File } aria-label={ r.File }/></td>
-		<td>
+		<td class="actions"><input type="checkbox" name="file" value={ r.File } aria-label={ r.File }/></td>
+		<td class="main">
 			<div class="project">
-				@icon(r.Icon, "32")
+				@projectIcon(r.Icon, "32")
 				<div>
 					if r.Project.URL != "" {
 						<a href={ templ.URL(r.Project.URL) }>{ r.Project.Label }</a>
@@ -252,8 +273,8 @@ templ contentRow(r ContentRow) {
 				</div>
 			</div>
 		</td>
-		<td>{ r.Version }</td>
-		<td>
+		<td data-label="Version">{ r.Version }</td>
+		<td data-label="Newer">
 			if r.Update != "" {
 				<span data-testid="content-update">{ r.Update }</span>
 			} else if r.Misfit != "" {
@@ -262,14 +283,14 @@ templ contentRow(r ContentRow) {
 				<span class="hint" data-testid="content-unknown">not from Modrinth</span>
 			}
 		</td>
-		<td class="nowrap">{ r.Size }</td>
+		<td class="nowrap" data-label="Size">{ r.Size }</td>
 	</tr>
 }
 
 templ pack(p PackView, v ContentListView) {
 	<div class="project" data-testid="pack">
 		if p.Icon != "" {
-			@icon(p.Icon, "32")
+			@projectIcon(p.Icon, "32")
 		}
 		<p>
 			Players are asked for <a href={ templ.URL(p.Link.URL) }>{ p.Link.Label }</a>. { p.Require }
@@ -277,7 +298,10 @@ templ pack(p PackView, v ContentListView) {
 	</div>
 	<form method="post" action={ templ.URL(v.RemoveURL) }>
 		<input type="hidden" name="kind" value={ v.Kind }/>
-		<button type="submit">Ask for no pack</button>
+		<button type="submit" class="danger">
+			@icon(IconDelete)
+			Ask for no pack
+		</button>
 	</form>
 }
 
@@ -331,7 +355,7 @@ templ resultRows(v ResultsView) {
 	<ul class="results">
 		for _, r := range v.Rows {
 			<li class="project" data-testid="content-result">
-				@icon(r.Icon, "48")
+				@projectIcon(r.Icon, "48")
 				<div>
 					<a href={ templ.URL(r.Offer.URL) }>{ r.Offer.Label }</a>
 					if r.Author != "" {
@@ -379,7 +403,7 @@ templ Offer(page OfferPage) {
 	@Layout(page.Project.Label+" - Cobblestack", nil) {
 		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
 		<div class="project">
-			@icon(page.Icon, "64")
+			@projectIcon(page.Icon, "64")
 			<h1 data-testid="offer-name">{ page.Project.Label }</h1>
 		</div>
 		<p>{ page.Description }</p>
@@ -419,11 +443,16 @@ templ Offer(page OfferPage) {
 							@selectOptions(page.Versions)
 						</select>
 					</label>
-					<noscript><button type="submit">Show this version</button></noscript>
+					<noscript>
+						<button type="submit">
+							@icon(IconShow)
+							Show this version
+						</button>
+					</noscript>
 				</form>
 			}
 			if page.Problem != "" {
-				<p class="notice" data-testid={ page.ProblemID }>{ page.Problem }</p>
+				<p class="notice warn" data-testid={ page.ProblemID }>{ page.Problem }</p>
 			}
 			if page.Install != nil {
 				@installOffer(page, *page.Install)
@@ -441,11 +470,14 @@ templ Offer(page OfferPage) {
 
 templ packOffer(v PackOffer) {
 	if v.Unfinished != "" {
-		<p class="notice" role="status" data-testid="offer-unfinished">{ v.Unfinished }</p>
+		<p class="notice warn" role="status" data-testid="offer-unfinished">{ v.Unfinished }</p>
 	}
 	<form id="offer-install" method="get" action={ templ.URL(v.URL) } data-testid="offer-install">
 		<input type="hidden" name="pack" value={ v.Version }/>
-		<button type="submit">{ v.Button }</button>
+		<button type="submit" class="main">
+			@icon(IconAdd)
+			{ v.Button }
+		</button>
 	</form>
 }
 
@@ -498,7 +530,7 @@ templ installOffer(page OfferPage, v InstallOffer) {
 		</div>
 	}
 	if v.Unfinished != "" {
-		<p class="notice" role="status" data-testid="offer-unfinished">{ v.Unfinished }</p>
+		<p class="notice warn" role="status" data-testid="offer-unfinished">{ v.Unfinished }</p>
 	}
 	<form id="offer-install" method="post" action={ templ.URL(v.URL) } data-testid="offer-install">
 		<input type="hidden" name="kind" value={ page.Kind }/>
@@ -513,7 +545,10 @@ templ installOffer(page OfferPage, v InstallOffer) {
 		if v.Replaces != "" {
 			<p class="hint">{ v.Replaces }</p>
 		}
-		<button type="submit">{ v.Button }</button>
+		<button type="submit" class="main">
+			@icon(IconAdd)
+			{ v.Button }
+		</button>
 	</form>
 }
 

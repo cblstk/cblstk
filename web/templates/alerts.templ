@@ -35,7 +35,10 @@ templ Alerts(page AlertsPage) {
 					Token <span class="hint">{ "(from @BotFather)" }</span>
 					<input type="password" name="token" maxlength="255" autocomplete="off" required/>
 				</label>
-				<button type="submit">Find the bot</button>
+				<button type="submit" class="main">
+					@icon(IconSearch)
+					Find the bot
+				</button>
 			</form>
 			<h2>ntfy</h2>
 			<p>
@@ -52,7 +55,10 @@ templ Alerts(page AlertsPage) {
 					Access token <span class="hint">(if the topic wants one)</span>
 					<input type="password" name="token" maxlength="255" autocomplete="off"/>
 				</label>
-				<button type="submit">Add topic</button>
+				<button type="submit" class="main">
+					@icon(IconAdd)
+					Add topic
+				</button>
 			</form>
 			<h2>Any address, as JSON</h2>
 			<p>
@@ -65,7 +71,10 @@ templ Alerts(page AlertsPage) {
 					Address <span class="hint">(https, or http on this machine)</span>
 					<input type="url" name="address" maxlength="2048" autocomplete="off" required/>
 				</label>
-				<button type="submit">Add address</button>
+				<button type="submit" class="main">
+					@icon(IconAdd)
+					Add address
+				</button>
 			</form>
 		</section>
 	}
@@ -86,7 +95,10 @@ templ notifyBrowser(page AlertsPage) {
 	<form method="post" action="/admin/alerts/browsers" data-push-key={ page.PushKey } data-testid="notify-browser" hidden>
 		@alertName(page.Name)
 		<input type="hidden" name="subscription"/>
-		<button type="submit">Notify this browser</button>
+		<button type="submit" class="main">
+			@icon(IconAlerts)
+			Notify this browser
+		</button>
 		<p class="error" role="alert" hidden></p>
 	</form>
 	<p class="hint" data-push-missing>
@@ -111,11 +123,17 @@ templ alertTarget(t AlertRow) {
 		<p class={ templ.KV("error", t.Failed) }>{ t.Last }</p>
 		if !t.Paused {
 			<form method="post" action={ templ.URL(t.URL + "/test") }>
-				<button type="submit">Send a test</button>
+				<button type="submit">
+					@icon(IconSend)
+					Send a test
+				</button>
 			</form>
 		}
 		<form method="post" action={ templ.URL(t.URL + "/remove") }>
-			<button type="submit">Remove</button>
+			<button type="submit" class="danger">
+				@icon(IconDelete)
+				Remove
+			</button>
 		</form>
 	</div>
 }
@@ -132,7 +150,10 @@ templ alertBot(b AlertBotView) {
 		<p>Without the links, write it <code data-testid="alert-code">/start { b.Code }</code> yourself.</p>
 		<form method="post" action="/admin/alerts/telegram/chat">
 			<input type="hidden" name="code" value={ b.Code }/>
-			<button type="submit">Find my chat</button>
+			<button type="submit" class="main">
+				@icon(IconSearch)
+				Find my chat
+			</button>
 		</form>
 	</div>
 }

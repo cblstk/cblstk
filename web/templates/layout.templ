@@ -36,7 +36,10 @@ templ Layout(title string, head templ.Component) {
 						}
 						<a href="/account">Account</a>
 						<form method="post" action="/logout">
-							<button type="submit">Log out</button>
+							<button type="submit">
+								@icon(IconLogOut)
+								Log out
+							</button>
 						</form>
 					</nav>
 				}
@@ -46,4 +49,9 @@ templ Layout(title string, head templ.Component) {
 			</main>
 		</body>
 	</html>
+}
+
+// icon draws i, hidden from screen readers: the text beside it says the same.
+templ icon(i Icon) {
+	<span class="icon" aria-hidden="true">{ string(rune(i)) }</span>
 }

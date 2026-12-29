@@ -169,6 +169,7 @@ func TestBrandAssetsMatchDocs(t *testing.T) {
 // CLAUDE.md: templates use the CSS variables from cblstk.css, never hex colours.
 func TestTemplatesHaveNoHexColours(t *testing.T) {
 	hex := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b`)
+	styled := regexp.MustCompile(`style=[^>]*(color|background|--)[^>]*`)
 	files, err := filepath.Glob("../../web/templates/*.templ")
 	if err != nil {
 		t.Fatalf("glob templates: %v", err)
@@ -183,6 +184,9 @@ func TestTemplatesHaveNoHexColours(t *testing.T) {
 		}
 		if found := hex.FindAll(src, -1); len(found) > 0 {
 			t.Errorf("%s contains hex colours %q, use a CSS variable from cblstk.css", file, found)
+		}
+		if found := styled.FindAll(src, -1); len(found) > 0 {
+			t.Errorf("%s has a colour in %q, use a class of cblstk.css", file, found)
 		}
 	}
 }
