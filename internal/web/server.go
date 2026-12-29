@@ -34,17 +34,18 @@ func NewHandler(site Site, p Panel, a Accounts, log *slog.Logger) http.Handler {
 }
 
 func newHandler(site Site, p Panel, a Accounts, log *slog.Logger, recheck time.Duration) http.Handler {
+	fr := frame{servers: p, log: log}
 	au := &auth{accounts: a, log: log, site: site}
 	public, private := http.NewServeMux(), http.NewServeMux()
 	au.register(public, private)
-	(&pages{panel: p, accounts: a, auth: au, log: log, recheck: recheck}).register(private)
-	ac := &account{accounts: a, log: log, site: site}
+	(&pages{panel: p, accounts: a, auth: au, log: log, frame: fr, recheck: recheck}).register(private)
+	ac := &account{accounts: a, log: log, site: site, frame: fr}
 	ac.register(private)
 	(&providerLogin{auth: au, account: ac}).register(public)
-	(&admin{accounts: a, log: log}).register(private)
-	(&providers{accounts: a, log: log, site: site}).register(private)
-	(&alerts{panel: p, log: log}).register(private)
-	(&offsites{panel: p, log: log}).register(private)
+	(&admin{accounts: a, log: log, frame: fr}).register(private)
+	(&providers{accounts: a, log: log, site: site, frame: fr}).register(private)
+	(&alerts{panel: p, log: log, frame: fr}).register(private)
+	(&offsites{panel: p, log: log, frame: fr}).register(private)
 	files := newStaticFiles(static.FS)
 	public.Handle("GET /static/", http.StripPrefix("/static/", files))
 	// A service worker only speaks for the pages below its own address.

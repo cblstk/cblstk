@@ -1,7 +1,5 @@
 package templates
 
-import "context"
-
 // The view models the templates render. Package web builds them; a template
 // only reads fields and decides nothing.
 
@@ -295,12 +293,6 @@ type PasskeyRow struct {
 	LastUsed string // a day, or never
 }
 
-// Viewer is the logged-in user, for the page header.
-type Viewer struct {
-	Username string
-	Admin    bool // show the link to the user pages; the panel still checks
-}
-
 // UsersPage is the admins' user list.
 type UsersPage struct {
 	Users    []UserRow
@@ -461,19 +453,6 @@ type OlderRestore struct {
 type ServerChoice struct {
 	ID, Name string
 	Chosen   bool
-}
-
-type viewerKey struct{}
-
-// WithViewer returns ctx with the logged-in user, for the header of any
-// page rendered with it.
-func WithViewer(ctx context.Context, v Viewer) context.Context {
-	return context.WithValue(ctx, viewerKey{}, v)
-}
-
-func viewerFrom(ctx context.Context) (Viewer, bool) {
-	v, ok := ctx.Value(viewerKey{}).(Viewer)
-	return v, ok
 }
 
 // LoginPage is the login form.

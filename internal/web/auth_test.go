@@ -355,7 +355,7 @@ func TestLogout(t *testing.T) {
 	}
 }
 
-func TestHeaderShowsUser(t *testing.T) {
+func TestSidebarShowsUser(t *testing.T) {
 	rec, _ := request(handlerWith(&fakeAccounts{}), "GET", "/", goodToken, nil, nil)
 	wantBody(t, rec.Body.String(), `data-testid="account"`, ">alice<", `action="/logout"`)
 }

@@ -65,9 +65,6 @@ func TestProvidersPage(t *testing.T) {
 		t.Error("the plain page shows a notice or a problem")
 	}
 
-	users, _ := request(handlerWith(&fakeAccounts{}), "GET", "/admin/users", goodToken, nil, nil)
-	wantBody(t, users.Body.String(), `<a href="/admin/providers">`)
-
 	rec, logs := request(handlerWith(&fakeAccounts{providersErr: errors.New("on fire")}), "GET", "/admin/providers", goodToken, nil, nil)
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "fire") || !strings.Contains(logs, "fire") {
 		t.Errorf("without the list: %d, log %q; want 500 and the cause in the log only", rec.Code, logs)

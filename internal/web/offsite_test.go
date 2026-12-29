@@ -136,8 +136,6 @@ func TestOffsitePage(t *testing.T) {
 	if rec.Code != http.StatusOK || strings.Contains(body, "/admin/offsite/change") || strings.Contains(body, "/admin/offsite/remove") {
 		t.Errorf("without a storage: %d, and the page offers to change it", rec.Code)
 	}
-	users, _ := request(handlerWith(&fakeAccounts{}), "GET", "/admin/users", goodToken, nil, nil)
-	wantBody(t, users.Body.String(), `<a href="/admin/offsite">`)
 }
 
 func TestLastCopy(t *testing.T) {

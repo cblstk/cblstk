@@ -111,8 +111,7 @@ func (a *auth) require(next http.Handler) http.Handler {
 
 // withSession is r with s, its live session, for handlers and pages.
 func withSession(r *http.Request, s panel.Session) *http.Request {
-	ctx := context.WithValue(r.Context(), sessionKey{}, s)
-	return r.WithContext(templates.WithViewer(ctx, templates.Viewer{Username: s.User.Username, Admin: s.User.Admin}))
+	return r.WithContext(context.WithValue(r.Context(), sessionKey{}, s))
 }
 
 // session looks up the session r's cookie names.

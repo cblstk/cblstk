@@ -90,18 +90,6 @@ func TestAdminUsersPage(t *testing.T) {
 	}
 }
 
-func TestHeaderLinksUsersForAdmins(t *testing.T) {
-	for _, tt := range []struct {
-		token string
-		want  bool
-	}{{token: goodToken, want: true}, {token: bobToken, want: false}} {
-		rec, _ := request(handlerWith(&fakeAccounts{}), "GET", "/", tt.token, nil, nil)
-		if got := strings.Contains(rec.Body.String(), `<a href="/admin/users">Users</a>`); got != tt.want {
-			t.Errorf("token %s: Users link = %v, want %v", tt.token, got, tt.want)
-		}
-	}
-}
-
 // TestAdminActions checks each change: what reaches the panel, as whom,
 // the status and what the page then says.
 func TestAdminActions(t *testing.T) {

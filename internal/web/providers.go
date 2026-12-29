@@ -30,6 +30,7 @@ type providers struct {
 	accounts Accounts
 	log      *slog.Logger
 	site     Site
+	frame    frame
 }
 
 func (p *providers) register(private *http.ServeMux) {
@@ -127,7 +128,7 @@ func (p *providers) render(w http.ResponseWriter, r *http.Request, notice string
 		}
 		page.Providers = append(page.Providers, row)
 	}
-	render(w, r, p.log, status, templates.Providers(page))
+	p.frame.page(w, r, status, templates.Providers(page))
 }
 
 func linkCount(n int) string {

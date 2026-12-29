@@ -5,7 +5,6 @@ package templates
 // that loader.
 templ NewServer(page NewServerPage) {
 	@Layout("New server - Cobblestack", nil) {
-		<p><a href="/">All servers</a></p>
 		<h1>New server</h1>
 		<section class="settings" data-testid="new-server">
 			if len(page.Problems) > 0 {

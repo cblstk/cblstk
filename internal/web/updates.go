@@ -23,7 +23,7 @@ func (p *pages) contentUpdates(w http.ResponseWriter, r *http.Request) {
 		page.Empty = ""
 		status, page.Error = p.contentError(a.srv, "look up what is newer", err)
 	}
-	render(w, r, p.log, status, templates.Updates(page))
+	p.frame.page(w, r, status, templates.Updates(page))
 }
 
 func (a contentAsk) updatesPage(list []panel.Change) templates.UpdatesPage {

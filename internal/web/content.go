@@ -400,7 +400,7 @@ func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int
 		page.Results = &templates.ResultsView{Pending: contentURL(a.srv.ID, "/results", a.kind, nil)}
 	}
 	if a.kind == modrinth.Modpack {
-		render(w, r, p.log, status, templates.Modpacks(page))
+		p.frame.page(w, r, status, templates.Modpacks(page))
 		return
 	}
 	page.Server, page.Running = templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, a.srv.State.Active()
@@ -422,7 +422,7 @@ func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int
 		page.Error, list.Empty = strings.TrimSpace(page.Error+" "+message), ""
 	}
 	page.List = list
-	render(w, r, p.log, status, templates.Content(page))
+	p.frame.page(w, r, status, templates.Content(page))
 }
 
 // contentTabs lead to srv's content of each kind, and to its modpack if it is

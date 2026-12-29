@@ -1,0 +1,104 @@
+package templates
+
+// sidebar leads to every page. On a phone the same element is a popover that the
+// button in the bar above the page opens: that needs no JavaScript, closes with
+// Escape and gives the focus back. theme.js folds it, and filters the servers.
+templ sidebar(s Sidebar) {
+	<header class="bar menu-bar">
+		@brand()
+		<button type="button" popovertarget="sidebar" data-testid="menu">
+			@icon(IconMenu)
+			Menu
+		</button>
+	</header>
+	<nav id="sidebar" class="sidebar" popover="auto" aria-label="Pages">
+		<div class="sidebar-top">
+			@brand()
+			<button type="button" class="menu-close" popovertarget="sidebar" popovertargetaction="hide" data-testid="menu-close">
+				@icon(IconRefuse)
+				Close
+			</button>
+		</div>
+		@place(s.Home)
+		if s.Problem != "" {
+			<p class="warning" data-testid="sidebar-problem">{ s.Problem }</p>
+		}
+		if s.Many {
+			<input type="search" class="server-filter" data-server-filter data-testid="server-filter" aria-label="Filter the servers" placeholder="Filter" autocomplete="off"/>
+		}
+		if len(s.Servers) > 0 {
+			<ul
+				class={ "servers", templ.KV("many", s.Many) }
+				aria-label="Servers"
+				hx-get="/servers/states"
+				hx-trigger="every 5s, server-state from:body"
+				hx-swap="none"
+			>
+				for _, server := range s.Servers {
+					<li data-testid="sidebar-server" data-server={ server.Label }>
+						<a href={ templ.URL(server.URL) } title={ server.Label } { current(server.Tab)... }>
+							<span class="name">{ server.Label }</span>
+							@sidebarState(server.State, nil)
+						</a>
+					</li>
+				}
+			</ul>
+		}
+		if s.New != nil {
+			@place(*s.New)
+		}
+		if len(s.Admin) > 0 {
+			<ul class="admin" aria-label="Admin">
+				for _, p := range s.Admin {
+					<li>
+						@place(p)
+					</li>
+				}
+			</ul>
+		}
+		<div class="admin" data-testid="account">
+			<a href={ templ.URL(s.Account.URL) } { current(s.Account.Tab)... }>
+				@icon(s.Account.Icon)
+				<span>{ s.Account.Label } <span class="username">{ s.Username }</span></span>
+			</a>
+			<form method="post" action="/logout">
+				<button type="submit">
+					@icon(IconLogOut)
+					Log out
+				</button>
+			</form>
+		</div>
+		<div class="sidebar-end">
+			@themeButton()
+			<button type="button" class="fold" data-sidebar-button>
+				<span class="fold-in">
+					@icon(IconCollapse)
+					Collapse
+				</span>
+				<span class="fold-out">
+					@icon(IconExpand)
+					Expand
+				</span>
+			</button>
+		</div>
+	</nav>
+}
+
+templ place(p Place) {
+	<a href={ templ.URL(p.URL) } { current(p.Tab)... }>
+		@icon(p.Icon)
+		<span>{ p.Label }</span>
+	</a>
+}
+
+// SidebarStates are the states of the servers in the sidebar as they are now:
+// htmx puts each in the place of the one that is there.
+templ SidebarStates(list []SidebarState) {
+	for _, s := range list {
+		@sidebarState(s, templ.Attributes{"hx-swap-oob": "true"})
+	}
+}
+
+templ sidebarState(s SidebarState, more templ.Attributes) {
+	<span id={ s.ID } class={ "state", s.Class } data-testid="sidebar-state" { more... }>{ s.Label }</span>
+}

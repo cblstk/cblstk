@@ -1,37 +1,62 @@
-// The theme: auto (the system's), light or dark, as this browser was last
-// told. It is loaded in the head without defer, so that it is set before the page
-// is painted. Where the browser blocks storage, it lasts until the page is left.
+// What this browser was last told about the look of the panel: the theme, which is
+// auto (the system's), light or dark, and if the sidebar is folded. It is loaded in
+// the head without defer, so that both are set before the page is painted. Where the
+// browser blocks storage, they last until the page is left.
 "use strict";
 
 (() => {
-	const themes = ["auto", "light", "dark"];
 	const root = document.documentElement;
 
-	const load = () => {
+	const load = (name) => {
 		try {
-			return localStorage.getItem("theme");
+			return localStorage.getItem(name);
 		} catch {
 			return null;
 		}
 	};
-	const save = (theme) => {
+	const save = (name, value) => {
 		try {
-			localStorage.setItem("theme", theme);
+			localStorage.setItem(name, value);
 		} catch {
 			// it lasts until the page is left
 		}
 	};
 
-	const saved = load();
-	root.dataset.theme = themes.includes(saved) ? saved : themes[0];
+	// A button with data-<name>-button goes to the next of values. cblstk.css
+	// shows the words of the one that is set, and what follows from it.
+	const choice = (name, values) => {
+		const saved = load(name);
+		root.dataset[name] = values.includes(saved) ? saved : values[0];
+		document.addEventListener("click", (event) => {
+			if (!event.target.closest(`[data-${name}-button]`)) {
+				return;
+			}
+			const next = values[(values.indexOf(root.dataset[name]) + 1) % values.length];
+			root.dataset[name] = next;
+			save(name, next);
+		});
+	};
+	choice("theme", ["auto", "light", "dark"]);
+	choice("sidebar", ["wide", "small"]);
 
-	// cblstk.css shows the words of the theme that is set.
-	document.addEventListener("click", (event) => {
-		if (!event.target.closest("[data-theme-button]")) {
+	// The filter shows the servers whose name has what is typed.
+	document.addEventListener("input", (event) => {
+		if (!event.target.matches("[data-server-filter]")) {
 			return;
 		}
-		const next = themes[(themes.indexOf(root.dataset.theme) + 1) % themes.length];
-		root.dataset.theme = next;
-		save(next);
+		const words = event.target.value.trim().toLowerCase();
+		for (const server of document.querySelectorAll("[data-server]")) {
+			server.hidden = !server.dataset.server.includes(words);
+		}
+	});
+
+	// Among many servers, the one that is open is in sight.
+	const showCurrent = () => document.querySelector(".servers [aria-current]")?.scrollIntoView({ block: "nearest" });
+	document.addEventListener("DOMContentLoaded", () => {
+		showCurrent();
+		const sidebar = document.getElementById("sidebar");
+		sidebar?.addEventListener("toggle", showCurrent);
+		// The menu of a phone that is turned on its side: the sidebar is there anyway.
+		matchMedia("(min-width: 48rem)").addEventListener("change", (wide) => wide.matches && sidebar?.hidePopover());
 	});
 })();

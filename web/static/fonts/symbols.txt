@@ -4,6 +4,8 @@ U+F0009 # nf-md-account_circle
 U+F006F # nf-md-backup_restore
 U+F009A # nf-md-bell
 U+F012C # nf-md-check
+U+F013D # nf-md-chevron_double_left
+U+F013E # nf-md-chevron_double_right
 U+F0156 # nf-md-close
 U+F0167 # nf-md-cloud_upload
 U+F018D # nf-md-console
@@ -20,6 +22,7 @@ U+F033A # nf-md-link_variant_off
 U+F0342 # nf-md-login
 U+F0343 # nf-md-logout
 U+F0349 # nf-md-magnify
+U+F035C # nf-md-menu
 U+F040A # nf-md-play
 U+F0415 # nf-md-plus
 U+F0431 # nf-md-puzzle

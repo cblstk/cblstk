@@ -79,7 +79,7 @@ func (p *pages) renderProperties(w http.ResponseWriter, r *http.Request, status 
 		readStatus, message := p.fileError(srv, "read the settings", err)
 		status = max(status, readStatus)
 		page.Problems = append(page.Problems, message)
-		render(w, r, p.log, status, templates.Properties(page))
+		p.frame.page(w, r, status, templates.Properties(page))
 		return
 	}
 	page.Sum, page.New = ps.Sum, ps.New
@@ -95,7 +95,7 @@ func (p *pages) renderProperties(w http.ResponseWriter, r *http.Request, status 
 		}
 		page.Fields = append(page.Fields, propertyField(f))
 	}
-	render(w, r, p.log, status, templates.Properties(page))
+	p.frame.page(w, r, status, templates.Properties(page))
 }
 
 // propertyLabels names the choices that don't name themselves.

@@ -21,6 +21,7 @@ type account struct {
 	accounts Accounts
 	log      *slog.Logger
 	site     Site
+	frame    frame
 }
 
 func (a *account) register(private *http.ServeMux) {
@@ -152,7 +153,7 @@ func (a *account) render(w http.ResponseWriter, r *http.Request, status int, pag
 		// New codes can't be shown again: a failure must not take their place.
 		a.log.Error("account page", "err", err)
 	}
-	render(w, r, a.log, status, templates.Account(page))
+	a.frame.page(w, r, status, templates.Account(page))
 }
 
 // load fills in what every account page shows: the recovery codes left, the

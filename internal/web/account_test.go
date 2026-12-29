@@ -106,11 +106,6 @@ func TestAccountPage(t *testing.T) {
 	}
 }
 
-func TestHeaderLinksTheAccountPage(t *testing.T) {
-	rec, _ := request(handlerWith(&fakeAccounts{}), "GET", "/", goodToken, nil, nil)
-	wantBody(t, rec.Body.String(), `<a href="/account">Account</a>`)
-}
-
 // TestAccountChanges checks each form's answers: what reaches the panel,
 // the status and what the page then says.
 func TestAccountChanges(t *testing.T) {

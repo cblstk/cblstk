@@ -208,7 +208,7 @@ func (p *pages) renderNewServer(w http.ResponseWriter, r *http.Request, status i
 		if len(page.Problems) == 0 && len(problems) > 0 {
 			status, page.Problems = packStatus, problems
 		}
-		render(w, r, p.log, status, templates.NewServer(page))
+		p.frame.page(w, r, status, templates.NewServer(page))
 		return
 	}
 	software, ok := p.software(w, r, b.loader, form.Get(fieldVersion))
@@ -220,7 +220,7 @@ func (p *pages) renderNewServer(w http.ResponseWriter, r *http.Request, status i
 	for _, l := range loaders.All() {
 		page.Loaders = append(page.Loaders, templates.Option{Value: string(l), Label: loaderLabels[l], Selected: l == b.loader})
 	}
-	render(w, r, p.log, status, templates.NewServer(page))
+	p.frame.page(w, r, status, templates.NewServer(page))
 }
 
 // packView says what a server made of version runs. If that can't be, the

@@ -118,12 +118,14 @@ type pages struct {
 	accounts Accounts
 	auth     *auth
 	log      *slog.Logger
+	frame    frame
 	recheck  time.Duration // how often an open console checks its session and access
 }
 
 func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", p.serverList)
 	mux.HandleFunc("POST "+releaseCheckURL, p.setReleaseCheck)
+	mux.HandleFunc("GET /servers/states", p.serverStates)
 	mux.HandleFunc("GET /servers/new", p.newServer)
 	mux.HandleFunc("GET /servers/new/versions", p.newServerVersions)
 	mux.HandleFunc("GET "+packsURL, p.serverContent)
@@ -202,7 +204,7 @@ func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
 	if on, ok := p.panel.ChecksReleases(actor(r)); ok {
 		page.ReleaseCheck = releaseCheckView(on)
 	}
-	p.render(w, r, templates.ServerList(page))
+	p.frame.page(w, r, http.StatusOK, templates.ServerList(page))
 }
 
 func newReleaseView(n panel.NewRelease) *templates.NewReleaseView {
@@ -283,7 +285,7 @@ func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int,
 	if panel.Can(by, srv.Role, panel.RoleOwner) && !p.ownerSections(w, r, srv, notes, &page) {
 		return
 	}
-	render(w, r, p.log, status, templates.Server(page))
+	p.frame.page(w, r, status, templates.Server(page))
 }
 
 // ownerSections adds to page what only srv's owners and admins see, each

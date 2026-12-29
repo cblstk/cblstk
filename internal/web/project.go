@@ -70,7 +70,7 @@ func (p *pages) offerContent(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Target") != "offer" { // or else another version was chosen: the rest is there
 		page.About = p.about(r, a, project, tab)
 	}
-	p.render(w, r, templates.Offer(page))
+	p.frame.page(w, r, http.StatusOK, templates.Offer(page))
 }
 
 // projectURL is the address of project's page on a's server. more can name a

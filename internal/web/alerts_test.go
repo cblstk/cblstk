@@ -129,8 +129,6 @@ func TestAlertsPage(t *testing.T) {
 
 	rec, _ = serve(demoPanel(), "GET", "/admin/alerts", false)
 	wantBody(t, rec.Body.String(), "Alerts go nowhere yet.")
-	users, _ := request(handlerWith(&fakeAccounts{}), "GET", "/admin/users", goodToken, nil, nil)
-	wantBody(t, users.Body.String(), `<a href="/admin/alerts">`)
 
 	broken := demoPanel()
 	broken.targetsErr = errors.New("on fire")

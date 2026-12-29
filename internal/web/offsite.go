@@ -56,6 +56,7 @@ var errPassphrases = errors.New("the two passphrases are not the same")
 type offsites struct {
 	panel Panel
 	log   *slog.Logger
+	frame frame
 }
 
 func (o *offsites) register(private *http.ServeMux) {
@@ -259,7 +260,7 @@ func (o *offsites) render(w http.ResponseWriter, r *http.Request, page templates
 		page.Keep.Value = strconv.Itoa(target.Keep)
 	}
 	page.MinPassphrase, page.MaxPassphrase = strconv.Itoa(panel.MinPassphrase), strconv.Itoa(panel.MaxPassphrase)
-	render(w, r, o.log, status, templates.Offsite(page))
+	o.frame.page(w, r, status, templates.Offsite(page))
 }
 
 // offsiteError is the status and message for what err refused; ok is false if
@@ -379,7 +380,7 @@ func (o *offsites) renderOlder(w http.ResponseWriter, r *http.Request, page temp
 		}
 		page.Notice = ""
 	}
-	render(w, r, o.log, status, templates.OlderCopies(page))
+	o.frame.page(w, r, status, templates.OlderCopies(page))
 }
 
 // olderRows returns the rows of the copies in list, and the size of them all.

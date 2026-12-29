@@ -85,12 +85,6 @@ type PackUpdateView struct {
 	Backup     bool     // back up first is ticked
 }
 
-// Tab is a link to one of several pages, one of which is shown.
-type Tab struct {
-	Link
-	Current bool
-}
-
 // ContentTaskView is what the node is doing with a server's files.
 type ContentTaskView struct {
 	URL    string // GET: a fresh ContentTaskView, every 2 s while Task is set

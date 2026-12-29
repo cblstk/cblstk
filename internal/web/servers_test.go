@@ -30,6 +30,7 @@ import (
 // decides nothing: tests set the panel's answers.
 type fakePanel struct {
 	servers  []panel.Server
+	lists    int         // how often Servers was asked
 	listErr  error       // returned by Servers and Server when set
 	actErr   error       // returned by Start and Stop when set
 	gone     atomic.Bool // Server finds no server, as after a revoke
@@ -143,6 +144,9 @@ func (f *fakePanel) askedBy(by panel.Actor) bool {
 
 func (f *fakePanel) Servers(_ context.Context, by panel.Actor) ([]panel.Server, error) {
 	f.saw(by)
+	f.mu.Lock()
+	f.lists++
+	f.mu.Unlock()
 	return f.servers, f.listErr
 }
 

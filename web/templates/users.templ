@@ -5,9 +5,6 @@ package templates
 templ Users(page UsersPage) {
 	@Layout("Users - Cobblestack", nil) {
 		<h1>Users</h1>
-		<p><a href="/admin/providers">Login providers</a>: let users log in with Forgejo, Codeberg or Nextcloud.</p>
-		<p><a href="/admin/alerts">Alerts</a>: be told when a server crashes or a backup fails.</p>
-		<p><a href="/admin/offsite">Off-site backups</a>: copy every backup to storage elsewhere, encrypted.</p>
 		if page.Notice != "" {
 			<p class="notice" role="status" data-testid="admin-notice">
 				{ page.Notice }

@@ -126,7 +126,7 @@ func (p *pages) renderFiles(w http.ResponseWriter, r *http.Request, status int, 
 		status = max(status, listStatus)
 		page.Error, page.Empty = strings.TrimSpace(page.Error+" "+message), ""
 	}
-	render(w, r, p.log, status, templates.Files(page))
+	p.frame.page(w, r, status, templates.Files(page))
 }
 
 func filesPage(srv panel.Server, dir nodeapi.FilePath, l nodeapi.FileList, note filesNote) templates.FilesPage {
@@ -219,7 +219,7 @@ func (p *pages) editFile(w http.ResponseWriter, r *http.Request) {
 		p.renderFiles(w, r, status, srv, name.Dir(), filesNote{err: message})
 		return
 	}
-	p.render(w, r, templates.FileEdit(editPage(srv, name, t)))
+	p.frame.page(w, r, http.StatusOK, templates.FileEdit(editPage(srv, name, t)))
 }
 
 func editPage(srv panel.Server, name nodeapi.FilePath, t panel.Text) templates.FileEditPage {
@@ -253,7 +253,7 @@ func (p *pages) saveFile(w http.ResponseWriter, r *http.Request) {
 			page.Error += " Your text is still here: copy what you need."
 			page.AgainURL = filesURL(srv.ID, "/edit", name)
 		}
-		render(w, r, p.log, status, templates.FileEdit(page))
+		p.frame.page(w, r, status, templates.FileEdit(page))
 		return
 	}
 	p.renderFiles(w, r, http.StatusOK, srv, name.Dir(), filesNote{notice: "Saved " + name.String() + "."})
@@ -268,7 +268,7 @@ func (p *pages) fileItem(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	p.render(w, r, templates.FileItem(templates.FileItemPage{
+	p.frame.page(w, r, http.StatusOK, templates.FileItem(templates.FileItemPage{
 		Server: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, Folder: folderLink(srv, name.Dir()), Path: name.String(),
 		MoveURL: filesURL(srv.ID, "/move", nodeapi.FilePath{}), RemoveURL: filesURL(srv.ID, "/remove", nodeapi.FilePath{}),
 	}))

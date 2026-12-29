@@ -38,6 +38,7 @@ const deliveryTime = "2006-01-02 15:04 UTC"
 type alerts struct {
 	panel Panel
 	log   *slog.Logger
+	frame frame
 }
 
 func (a *alerts) register(private *http.ServeMux) {
@@ -141,7 +142,7 @@ func (a *alerts) render(w http.ResponseWriter, r *http.Request, page templates.A
 		fail(w, r, a.log, err)
 		return
 	}
-	render(w, r, a.log, status, templates.Alerts(page))
+	a.frame.page(w, r, status, templates.Alerts(page))
 }
 
 // list puts on page where alerts go, and the key that a browser needs to become

@@ -18,6 +18,7 @@ import (
 type admin struct {
 	accounts Accounts
 	log      *slog.Logger
+	frame    frame
 }
 
 // userAction is a change an admin can make to a user from the list.
@@ -121,7 +122,7 @@ func (a *admin) render(w http.ResponseWriter, r *http.Request, status int, page 
 	if id != 0 {
 		page.Notice = fmt.Sprintf(page.Notice, who)
 	}
-	render(w, r, a.log, status, templates.Users(page))
+	a.frame.page(w, r, status, templates.Users(page))
 }
 
 // adminError is the status and message for a change that broke one of the

@@ -128,7 +128,7 @@ func (p *pages) renderModpack(w http.ResponseWriter, r *http.Request, status int
 	if r.Header.Get("HX-Request") == "true" {
 		status = http.StatusOK // or htmx would drop it
 	}
-	render(w, r, p.log, status, templates.Modpack(page))
+	p.frame.page(w, r, status, templates.Modpack(page))
 }
 
 // packUpdate adds to v what a server that has the modpack have can be updated
