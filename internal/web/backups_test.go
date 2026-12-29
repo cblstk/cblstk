@@ -376,28 +376,26 @@ func TestBackupDownload(t *testing.T) {
 	}
 }
 
-func TestServerPage_Backups(t *testing.T) {
+func TestBackups_ByRole(t *testing.T) {
 	tests := []struct {
-		role        panel.Role
-		wantSection bool
-		wantOwner   bool
+		role      panel.Role
+		wantOwner bool
 	}{
-		{role: panel.RoleViewer},
-		{role: panel.RoleOperator, wantSection: true},
-		{role: panel.RoleOwner, wantSection: true, wantOwner: true},
+		{role: panel.RoleOperator},
+		{role: panel.RoleOwner, wantOwner: true},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.role), func(t *testing.T) {
 			p := demoPanel()
 			p.servers[0].Role = tt.role
 			p.backups = twoBackups()
-			rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1", false)
+			rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/backups", false)
 			body := rec.Body.String()
-			if got := strings.Contains(body, `id="server-backups"`); got != tt.wantSection {
-				t.Errorf("backups shown = %t, want %t", got, tt.wantSection)
-			}
 			if got := strings.Contains(body, `data-testid="backup-download"`); got != tt.wantOwner {
 				t.Errorf("downloads shown = %t, want %t", got, tt.wantOwner)
+			}
+			if got := strings.Contains(body, `data-testid="backup-schedule"`); got != tt.wantOwner {
+				t.Errorf("schedule shown = %t, want %t", got, tt.wantOwner)
 			}
 		})
 	}

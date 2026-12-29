@@ -62,10 +62,34 @@ templ newRelease(v NewReleaseView) {
 	</div>
 }
 
-// Server is the page of one server: its details and its state block.
-templ Server(page ServerPage) {
-	@Layout(page.Name+" - Cobblestack", consoleAssets()) {
-		<h1 data-testid="server-name">{ page.Name }</h1>
+// serverLayout is the frame of every page of a server. On a phone the tabs are
+// above the page too: the sidebar, which has them, is closed there.
+templ serverLayout(title string, s ServerHead, head templ.Component) {
+	@Layout(title+" - Cobblestack", head) {
+		<div class="server-head">
+			<h1 data-testid="server-name">{ s.Label }</h1>
+			@State(s.State)
+		</div>
+		<nav class="tabs server-tabs" aria-label="Pages of this server" data-testid="server-tabs">
+			for _, t := range s.Tabs {
+				<a href={ templ.URL(t.URL) } { current(t.Tab)... }>{ t.Label }</a>
+			}
+		</nav>
+		{ children... }
+	}
+}
+
+// settingsParts leads to the parts of a server's settings.
+templ settingsParts(parts []Tab) {
+	<h2>Settings</h2>
+	<nav class="tabs" aria-label="Parts of the settings" data-testid="server-parts">
+		@tabLinks(parts)
+	</nav>
+}
+
+// Overview is the first page of a server: what it is, and its stats.
+templ Overview(page OverviewPage) {
+	@serverLayout(page.Server.Label, page.Server, nil) {
 		<dl class="details">
 			if page.Software != "" {
 				<dt>Software</dt>
@@ -80,59 +104,88 @@ templ Server(page ServerPage) {
 				<dd><code>{ page.Dir }</code></dd>
 			}
 		</dl>
-		if page.FilesURL != "" {
-			<p>
-				<a href={ templ.URL(page.PropsURL) } data-testid="properties-link">Properties</a> - <a href={ templ.URL(page.FilesURL) } data-testid="files-link">Files</a>
-				if page.Content.URL != "" {
-					{ " - " }
-					<a href={ templ.URL(page.Content.URL) } data-testid="content-link">{ page.Content.Label }</a>
-				}
-				if page.ModpackURL != "" {
-					{ " - " }
-					<a href={ templ.URL(page.ModpackURL) } data-testid="modpack-link">Modpack</a>
-				}
-			</p>
-		}
-		@State(page.State)
 		@Stats(page.Stats)
-		@console(page.ConsoleURL, page.CanCommand)
-		if page.Backups != nil {
-			@Backups(*page.Backups)
-		}
-		if page.Edit != nil {
-			@edit(*page.Edit)
-		}
-		if page.Settings != nil {
-			@settings(*page.Settings)
-		}
-		if page.Access != nil {
-			@access(*page.Access)
-		}
-		if page.Delete != nil {
-			@deleteServer(*page.Delete)
+	}
+}
+
+// Console is the tab with the console.
+templ Console(page ConsolePage) {
+	@serverLayout("Console of "+page.Server.Label, page.Server, consoleAssets()) {
+		@console(page.URL, page.CanCommand)
+	}
+}
+
+// BackupsTab is the tab with the backups, and for owners when they are made.
+templ BackupsTab(page BackupsPage) {
+	@serverLayout("Backups of "+page.Server.Label, page.Server, nil) {
+		@Backups(page.Backups)
+		if page.Schedule != nil {
+			@schedule(*page.Schedule, page.Copying)
 		}
 	}
 }
 
-// settings is the form for a server's sleep and backup settings.
-templ settings(v SettingsView) {
-	<section class="settings box" data-testid="server-settings">
-		<h2>Sleep and backups</h2>
-		if v.Notice != "" {
-			<p class="notice" role="status" data-testid="settings-notice">{ v.Notice }</p>
-		}
-		if len(v.Problems) > 0 {
-			<ul class="error" role="alert">
-				for _, problem := range v.Problems {
-					<li data-testid="settings-problem">{ problem }</li>
-				}
-			</ul>
-		}
+// ServerSettings is the part of a server's settings about the server itself.
+templ ServerSettings(page ServerSettingsPage) {
+	@serverLayout("Settings of "+page.Server.Label, page.Server, nil) {
+		@settingsParts(page.Parts)
+		@edit(page.Edit)
+		@sleep(page.Sleep)
+	}
+}
+
+// Access is the part of a server's settings about who may do what.
+templ Access(page AccessPage) {
+	@serverLayout("Access to "+page.Server.Label, page.Server, nil) {
+		@settingsParts(page.Parts)
+		@access(page.Access)
+	}
+}
+
+// Delete is the part of a server's settings that deletes it.
+templ Delete(page DeletePage) {
+	@serverLayout("Delete "+page.Server.Label, page.Server, nil) {
+		@settingsParts(page.Parts)
+		@deleteServer(page.Delete)
+	}
+}
+
+// settingsNotes says what the last change of name did, or why it was refused.
+templ settingsNotes(name string, v SettingsView) {
+	if v.Notice != "" {
+		<p class="notice" role="status" data-testid={ name + "-notice" }>{ v.Notice }</p>
+	}
+	if len(v.Problems) > 0 {
+		<ul class="error" role="alert">
+			for _, problem := range v.Problems {
+				<li data-testid={ name + "-problem" }>{ problem }</li>
+			}
+		</ul>
+	}
+}
+
+// sleep is the form for when a server sleeps.
+templ sleep(v SettingsView) {
+	<section class="settings box" data-testid="sleep-settings">
+		<h2>Sleep</h2>
+		@settingsNotes("sleep", v)
 		<form method="post" action={ templ.URL(v.URL) }>
 			<label>
 				Sleep after <span class="hint">(minutes with nobody on; 0 never)</span>
 				@settingInput("sleep_after_min", v.Sleep)
 			</label>
+			@saveButton()
+		</form>
+	</section>
+}
+
+// schedule is the form for when a server is backed up, and the button that turns
+// copying the backups off-site on and off.
+templ schedule(v SettingsView, copying *SwitchView) {
+	<section class="settings box" data-testid="backup-schedule">
+		<h2>Schedule</h2>
+		@settingsNotes("schedule", v)
+		<form method="post" action={ templ.URL(v.URL) }>
 			<label>
 				Back up every <span class="hint">(hours; 0 never)</span>
 				@settingInput("backup_every_h", v.Every)
@@ -141,21 +194,25 @@ templ settings(v SettingsView) {
 				Keep <span class="hint">(scheduled backups; manual ones stay until deleted)</span>
 				@settingInput("backup_keep", v.Keep)
 			</label>
-			<button type="submit" class="main">
-				@icon(IconSave)
-				Save
-			</button>
+			@saveButton()
 		</form>
-		if v.Copying != nil {
-			<form method="post" action={ templ.URL(v.Copying.URL) } data-testid="copying">
-				<p class="hint">{ v.Copying.Text }</p>
-				<button type="submit" name={ v.Copying.Field } value={ v.Copying.Value }>
-					@icon(v.Copying.Icon)
-					{ v.Copying.Button }
+		if copying != nil {
+			<form method="post" action={ templ.URL(copying.URL) } data-testid="copying">
+				<p class="hint">{ copying.Text }</p>
+				<button type="submit" name={ copying.Field } value={ copying.Value }>
+					@icon(copying.Icon)
+					{ copying.Button }
 				</button>
 			</form>
 		}
 	</section>
+}
+
+templ saveButton() {
+	<button type="submit" class="main">
+		@icon(IconSave)
+		Save
+	</button>
 }
 
 templ settingInput(name string, f SettingField) {
@@ -263,7 +320,7 @@ templ Backups(v BackupsView) {
 					@icon(IconRestore)
 					Restore
 				</button>
-				<a href={ templ.URL(v.PageURL) } hx-get={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">Cancel</a>
+				<a href={ templ.URL(v.URL) } hx-get={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">Cancel</a>
 			</form>
 		}
 		<form method="post" action={ templ.URL(v.URL) } hx-post={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">
@@ -361,9 +418,9 @@ templ console(url string, canCommand bool) {
 	</section>
 }
 
-// State is a server's state badge and its Start and Stop buttons. It
-// replaces itself with a fresh copy every 2 s and after every action. The
-// forms also work without JavaScript.
+// State is a server's state badge, its players and memory, and its Start and Stop
+// buttons. It replaces itself with a fresh copy every 2 s and after every action.
+// The forms also work without JavaScript.
 templ State(s StateView) {
 	<div
 		id="server-state"
@@ -374,24 +431,41 @@ templ State(s StateView) {
 		hx-swap="outerHTML"
 	>
 		@badge(s.Label, s.Class)
+		if s.Players != "" {
+			<span class="fact" data-testid="head-players">Players <strong>{ s.Players }</strong></span>
+		}
+		if s.Memory != "" {
+			<span class="fact" data-testid="head-memory">Memory <strong>{ s.Memory }</strong></span>
+		}
 		if s.Control {
-			<form method="post" action={ templ.URL(s.StartURL) } hx-post={ templ.URL(s.StartURL) } hx-target="#server-state" hx-swap="outerHTML">
-				<button type="submit" class="main" data-testid="start" disabled?={ !s.CanStart }>
-					@icon(IconStart)
-					Start
-				</button>
-			</form>
-			<form method="post" action={ templ.URL(s.StopURL) } hx-post={ templ.URL(s.StopURL) } hx-target="#server-state" hx-swap="outerHTML">
-				<button type="submit" data-testid="stop" disabled?={ !s.CanStop }>
-					@icon(IconStop)
-					Stop
-				</button>
-			</form>
+			<div class="state-buttons">
+				@stateButton(s.StartURL, "start", "Start", IconStart, s.CanStart)
+				@stateButton(s.StopURL, "stop", "Stop", IconStop, s.CanStop)
+			</div>
 		}
 		if s.Error != "" {
 			<p class="error" role="alert" data-testid="action-error">{ s.Error }</p>
 		}
 	</div>
+}
+
+// stateButton starts or stops a server. The head it is in is replaced every 2 s, and
+// htmx gives the focus back to an element with the same id, unless it is disabled:
+// so a button that can't be used only says so, and sends nothing.
+templ stateButton(url, name, label string, glyph Icon, can bool) {
+	<form method="post" action={ templ.URL(url) } hx-post={ templ.URL(url) } hx-target="#server-state" hx-swap="outerHTML">
+		if can {
+			<button type="submit" id={ "server-" + name } class="main" data-testid={ name }>
+				@icon(glyph)
+				{ label }
+			</button>
+		} else {
+			<button type="button" id={ "server-" + name } aria-disabled="true" data-testid={ name }>
+				@icon(glyph)
+				{ label }
+			</button>
+		}
+	</form>
 }
 
 // Stats is a server's stats, and its memory and players over the last

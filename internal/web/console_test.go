@@ -246,8 +246,8 @@ func TestConsoleRefusals(t *testing.T) {
 	}
 }
 
-func TestServerPageHasConsole(t *testing.T) {
-	rec, _ := serve(demoPanel(), http.MethodGet, "/servers/1", false)
+func TestConsolePage(t *testing.T) {
+	rec, _ := serve(demoPanel(), http.MethodGet, "/servers/1/console", false)
 	wantBody(t, rec.Body.String(),
 		`data-console-url="/servers/1/console"`,
 		`<script src="/static/vendor/xterm/xterm.js" defer></script>`,

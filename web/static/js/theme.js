@@ -51,7 +51,7 @@
 	});
 
 	// Among many servers, the one that is open is in sight.
-	const showCurrent = () => document.querySelector(".servers [aria-current]")?.scrollIntoView({ block: "nearest" });
+	const showCurrent = () => document.querySelector(".servers .open")?.scrollIntoView({ block: "nearest" });
 	document.addEventListener("DOMContentLoaded", () => {
 		showCurrent();
 		const sidebar = document.getElementById("sidebar");

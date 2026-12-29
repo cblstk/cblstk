@@ -23,43 +23,22 @@ func (f *fakePanel) SetSettings(ctx context.Context, by panel.Actor, id int64, s
 	return f.settingsErr
 }
 
-func TestSettingsSection_ByRole(t *testing.T) {
-	tests := []struct {
-		name      string
-		giveToken string
-		giveRole  panel.Role
-		want      bool
-	}{
-		{name: "admin", giveToken: goodToken, want: true},
-		{name: "owner", giveToken: bobToken, giveRole: panel.RoleOwner, want: true},
-		{name: "operator", giveToken: bobToken, giveRole: panel.RoleOperator, want: false},
-		{name: "viewer", giveToken: bobToken, giveRole: panel.RoleViewer, want: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			p := demoPanel()
-			p.servers[0].Role = tt.giveRole
-			p.servers[0].Settings = panel.ServerSettings{SleepAfterMin: 15, BackupEveryH: 6, BackupKeep: 3}
-			rec, _ := serveAs(tt.giveToken, p, http.MethodGet, "/servers/1", false)
-			body := rec.Body.String()
-			if got := strings.Contains(body, `data-testid="server-settings"`); got != tt.want {
-				t.Fatalf("settings shown = %v, want %v", got, tt.want)
-			}
-			if tt.want {
-				wantBody(t, body,
-					`action="/servers/1/settings"`,
-					`name="sleep_after_min" min="0" max="1440" value="15"`,
-					`name="backup_every_h" min="0" max="168" value="6"`,
-					`name="backup_keep" min="1" max="100" value="3"`,
-				)
-			}
-		})
+// TestSettingsForms checks that each form shows what is stored, with its bounds.
+func TestSettingsForms(t *testing.T) {
+	p := demoPanel()
+	p.servers[0].Settings = panel.ServerSettings{SleepAfterMin: 15, BackupEveryH: 6, BackupKeep: 3}
+	for path, want := range map[string][]string{
+		"/servers/1/settings": {`name="sleep_after_min" min="0" max="1440" value="15"`},
+		"/servers/1/backups":  {`name="backup_every_h" min="0" max="168" value="6"`, `name="backup_keep" min="1" max="100" value="3"`},
+	} {
+		rec, _ := serve(p, http.MethodGet, path, false)
+		wantBody(t, rec.Body.String(), append(want, `action="/servers/1/settings"`)...)
 	}
 }
 
 func TestSettingsChanges(t *testing.T) {
 	good := url.Values{"sleep_after_min": {"10"}, "backup_every_h": {"6"}, "backup_keep": {"3"}}
-	bad := url.Values{"sleep_after_min": {"2000"}, "backup_every_h": {"six"}, "backup_keep": {"3"}}
+	bad := url.Values{"backup_every_h": {"six"}, "backup_keep": {"1000"}}
 	tests := []struct {
 		name         string
 		giveToken    string
@@ -73,18 +52,22 @@ func TestSettingsChanges(t *testing.T) {
 		{
 			name: "saved", giveToken: bobToken, giveRole: panel.RoleOwner, giveForm: good,
 			wantCode: http.StatusOK, wantSettings: "[sleep after 10 min, back up every 6 h, keep 3]",
-			wantBody: []string{`data-testid="settings-notice">Saved.</p>`},
+			wantBody: []string{`data-testid="sleep-notice">Saved.</p>`},
 		},
 		{
 			name: "bad values", giveToken: goodToken, giveForm: bad,
 			wantCode: http.StatusBadRequest, wantSettings: "[]",
 			wantBody: []string{
-				`data-testid="settings-problem">Sleep after must be`, `data-testid="settings-problem">Back up every must be`,
-				`name="sleep_after_min" min="0" max="1440" value="2000"`, `name="backup_every_h" min="0" max="168" value="six"`,
+				`data-testid="schedule-problem">Back up every must be`, `data-testid="schedule-problem">Keep must be`,
+				`name="backup_every_h" min="0" max="168" value="six"`, `name="backup_keep" min="1" max="100" value="1000"`,
 			},
 		},
 		{
 			name: "not an owner", giveToken: bobToken, giveRole: panel.RoleOperator, giveForm: good,
+			wantCode: http.StatusForbidden, wantSettings: "[]",
+		},
+		{
+			name: "no owner any more", giveToken: bobToken, giveRole: panel.RoleOwner, giveForm: good,
 			giveErr: fmt.Errorf("server 1: %w", panel.ErrForbidden), wantCode: http.StatusForbidden, wantSettings: "[sleep after 10 min, back up every 6 h, keep 3]",
 		},
 		{
@@ -117,7 +100,7 @@ func TestSettingsChanges(t *testing.T) {
 				t.Errorf("panel asked to store %s, want %s", got, tt.wantSettings)
 			}
 			body := rec.Body.String()
-			if page := strings.Contains(body, `data-testid="server-settings"`); page != (len(tt.wantBody) > 0) {
+			if page := strings.Contains(body, "<html"); page != (len(tt.wantBody) > 0) {
 				t.Errorf("settings shown = %v, want %v", page, len(tt.wantBody) > 0)
 			}
 			wantBody(t, body, tt.wantBody...)
@@ -136,7 +119,6 @@ func TestSettingsChanges_Refused(t *testing.T) {
 		wantCode                  int
 	}{
 		{name: "bad id", method: "POST", path: "/servers/x/settings", token: goodToken, form: good, wantCode: http.StatusNotFound},
-		{name: "GET", method: "GET", path: "/servers/1/settings", token: goodToken, wantCode: http.StatusMethodNotAllowed},
 		{name: "no session", method: "POST", path: "/servers/1/settings", form: good, wantCode: http.StatusSeeOther},
 		{name: "oversized form", method: "POST", path: "/servers/1/settings", token: goodToken, form: url.Values{"backup_keep": {strings.Repeat("1", maxForm)}}, wantCode: http.StatusBadRequest},
 	} {

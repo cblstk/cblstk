@@ -270,12 +270,7 @@ func TestFileRoutes_ByRole(t *testing.T) {
 			}
 		})
 	}
-	for _, role := range []panel.Role{panel.RoleOwner, panel.RoleOperator} {
-		rec, _ := serveAs(bobToken, fabricPanel(role), http.MethodGet, "/servers/1", false)
-		if got := strings.Contains(rec.Body.String(), `data-testid="files-link"`); got != (role == panel.RoleOwner) {
-			t.Errorf("%s sees the files link: %t", role, got)
-		}
-	}
+
 }
 
 func TestFileRoutesRefuseABadPath(t *testing.T) {

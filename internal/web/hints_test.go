@@ -18,10 +18,10 @@ func TestHints(t *testing.T) {
 			"(empty: cblstk logs in with a key of its own)",
 			"(Nextcloud: https://cloud.example.com/remote.php/dav/files/your-name/folder)", "(an app password, from Nextcloud's settings, Security)",
 		},
-		"/admin/alerts":    {"(from @BotFather)", `name="address" value="https://ntfy.sh/"`, "(add the topic's name, or use your own server's address)"},
-		"/admin/providers": {"(from the application you made there)", "(from the same place; it is not shown again)"},
-		"/servers/new":     {"(what the server runs on; mods need Fabric, Forge or NeoForge, plugins need Paper)", "(MB for Java; the whole server takes about a quarter more, at least 512)", "(where players connect; each server needs its own)"},
-		"/servers/1":       {"(of someone who has an account here)"},
+		"/admin/alerts":     {"(from @BotFather)", `name="address" value="https://ntfy.sh/"`, "(add the topic's name, or use your own server's address)"},
+		"/admin/providers":  {"(from the application you made there)", "(from the same place; it is not shown again)"},
+		"/servers/new":      {"(what the server runs on; mods need Fabric, Forge or NeoForge, plugins need Paper)", "(MB for Java; the whole server takes about a quarter more, at least 512)", "(where players connect; each server needs its own)"},
+		"/servers/1/access": {"(of someone who has an account here)"},
 	} {
 		t.Run(path, func(t *testing.T) {
 			rec, _ := serve(offsitePanel(), http.MethodGet, path, false)

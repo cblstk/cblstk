@@ -10,6 +10,7 @@ import (
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
 const (
@@ -19,6 +20,22 @@ const (
 	// writeTimeout bounds one write to a browser that stopped reading.
 	writeTimeout = 10 * time.Second
 )
+
+// serverConsole is the console's page, and for a browser that asks for a WebSocket
+// at the same address, the console itself.
+func (p *pages) serverConsole(w http.ResponseWriter, r *http.Request) {
+	if isWebSocket(r) {
+		p.console(w, r)
+		return
+	}
+	if srv, ok := p.server(w, r); ok {
+		p.frame.page(w, r, http.StatusOK, templates.Console(templates.ConsolePage{
+			Server: p.head(r, srv), URL: consoleURL(srv.ID), CanCommand: panel.Can(actor(r), srv.Role, panel.RoleOperator),
+		}))
+	}
+}
+
+func consoleURL(id int64) string { return serverURL(id) + "/console" }
 
 // console serves a server's console over a WebSocket. The browser gets the
 // recent output, then live output, as binary messages of raw bytes, and

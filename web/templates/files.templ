@@ -3,9 +3,8 @@ package templates
 // Files is the page of one folder of a server. Every form also works
 // without JavaScript.
 templ Files(page FilesPage) {
-	@Layout("Files of "+page.Server.Label+" - Cobblestack", nil) {
-		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
-		<h1>Files</h1>
+	@serverLayout("Files of "+page.Server.Label, page.Server, nil) {
+		<h2>Files</h2>
 		@filesNotes(page.Notice, page.Error)
 		<nav class="trail" aria-label="Folder" data-testid="files-trail">
 			for _, l := range page.Trail {
@@ -126,9 +125,9 @@ templ cleanUp(v CleanUpView) {
 // FileEdit is a text file in an editor. The line break before the content
 // is not part of it: a browser drops the first one in a textarea.
 templ FileEdit(page FileEditPage) {
-	@Layout(page.Path+" - Cobblestack", nil) {
-		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
-		<h1 data-testid="file-name">{ page.Path }</h1>
+	@serverLayout(page.Path, page.Server, nil) {
+		<p><a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
+		<h2 data-testid="file-name">{ page.Path }</h2>
 		if page.Error != "" {
 			<p class="error" role="alert" data-testid="files-error">
 				{ page.Error }
@@ -155,9 +154,9 @@ templ FileEdit(page FileEditPage) {
 
 // FileItem renames and deletes one file or folder.
 templ FileItem(page FileItemPage) {
-	@Layout(page.Path+" - Cobblestack", nil) {
-		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
-		<h1 data-testid="file-name">{ page.Path }</h1>
+	@serverLayout(page.Path, page.Server, nil) {
+		<p><a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
+		<h2 data-testid="file-name">{ page.Path }</h2>
 		<section class="settings box">
 			<h2>Rename or move</h2>
 			<form method="post" action={ templ.URL(page.MoveURL) } data-testid="file-move">

@@ -46,9 +46,11 @@ func (f frame) sidebar(r *http.Request) templates.Sidebar {
 		v.Problem = "The servers can't be listed right now."
 	}
 	for _, srv := range list {
-		v.Servers = append(v.Servers, templates.SidebarServer{
-			Tab: templates.Tab{Link: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}}, State: sidebarState(srv),
-		})
+		row := templates.SidebarServer{Link: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, State: sidebarState(srv)}
+		if within(r.URL.Path, row.URL) {
+			row.Tabs = serverTabs(s.Actor(), srv, r.URL.Path)
+		}
+		v.Servers = append(v.Servers, row)
 	}
 	v.Many = len(list) > manyServers
 	if s.Actor().Admin {
@@ -69,14 +71,12 @@ func place(url, label string, icon templates.Icon) templates.Place {
 	return templates.Place{Tab: templates.Tab{Link: templates.Link{Label: label, URL: url}}, Icon: icon}
 }
 
-// sidebarTabs are all links of v, one of which can be current.
+// sidebarTabs are the links of v that can be current, but for the servers: of an
+// open one that is a tab.
 func sidebarTabs(v *templates.Sidebar) []*templates.Tab {
 	tabs := []*templates.Tab{&v.Home.Tab, &v.Account.Tab}
 	if v.New != nil {
 		tabs = append(tabs, &v.New.Tab)
-	}
-	for i := range v.Servers {
-		tabs = append(tabs, &v.Servers[i].Tab)
 	}
 	for i := range v.Admin {
 		tabs = append(tabs, &v.Admin[i].Tab)
@@ -92,7 +92,7 @@ func markCurrent(path string, tabs []*templates.Tab) {
 	}
 	var closest *templates.Tab
 	for _, t := range tabs {
-		if (path == t.URL || strings.HasPrefix(path, t.URL+"/")) && (closest == nil || len(t.URL) > len(closest.URL)) {
+		if within(path, t.URL) && (closest == nil || len(t.URL) > len(closest.URL)) {
 			closest = t
 		}
 	}
@@ -100,6 +100,9 @@ func markCurrent(path string, tabs []*templates.Tab) {
 		closest.Current = true
 	}
 }
+
+// within reports whether path is url or below it.
+func within(path, url string) bool { return path == url || strings.HasPrefix(path, url+"/") }
 
 func sidebarState(srv panel.Server) templates.SidebarState {
 	return templates.SidebarState{ID: "sidebar-state-" + strconv.FormatInt(srv.ID, 10), Label: string(srv.State), Class: stateClass(srv.State)}

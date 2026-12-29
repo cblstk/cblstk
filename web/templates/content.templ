@@ -3,9 +3,8 @@ package templates
 // Content is a server's mods, plugins, data packs or resource pack. Every
 // form also works without JavaScript.
 templ Content(page ContentPage) {
-	@Layout(page.Title+" of "+page.Server.Label+" - Cobblestack", nil) {
-		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
-		<h1>{ page.Title }</h1>
+	@serverLayout(page.Title+" of "+page.Server.Label, page.Server, nil) {
+		<h2>{ page.Title }</h2>
 		@contentTabs(page.Kinds)
 		if page.Notice != "" {
 			<p class="notice" role="status" data-testid="content-notice">{ page.Notice }</p>
@@ -44,9 +43,9 @@ templ tabLinks(tabs []Tab) {
 // Updates is all that is newer for a server, of every kind, to install at
 // once.
 templ Updates(page UpdatesPage) {
-	@Layout("Updates of "+page.Server.Label+" - Cobblestack", nil) {
-		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
-		<h1>Update everything</h1>
+	@serverLayout("Updates of "+page.Server.Label, page.Server, nil) {
+		<p><a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
+		<h2>Update everything</h2>
 		if page.PackURL != "" {
 			<p class="hint" data-testid="pack-left-out">
 				The mods of the server's modpack are left out, since they are tested together. They change when you <a href={ templ.URL(page.PackURL) }>update the modpack</a>.
@@ -395,72 +394,89 @@ templ pageLink(l PageLink, rel, label string) {
 }
 
 // Offer is a project to install: which version, and what comes with it.
+// A modpack is for a new server, so its page is on none yet.
 templ Offer(page OfferPage) {
-	@Layout(page.Project.Label+" - Cobblestack", nil) {
-		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
-		<div class="project">
-			@projectIcon(page.Icon, "64")
-			<h1 data-testid="offer-name">{ page.Project.Label }</h1>
-		</div>
-		<p>{ page.Description }</p>
-		<p>
-			if page.Side != "" {
-				<span data-testid="offer-side">{ page.Side }</span>
-				{ " - " }
-			}
-			<a href={ templ.URL(page.Project.URL) } target="_blank" rel="noopener noreferrer">About it on Modrinth</a>
-		</p>
-		if page.About != nil {
-			@projectFacts(*page.About)
+	if len(page.Server.Tabs) == 0 {
+		@Layout(page.Project.Label+" - Cobblestack", nil) {
+			<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
+			<div class="project">
+				@projectIcon(page.Icon, "64")
+				<h1 data-testid="offer-name">{ page.Project.Label }</h1>
+			</div>
+			@offered(page)
 		}
-		<section id="offer" class="settings">
-			if len(page.Versions) > 0 {
-				<form
-					method="get"
-					action={ templ.URL(page.URL) }
-					data-testid="offer-versions"
-					hx-get={ templ.URL(page.URL) }
-					hx-trigger="change, submit"
-					hx-select="#offer"
-					hx-select-oob="#project-tabs"
-					hx-target="#offer"
-					hx-swap="outerHTML"
-					hx-replace-url="true"
-					hx-disabled-elt="#offer-install button"
-				>
-					<input type="hidden" name="kind" value={ page.Kind }/>
-					<input type="hidden" name="project" value={ page.ID }/>
-					if page.Tab != "" {
-						<input type="hidden" name="tab" value={ page.Tab }/>
-					}
-					<label>
-						Version
-						<select id="offer-version" name="version">
-							@selectOptions(page.Versions)
-						</select>
-					</label>
-					<noscript>
-						<button type="submit">
-							@icon(IconShow)
-							Show this version
-						</button>
-					</noscript>
-				</form>
-			}
-			if page.Problem != "" {
-				<p class="notice warn" data-testid={ page.ProblemID }>{ page.Problem }</p>
-			}
-			if page.Install != nil {
-				@installOffer(page, *page.Install)
-			}
-			if page.Pack != nil {
-				@packOffer(*page.Pack)
-			}
-		</section>
-		@projectTabs(page.Tabs)
-		if page.About != nil {
-			@projectPart(*page.About)
+	} else {
+		@serverLayout(page.Project.Label, page.Server, nil) {
+			<p><a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
+			<div class="project">
+				@projectIcon(page.Icon, "64")
+				<h2 data-testid="offer-name">{ page.Project.Label }</h2>
+			</div>
+			@offered(page)
 		}
+	}
+}
+
+// offered is what there is to know of a project, and the form that installs it.
+templ offered(page OfferPage) {
+	<p>{ page.Description }</p>
+	<p>
+		if page.Side != "" {
+			<span data-testid="offer-side">{ page.Side }</span>
+			{ " - " }
+		}
+		<a href={ templ.URL(page.Project.URL) } target="_blank" rel="noopener noreferrer">About it on Modrinth</a>
+	</p>
+	if page.About != nil {
+		@projectFacts(*page.About)
+	}
+	<section id="offer" class="settings">
+		if len(page.Versions) > 0 {
+			<form
+				method="get"
+				action={ templ.URL(page.URL) }
+				data-testid="offer-versions"
+				hx-get={ templ.URL(page.URL) }
+				hx-trigger="change, submit"
+				hx-select="#offer"
+				hx-select-oob="#project-tabs"
+				hx-target="#offer"
+				hx-swap="outerHTML"
+				hx-replace-url="true"
+				hx-disabled-elt="#offer-install button"
+			>
+				<input type="hidden" name="kind" value={ page.Kind }/>
+				<input type="hidden" name="project" value={ page.ID }/>
+				if page.Tab != "" {
+					<input type="hidden" name="tab" value={ page.Tab }/>
+				}
+				<label>
+					Version
+					<select id="offer-version" name="version">
+						@selectOptions(page.Versions)
+					</select>
+				</label>
+				<noscript>
+					<button type="submit">
+						@icon(IconShow)
+						Show this version
+					</button>
+				</noscript>
+			</form>
+		}
+		if page.Problem != "" {
+			<p class="notice warn" data-testid={ page.ProblemID }>{ page.Problem }</p>
+		}
+		if page.Install != nil {
+			@installOffer(page, *page.Install)
+		}
+		if page.Pack != nil {
+			@packOffer(*page.Pack)
+		}
+	</section>
+	@projectTabs(page.Tabs)
+	if page.About != nil {
+		@projectPart(*page.About)
 	}
 }
 

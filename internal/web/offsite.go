@@ -310,7 +310,7 @@ func (o *offsites) older(w http.ResponseWriter, r *http.Request) {
 }
 
 // restoreOlder replaces the world of a server with an older copy, and goes to
-// the server's page, which says how that ends. Without a server in the form it
+// the server's backups, which say how that ends. Without a server in the form it
 // asks for one, and after a wrong passphrase for the right one.
 func (o *offsites) restoreOlder(w http.ResponseWriter, r *http.Request) {
 	if !readForm(w, r) {
@@ -326,7 +326,7 @@ func (o *offsites) restoreOlder(w http.ResponseWriter, r *http.Request) {
 	if idErr != nil {
 		_, err = o.panel.Offsite(r.Context(), by) // only an admin gets as far as the question
 	} else if err = o.panel.RestoreOlder(r.Context(), by, id, file, r.PostForm.Get(fieldPassphrase)); err == nil {
-		http.Redirect(w, r, serverURL(id), http.StatusSeeOther)
+		http.Redirect(w, r, serverURL(id)+"/backups", http.StatusSeeOther)
 		return
 	}
 	servers, listErr := o.panel.Servers(r.Context(), by)

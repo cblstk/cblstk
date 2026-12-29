@@ -245,16 +245,11 @@ func TestContentKinds(t *testing.T) {
 		if !slices.Equal(p.tasks, []string{want}) {
 			t.Errorf("%s: asked %q, want %q", loader, p.tasks, want)
 		}
-		rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1", false)
-		wantBody(t, rec.Body.String(), `data-testid="content-link"`)
 	}
 	p := fabricPanel(panel.RoleOwner)
 	p.servers[0].Software = loaders.Pinned{}
 	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false); rec.Code != http.StatusNotFound {
 		t.Errorf("a jar of the server's own: status %d, want 404", rec.Code)
-	}
-	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1", false); strings.Contains(rec.Body.String(), `data-testid="content-link"`) {
-		t.Error("a jar of the server's own: content is offered")
 	}
 }
 
@@ -644,7 +639,7 @@ func TestUpgradeCheck(t *testing.T) {
 	wantBody(t, rec.Body.String(), lazy, `hx-trigger="change from:closest form"`, "Mod &lt;A&gt;", "own.jar", "26.4")
 
 	// Without JavaScript the page has it at once, for the version it shows.
-	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1?upgrade=show", false)
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/settings?upgrade=show", false)
 	wantBody(t, rec.Body.String(), `data-testid="upgrade-misfit"`)
 	if !slices.Contains(p.tasks[1:], "check 26.4") {
 		t.Errorf("asked %q", p.tasks)
@@ -666,7 +661,7 @@ func TestUpgradeCheck(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(logs, "502") {
 		t.Errorf("Modrinth down: status %d, logs %q", rec.Code, logs)
 	}
-	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1?upgrade=show", false); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `data-testid="upgrade"`) {
+	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/settings?upgrade=show", false); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `data-testid="upgrade"`) {
 		t.Errorf("Modrinth down blocks the upgrade form: status %d", rec.Code)
 	}
 }
@@ -704,19 +699,19 @@ func TestContentFormTooBig(t *testing.T) {
 	}
 }
 
-// A role can go, and the database fail, while the server page is made: then
+// A role can go, and the database fail, while a page of a server is made: then
 // there is no page at all.
 func TestServerPageThatCannotBeMade(t *testing.T) {
 	p := fabricPanel(panel.RoleOwner)
 	p.sourceErr = panel.ErrForbidden
-	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1?upgrade=show", false); rec.Code != http.StatusForbidden || rec.Body.String() != "forbidden\n" || len(p.tasks) != 0 {
+	if rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/settings?upgrade=show", false); rec.Code != http.StatusForbidden || rec.Body.String() != "forbidden\n" || len(p.tasks) != 0 {
 		t.Errorf("refused the upgrades: status %d, body %q, asked %q; want a bare 403", rec.Code, rec.Body, p.tasks)
 	}
 	a := &fakeAccounts{grantsErr: errors.New("disk on fire")}
 	h := func(log *slog.Logger) http.Handler {
 		return NewHandler(Site{Port: "8080"}, fabricPanel(panel.RoleOwner), a, log)
 	}
-	rec, logs := request(h, http.MethodGet, "/servers/1", bobToken, nil, nil)
+	rec, logs := request(h, http.MethodGet, "/servers/1/access", bobToken, nil, nil)
 	if rec.Code != http.StatusInternalServerError || rec.Body.String() != "internal error\n" || !strings.Contains(logs, "disk on fire") {
 		t.Errorf("no roles: status %d, body %q, logs %q; want a bare 500", rec.Code, rec.Body, logs)
 	}

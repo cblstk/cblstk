@@ -40,8 +40,9 @@ type Sidebar struct {
 
 // SidebarServer is a server in the sidebar.
 type SidebarServer struct {
-	Tab
+	Link
 	State SidebarState
+	Tabs  []Place // of the server that is open, nil for the others
 }
 
 // SidebarState is the state of a server in the sidebar, which is replaced alone.

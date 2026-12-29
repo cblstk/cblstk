@@ -22,7 +22,7 @@ type editNote struct {
 }
 
 // editServer changes what the form has a field for of the server in the
-// path, and writes the server page with what it did. What the panel refuses
+// path, and writes the page of its settings with what it did. What the panel refuses
 // comes back as typed, with every problem; anyone who may not make the
 // change gets a bare 403 or 404.
 func (p *pages) editServer(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +45,7 @@ func (p *pages) editServer(w http.ResponseWriter, r *http.Request) {
 		note = editNote{problems: problems, typed: r.PostForm}
 	}
 	if srv, ok := p.server(w, r); ok {
-		p.renderServer(w, r, status, srv, pageNotes{edit: note})
+		p.renderSettings(w, r, status, srv, note, settingsNote{})
 	}
 }
 
@@ -98,9 +98,13 @@ func (p *pages) editView(r *http.Request, srv panel.Server, note editNote) templ
 	}
 	install := p.install(r, srv, note.install)
 	v.Install = &install
-	v.UpgradeURL, v.UpgradePageURL = base+"/upgrades", base+"?upgrade=show"
+	v.UpgradeURL, v.UpgradePageURL = base+"/upgrades", upgradePageURL(srv.ID)
 	return v
 }
+
+// upgradePageURL is the page of server id's settings with the form of an upgrade
+// open.
+func upgradePageURL(id int64) string { return serverURL(id) + "/settings?upgrade=show" }
 
 // machineView is the fields only admins fill in, with the values value has.
 func machineView(value func(field string) string) templates.MachineView {
@@ -165,7 +169,7 @@ func (p *pages) serverInstall(w http.ResponseWriter, r *http.Request) {
 }
 
 // retryInstall installs the software of the server in the path again, and
-// answers with the install block (htmx) or the server page.
+// answers with the install block (htmx) or the page of its settings.
 func (p *pages) retryInstall(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
@@ -187,7 +191,7 @@ func (p *pages) retryInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("HX-Request") != "true" {
-		p.renderServer(w, r, status, srv, pageNotes{edit: note})
+		p.renderSettings(w, r, status, srv, note, settingsNote{})
 		return
 	}
 	p.render(w, r, templates.Install(p.install(r, srv, note.install))) // 200, or htmx would drop it

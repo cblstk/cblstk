@@ -3,76 +3,104 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
-// The settings form's fields.
+// The settings' fields. The form of when a server sleeps has the first, that of when
+// it is backed up the others.
 const (
 	fieldSleepAfter  = "sleep_after_min"
 	fieldBackupEvery = "backup_every_h"
 	fieldBackupKeep  = "backup_keep"
 )
 
-// changeSettings stores the settings the form holds for the server in the
-// path, and writes the server page with what it did. Values the panel
-// refuses come back as typed, with every problem, as a 400. Anyone who
-// may not change the settings gets a bare 403 or 404.
+// settingsNote is what the last change of the settings did, or why it was refused
+// and what was typed.
+type settingsNote struct {
+	notice   string
+	problems []string
+	typed    url.Values
+}
+
+// serverSettings is the page of a server's own settings.
+func (p *pages) serverSettings(w http.ResponseWriter, r *http.Request) {
+	if srv, ok := p.owned(w, r); ok {
+		p.renderSettings(w, r, http.StatusOK, srv, editNote{}, settingsNote{})
+	}
+}
+
+// renderSettings writes that page with status and what the notes say.
+func (p *pages) renderSettings(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, edit editNote, sleep settingsNote) {
+	page := templates.ServerSettingsPage{
+		Server: p.head(r, srv), Parts: settingsParts(actor(r), srv, "Server"), Edit: p.editView(r, srv, edit), Sleep: settingsView(srv, sleep),
+	}
+	if r.URL.Query().Get("upgrade") == "show" && page.Edit.UpgradeURL != "" {
+		upgrade, ok := p.openUpgrade(w, r, srv)
+		if !ok {
+			return
+		}
+		page.Edit.Upgrade = &upgrade
+	}
+	p.frame.page(w, r, status, templates.ServerSettings(page))
+}
+
+// changeSettings stores the settings that the form has for the server in the path;
+// one that it hasn't stays as it is. It writes the page the form is on with what it
+// did. Values the panel refuses come back as typed, with every problem, as a 400.
+// Anyone who may not change the settings gets a bare 403 or 404.
 func (p *pages) changeSettings(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r)
-	if !ok {
-		http.NotFound(w, r)
+	srv, ok := p.owned(w, r)
+	if !ok || !readForm(w, r) {
 		return
 	}
-	if !readForm(w, r) {
-		return
-	}
-	by, form := actor(r), r.PostForm
-	st, err := panel.ParseSettings(form.Get(fieldSleepAfter), form.Get(fieldBackupEvery), form.Get(fieldBackupKeep))
+	value := settingValue(srv, r.PostForm)
+	st, err := panel.ParseSettings(value(fieldSleepAfter), value(fieldBackupEvery), value(fieldBackupKeep))
 	if err == nil {
-		err = p.panel.SetSettings(r.Context(), by, id, st)
+		err = p.panel.SetSettings(r.Context(), actor(r), srv.ID, st)
 	}
-	if refused(w, r, err) {
-		return
-	}
-	note := templates.SettingsView{Notice: "Saved."}
-	status := http.StatusOK
+	status, note := http.StatusOK, settingsNote{notice: "Saved."}
 	if err != nil {
-		se, ok := errors.AsType[*panel.ProblemsError](err)
+		refusal, ok := errors.AsType[*panel.ProblemsError](err)
 		if !ok {
 			fail(w, r, p.log, err)
 			return
 		}
-		status, note = http.StatusBadRequest, templates.SettingsView{Problems: se.Problems}
-		note.Sleep.Value, note.Every.Value, note.Keep.Value = form.Get(fieldSleepAfter), form.Get(fieldBackupEvery), form.Get(fieldBackupKeep)
+		status, note = http.StatusBadRequest, settingsNote{problems: refusal.Problems, typed: r.PostForm}
+	} else {
+		srv.Settings = st
 	}
-	srv, ok := p.server(w, r)
-	if !ok {
+	if r.PostForm.Has(fieldSleepAfter) {
+		p.renderSettings(w, r, status, srv, editNote{}, note)
 		return
 	}
-	// Nothing was stored, so this picks the answer only: the panel decides
-	// who may change the settings.
-	if !panel.Can(by, srv.Role, panel.RoleOwner) {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
-	p.renderServer(w, r, status, srv, pageNotes{settings: note})
+	p.renderBackups(w, r, status, srv, backupNote{}, note)
 }
 
-// settingsView is srv's settings section, with note's notice, or its
-// problems and the values as typed.
-func settingsView(srv panel.Server, note templates.SettingsView) templates.SettingsView {
-	v := note
-	v.URL = serverURL(srv.ID) + "/settings"
-	v.Sleep.Min, v.Sleep.Max = "0", strconv.Itoa(panel.MaxSleepAfterMin)
-	v.Every.Min, v.Every.Max = "0", strconv.Itoa(panel.MaxBackupEveryH)
-	v.Keep.Min, v.Keep.Max = strconv.Itoa(panel.MinBackupKeep), strconv.Itoa(panel.MaxBackupKeep)
-	if len(v.Problems) == 0 {
-		v.Sleep.Value = strconv.Itoa(srv.Settings.SleepAfterMin)
-		v.Every.Value = strconv.Itoa(srv.Settings.BackupEveryH)
-		v.Keep.Value = strconv.Itoa(srv.Settings.BackupKeep)
+// settingValue gives each of srv's settings: as typed, or as it is stored.
+func settingValue(srv panel.Server, typed url.Values) func(field string) string {
+	stored := map[string]int{
+		fieldSleepAfter: srv.Settings.SleepAfterMin, fieldBackupEvery: srv.Settings.BackupEveryH, fieldBackupKeep: srv.Settings.BackupKeep,
 	}
-	return v
+	return func(field string) string {
+		if typed.Has(field) {
+			return typed.Get(field)
+		}
+		return strconv.Itoa(stored[field])
+	}
+}
+
+// settingsView is srv's settings, with what note says.
+func settingsView(srv panel.Server, note settingsNote) templates.SettingsView {
+	value := settingValue(srv, note.typed)
+	return templates.SettingsView{
+		URL:    serverURL(srv.ID) + "/settings",
+		Sleep:  templates.SettingField{Value: value(fieldSleepAfter), Min: "0", Max: strconv.Itoa(panel.MaxSleepAfterMin)},
+		Every:  templates.SettingField{Value: value(fieldBackupEvery), Min: "0", Max: strconv.Itoa(panel.MaxBackupEveryH)},
+		Keep:   templates.SettingField{Value: value(fieldBackupKeep), Min: strconv.Itoa(panel.MinBackupKeep), Max: strconv.Itoa(panel.MaxBackupKeep)},
+		Notice: note.notice, Problems: note.problems,
+	}
 }

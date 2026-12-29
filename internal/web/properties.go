@@ -73,7 +73,7 @@ func (p *pages) renderProperties(w http.ResponseWriter, r *http.Request, status 
 		return
 	}
 	page := note
-	page.Server = templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}
+	page.Server, page.Parts = p.head(r, srv), settingsParts(actor(r), srv, "Game")
 	page.URL, page.Running = propertiesURL(srv.ID), srv.State.Active()
 	if err != nil {
 		readStatus, message := p.fileError(srv, "read the settings", err)

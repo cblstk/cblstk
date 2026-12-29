@@ -58,33 +58,24 @@ func panelHandler(p Panel) func(*slog.Logger) http.Handler {
 }
 
 func TestServerSection_ByRole(t *testing.T) {
-	const owner, admin = `data-testid="server-edit"`, `data-testid="server-machine"`
+	const admin = `data-testid="server-machine"`
 	tests := []struct {
 		name      string
 		token     string
 		role      panel.Role
-		wantOwner bool
 		wantAdmin bool
 	}{
-		{name: "admin", token: goodToken, wantOwner: true, wantAdmin: true},
-		{name: "owner", token: bobToken, role: panel.RoleOwner, wantOwner: true},
-		{name: "operator", token: bobToken, role: panel.RoleOperator},
-		{name: "viewer", token: bobToken, role: panel.RoleViewer},
+		{name: "admin", token: goodToken, wantAdmin: true},
+		{name: "owner", token: bobToken, role: panel.RoleOwner},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec, _ := serveAs(tt.token, fabricPanel(tt.role), http.MethodGet, "/servers/1", false)
+			rec, _ := serveAs(tt.token, fabricPanel(tt.role), http.MethodGet, "/servers/1/settings", false)
 			body := rec.Body.String()
-			if got := strings.Contains(body, owner); got != tt.wantOwner {
-				t.Errorf("server section shown: %v, want %v", got, tt.wantOwner)
-			}
 			if got := strings.Contains(body, admin); got != tt.wantAdmin {
 				t.Errorf("machine form shown: %v, want %v", got, tt.wantAdmin)
 			}
-			wantBody(t, body, `data-testid="software-label">Fabric 26.3 (build 0.19.5+1.1.1)`)
-			if tt.wantOwner {
-				wantBody(t, body, `name="name" value="demo"`, `data-testid="install"`, `href="/servers/1?upgrade=show"`, `hx-get="/servers/1/upgrades"`)
-			}
+			wantBody(t, body, `name="name" value="demo"`, `data-testid="install"`, `href="/servers/1/settings?upgrade=show"`, `hx-get="/servers/1/upgrades"`)
 			if tt.wantAdmin {
 				wantBody(t, body, `name="memory" min="512" max="65536" value="2048"`, `name="port" min="1" max="65535" value="25565"`,
 					`name="java" value="/opt/java"`, `name="java_args" value="-Xss1M -Dx=y"`)
@@ -96,10 +87,10 @@ func TestServerSection_ByRole(t *testing.T) {
 // TestServerSection_OwnJar checks that a server with a jar of its own is
 // offered nothing cblstk can't do for it.
 func TestServerSection_OwnJar(t *testing.T) {
-	rec, _ := serve(demoPanel(), http.MethodGet, "/servers/1", false)
+	rec, _ := serve(demoPanel(), http.MethodGet, "/servers/1/settings", false)
 	body := rec.Body.String()
 	wantBody(t, body, `name="name" value="demo"`)
-	for _, not := range []string{`data-testid="install"`, "upgrade", "software-label"} {
+	for _, not := range []string{`data-testid="install"`, "upgrade"} {
 		if strings.Contains(body, not) {
 			t.Errorf("body contains %q", not)
 		}
@@ -212,7 +203,7 @@ func TestUpgrades(t *testing.T) {
 	if strings.Contains(body, "<title>") {
 		t.Error("htmx got the whole page")
 	}
-	rec, _ = serveAs(bobToken, fabricPanel(panel.RoleOwner), http.MethodGet, "/servers/1?upgrade=show", false)
+	rec, _ = serveAs(bobToken, fabricPanel(panel.RoleOwner), http.MethodGet, "/servers/1/settings?upgrade=show", false)
 	wantBody(t, rec.Body.String(), "<title>", `<option value="26.4" selected>`)
 
 	p := fabricPanel(panel.RoleOwner)

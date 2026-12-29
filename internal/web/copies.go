@@ -129,5 +129,5 @@ func (p *pages) switchCopying(w http.ResponseWriter, r *http.Request) {
 	if on {
 		notice = "Backups of this server are copied off-site now."
 	}
-	p.renderServer(w, r, http.StatusOK, srv, pageNotes{settings: templates.SettingsView{Notice: notice}})
+	p.renderBackups(w, r, http.StatusOK, srv, backupNote{}, settingsNote{notice: notice})
 }

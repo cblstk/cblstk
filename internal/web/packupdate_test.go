@@ -221,7 +221,7 @@ func TestModpackLinks(t *testing.T) {
 		if !made {
 			p.servers[0].Pack = ""
 		}
-		for _, target := range []string{"/servers/1", "/servers/1/content", "/servers/1/content/updates"} {
+		for _, target := range []string{"/servers/1/content", "/servers/1/content/updates"} {
 			rec, _ := serveAs(bobToken, p, http.MethodGet, target, false)
 			if got := strings.Contains(rec.Body.String(), link); got != made {
 				t.Errorf("of a pack %t: %s leads there: %t", made, target, got)

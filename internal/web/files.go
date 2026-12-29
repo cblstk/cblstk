@@ -121,6 +121,7 @@ func (p *pages) renderFiles(w http.ResponseWriter, r *http.Request, status int, 
 		return
 	}
 	page := filesPage(srv, dir, l, note)
+	page.Server = p.head(r, srv)
 	if err != nil {
 		listStatus, message := p.fileError(srv, "list the folder", err)
 		status = max(status, listStatus)
@@ -131,7 +132,7 @@ func (p *pages) renderFiles(w http.ResponseWriter, r *http.Request, status int, 
 
 func filesPage(srv panel.Server, dir nodeapi.FilePath, l nodeapi.FileList, note filesNote) templates.FilesPage {
 	page := templates.FilesPage{
-		Server: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, Trail: trail(srv, dir),
+		Trail: trail(srv, dir),
 		Empty: "This folder is empty.", Running: srv.State.Active(), Notice: note.notice, Error: note.err,
 		Path: dir.String(), UploadURL: filesURL(srv.ID, "/upload", dir), FolderURL: filesURL(srv.ID, "/folder", nodeapi.FilePath{}),
 	}
@@ -219,13 +220,15 @@ func (p *pages) editFile(w http.ResponseWriter, r *http.Request) {
 		p.renderFiles(w, r, status, srv, name.Dir(), filesNote{err: message})
 		return
 	}
-	p.frame.page(w, r, http.StatusOK, templates.FileEdit(editPage(srv, name, t)))
+	page := editPage(srv, name, t)
+	page.Server = p.head(r, srv)
+	p.frame.page(w, r, http.StatusOK, templates.FileEdit(page))
 }
 
 func editPage(srv panel.Server, name nodeapi.FilePath, t panel.Text) templates.FileEditPage {
 	page := templates.FileEditPage{
-		Server: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, Folder: folderLink(srv, name.Dir()),
-		Path: name.String(), Content: t.Content, Sum: t.Sum, URL: filesURL(srv.ID, "/edit", nodeapi.FilePath{}), Running: srv.State.Active(),
+		Folder: folderLink(srv, name.Dir()),
+		Path:   name.String(), Content: t.Content, Sum: t.Sum, URL: filesURL(srv.ID, "/edit", nodeapi.FilePath{}), Running: srv.State.Active(),
 	}
 	if t.CRLF {
 		page.CRLF = "1"
@@ -248,7 +251,7 @@ func (p *pages) saveFile(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		status, message := p.fileError(srv, "save it", err)
 		page := editPage(srv, name, t)
-		page.Error = message
+		page.Server, page.Error = p.head(r, srv), message
 		if errors.Is(err, nodeapi.ErrFileChanged) {
 			page.Error += " Your text is still here: copy what you need."
 			page.AgainURL = filesURL(srv.ID, "/edit", name)
@@ -269,7 +272,7 @@ func (p *pages) fileItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.frame.page(w, r, http.StatusOK, templates.FileItem(templates.FileItemPage{
-		Server: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, Folder: folderLink(srv, name.Dir()), Path: name.String(),
+		Server: p.head(r, srv), Folder: folderLink(srv, name.Dir()), Path: name.String(),
 		MoveURL: filesURL(srv.ID, "/move", nodeapi.FilePath{}), RemoveURL: filesURL(srv.ID, "/remove", nodeapi.FilePath{}),
 	}))
 }

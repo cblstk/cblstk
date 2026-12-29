@@ -2,9 +2,8 @@ package templates
 
 // Properties is the form for a server's server.properties.
 templ Properties(page PropertiesPage) {
-	@Layout("Properties of "+page.Server.Label+" - Cobblestack", nil) {
-		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
-		<h1>Properties</h1>
+	@serverLayout("Settings of "+page.Server.Label, page.Server, nil) {
+		@settingsParts(page.Parts)
 		if page.Notice != "" {
 			<p class="notice" role="status" data-testid="properties-notice">{ page.Notice }</p>
 		}

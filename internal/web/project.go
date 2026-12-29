@@ -67,6 +67,9 @@ func (p *pages) offerContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := offerPage(a, o)
+	if a.kind != modrinth.Modpack {
+		page.Server = p.head(r, a.srv)
+	}
 	if r.Header.Get("HX-Target") != "offer" { // or else another version was chosen: the rest is there
 		page.About = p.about(r, a, project, tab)
 	}

@@ -378,6 +378,17 @@ func TestSetReleaseCheck(t *testing.T) {
 	}
 }
 
+// TestServerPage_Software checks that the page says what the server runs, unless
+// that is a jar of its own.
+func TestServerPage_Software(t *testing.T) {
+	rec, _ := serve(fabricPanel(""), http.MethodGet, "/servers/1", false)
+	wantBody(t, rec.Body.String(), `data-testid="software-label">Fabric 26.3 (build 0.19.5+1.1.1)`)
+	rec, _ = serve(demoPanel(), http.MethodGet, "/servers/1", false)
+	if strings.Contains(rec.Body.String(), "software-label") {
+		t.Error("software is shown for a jar of the server's own")
+	}
+}
+
 func TestServerPage(t *testing.T) {
 	rec, _ := serve(demoPanel(), http.MethodGet, "/servers/1", false)
 	if rec.Code != http.StatusOK {
@@ -386,7 +397,7 @@ func TestServerPage(t *testing.T) {
 	wantBody(t, rec.Body.String(),
 		"<title>demo - Cobblestack</title>",
 		`<h1 data-testid="server-name">demo</h1>`,
-		"/data/servers/demo", "2048 MB",
+		"/data/servers/demo", "2048 MB", `id="server-stats"`,
 		`hx-get="/servers/1/state?shown=running" hx-trigger="every 2s"`,
 		`action="/servers/1/start" hx-post="/servers/1/start"`,
 	)
@@ -442,10 +453,11 @@ func TestServerPage_ByRole(t *testing.T) {
 				}
 			}
 			rec, _ := serveAs(tt.giveToken, p, http.MethodGet, "/servers/1", false)
-			body := rec.Body.String()
-			if got := strings.Contains(body, "/data/servers/demo"); got != tt.wantDir {
+			if got := strings.Contains(rec.Body.String(), "/data/servers/demo"); got != tt.wantDir {
 				t.Errorf("directory shown = %v, want %v", got, tt.wantDir)
 			}
+			rec, _ = serveAs(tt.giveToken, p, http.MethodGet, "/servers/1/console", false)
+			body := rec.Body.String()
 			if got := strings.Contains(body, "data-console-input"); got != tt.wantInput {
 				t.Errorf("command input shown = %v, want %v", got, tt.wantInput)
 			}

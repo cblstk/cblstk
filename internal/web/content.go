@@ -403,7 +403,7 @@ func (p *pages) renderContent(w http.ResponseWriter, r *http.Request, status int
 		p.frame.page(w, r, status, templates.Modpacks(page))
 		return
 	}
-	page.Server, page.Running = templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, a.srv.State.Active()
+	page.Server, page.Running = p.head(r, a.srv), a.srv.State.Active()
 	page.Kinds = contentTabs(a.srv, a.kind)
 	page.UpdatesURL = contentURL(a.srv.ID, "/updates", a.kind, nil)
 	page.Task = p.contentTask(r, a)
@@ -584,13 +584,13 @@ func (p *pages) contentStatus(w http.ResponseWriter, r *http.Request) {
 
 func offerPage(a contentAsk, o panel.Offer) templates.OfferPage {
 	page := templates.OfferPage{
-		Server: templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, Back: templates.Link{Label: kindLabels[a.kind], URL: contentURL(a.srv.ID, "", a.kind, nil)},
+		Back:    templates.Link{Label: kindLabels[a.kind], URL: contentURL(a.srv.ID, "", a.kind, nil)},
 		Project: projectLink(o.Project), Icon: a.imageURL(o.Project.Icon), Description: o.Project.Description, Side: sideLabels[o.Project.Side],
 		Tabs: projectTabs(a, o.Project.ID), Tab: a.form.Get(fieldTab),
 		Kind: string(a.kind), ID: string(o.Project.ID), URL: contentBase(a.srv.ID) + "/offer",
 	}
 	if a.kind == modrinth.Modpack {
-		page.Server = templates.Link{Label: "New server", URL: newServerURL}
+		page.Server.Link = templates.Link{Label: "New server", URL: newServerURL} // there is none yet
 	}
 	for _, v := range o.Versions {
 		page.Versions = append(page.Versions, templates.Option{Value: string(v.ID), Label: a.versionLabel(v), Selected: v.ID == o.Version.ID})

@@ -21,30 +21,9 @@ func (f *fakePanel) Delete(ctx context.Context, by panel.Actor, id int64, confir
 	return f.deleteErr
 }
 
-func TestDeleteSection_ByRole(t *testing.T) {
-	for _, tt := range []struct {
-		name  string
-		token string
-		role  panel.Role
-		want  bool
-	}{
-		{name: "admin", token: goodToken, want: true},
-		{name: "owner", token: bobToken, role: panel.RoleOwner},
-		{name: "operator", token: bobToken, role: panel.RoleOperator},
-		{name: "viewer", token: bobToken, role: panel.RoleViewer},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			rec, _ := serveAs(tt.token, fabricPanel(tt.role), http.MethodGet, "/servers/1", false)
-			if got := strings.Contains(rec.Body.String(), `action="/servers/1/delete"`); got != tt.want {
-				t.Errorf("delete form shown: %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 // Off-site copies outlive their server, so nobody may be told that all is gone.
 func TestDeleteSection_SaysWhatStays(t *testing.T) {
-	rec, _ := serve(fabricPanel(""), http.MethodGet, "/servers/1", false)
+	rec, _ := serve(fabricPanel(""), http.MethodGet, "/servers/1/delete", false)
 	wantBody(t, rec.Body.String(), "all its backups on this machine", "Off-site copies of them stay", `<a href="/admin/offsite/older">Older copies</a>`)
 }
 

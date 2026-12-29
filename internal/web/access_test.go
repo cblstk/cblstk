@@ -51,30 +51,21 @@ var bobOwnsCarolViews = []panel.Grant{{Username: "bob", Role: panel.RoleOwner}, 
 
 func TestAccessSection_ByRole(t *testing.T) {
 	tests := []struct {
-		name        string
-		giveToken   string
-		giveRole    panel.Role
-		wantSection bool
-		wantOwner   bool     // owner is offered in the grant form
-		wantRevoke  []string // the users whose role may be revoked
+		name       string
+		giveToken  string
+		giveRole   panel.Role
+		wantOwner  bool     // owner is offered in the grant form
+		wantRevoke []string // the users whose role may be revoked
 	}{
-		{name: "admin", giveToken: goodToken, wantSection: true, wantOwner: true, wantRevoke: []string{"bob", "carol"}},
-		{name: "owner", giveToken: bobToken, giveRole: panel.RoleOwner, wantSection: true, wantRevoke: []string{"carol"}},
-		{name: "operator", giveToken: bobToken, giveRole: panel.RoleOperator},
-		{name: "viewer", giveToken: bobToken, giveRole: panel.RoleViewer},
+		{name: "admin", giveToken: goodToken, wantOwner: true, wantRevoke: []string{"bob", "carol"}},
+		{name: "owner", giveToken: bobToken, giveRole: panel.RoleOwner, wantRevoke: []string{"carol"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec, _ := request(accessHandler(tt.giveRole, &fakeAccounts{grants: bobOwnsCarolViews}), "GET", "/servers/1", tt.giveToken, nil, nil)
+			rec, _ := request(accessHandler(tt.giveRole, &fakeAccounts{grants: bobOwnsCarolViews}), "GET", "/servers/1/access", tt.giveToken, nil, nil)
 			body := rec.Body.String()
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d, want 200", rec.Code)
-			}
-			if got := strings.Contains(body, `data-testid="access"`); got != tt.wantSection {
-				t.Fatalf("access section shown = %v, want %v", got, tt.wantSection)
-			}
-			if !tt.wantSection {
-				return
 			}
 			wantBody(t, body,
 				`action="/servers/1/access/grant"`, `name="username"`, `name="role"`,
@@ -97,7 +88,7 @@ func TestAccessSection_ByRole(t *testing.T) {
 }
 
 func TestAccessSection_NoGrants(t *testing.T) {
-	rec, _ := request(accessHandler("", &fakeAccounts{}), "GET", "/servers/1", goodToken, nil, nil)
+	rec, _ := request(accessHandler("", &fakeAccounts{}), "GET", "/servers/1/access", goodToken, nil, nil)
 	wantBody(t, rec.Body.String(), `data-testid="no-grants"`)
 }
 

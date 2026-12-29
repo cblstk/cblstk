@@ -130,7 +130,7 @@ func TestUnstableWarning(t *testing.T) {
 	const accept = `<input type="checkbox" name="unstable" value="yes" required>`
 	pages := map[string]string{
 		"/servers/new?loader=forge": "26.3", "/servers/new/versions?loader=forge&version=1.21": "1.21",
-		"/servers/1/upgrades?version=26.3": "26.3", "/servers/1?upgrade=show": "26.4",
+		"/servers/1/upgrades?version=26.3": "26.3", "/servers/1/settings?upgrade=show": "26.4",
 	}
 	for path, game := range pages {
 		for channel, want := range map[loaders.Channel]string{

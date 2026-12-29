@@ -4,9 +4,8 @@ package templates
 // also works without JavaScript. When a task ends, the page asks for what is
 // below its tabs again; hx-disinherit keeps that from applying to what is in it.
 templ Modpack(page ModpackPage) {
-	@Layout("Modpack of "+page.Server.Label+" - Cobblestack", nil) {
-		<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a></p>
-		<h1>Modpack</h1>
+	@serverLayout("Modpack of "+page.Server.Label, page.Server, nil) {
+		<h2>Modpack</h2>
 		@contentTabs(page.Kinds)
 		<div
 			id="modpack"
@@ -30,9 +29,9 @@ templ Modpack(page ModpackPage) {
 templ serverPack(page ModpackPage, v ServerPackView) {
 	<div class="project">
 		@projectIcon(v.Icon, "64")
-		<h2 data-testid="pack-name">
+		<h3 data-testid="pack-name">
 			@outside(v.Project)
-		</h2>
+		</h3>
 	</div>
 	<dl class="details">
 		<dt>Version</dt>
@@ -44,7 +43,7 @@ templ serverPack(page ModpackPage, v ServerPackView) {
 		<p data-testid="pack-current">There is no newer version for this server.</p>
 	}
 	if len(v.Newer) > 0 {
-		<h2>Update</h2>
+		<h3>Update</h3>
 		<form
 			method="get"
 			action={ templ.URL(page.URL) }

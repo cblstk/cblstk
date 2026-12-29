@@ -41,22 +41,35 @@ func (a restoreAsk) view(id int64) *templates.RestoreConfirm {
 	return &templates.RestoreConfirm{What: "backup of " + at, URL: serverURL(id) + "/backups/" + a.name.String() + "/restore"}
 }
 
+// serverBackups is the page of a server's backups, or for htmx only their block.
 func (p *pages) serverBackups(w http.ResponseWriter, r *http.Request) {
-	srv, ok := p.server(w, r)
-	if !ok {
-		return
+	w.Header().Set("Vary", "HX-Request")
+	if srv, ok := p.server(w, r); ok {
+		p.renderBackups(w, r, http.StatusOK, srv, backupNote{}, settingsNote{})
 	}
+}
+
+// renderBackups writes srv's backups with status and what the notes say: the whole
+// page, or for htmx their block.
+func (p *pages) renderBackups(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, note backupNote, schedule settingsNote) {
 	b, err := p.panel.Backups(r.Context(), actor(r), srv.ID)
 	if refused(w, r, err) {
 		return
 	}
-	p.render(w, r, templates.Backups(p.backupsOf(r, srv, b, err, backupNote{})))
-}
-
-// backups reads srv's backups block for the user of r, with note.
-func (p *pages) backups(r *http.Request, srv panel.Server, note backupNote) templates.BackupsView {
-	b, err := p.panel.Backups(r.Context(), actor(r), srv.ID)
-	return p.backupsOf(r, srv, b, err, note)
+	v := p.backupsOf(r, srv, b, err, note)
+	if r.Header.Get("HX-Request") == "true" {
+		p.render(w, r, templates.Backups(v))
+		return
+	}
+	r = shownAt(r, serverURL(srv.ID)+"/backups") // the schedule's form posts to the settings
+	page := templates.BackupsPage{Server: p.head(r, srv), Backups: v}
+	if panel.Can(actor(r), srv.Role, panel.RoleOwner) {
+		page.Schedule = new(settingsView(srv, schedule))
+		if v.Offsite {
+			page.Copying = copyingView(srv)
+		}
+	}
+	p.frame.page(w, r, status, templates.BackupsTab(page))
 }
 
 // backupsOf is backupsView with the off-site copies, for the user of r, and
@@ -82,7 +95,7 @@ func (p *pages) backupsOf(r *http.Request, srv panel.Server, b nodeapi.Backups, 
 // Delete only to owners.
 func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, copies panel.Copies, err error, note backupNote) templates.BackupsView {
 	base := serverURL(srv.ID) + "/backups"
-	v := templates.BackupsView{URL: base, PageURL: serverURL(srv.ID), Notice: note.notice, Error: note.err, Owner: panel.Can(by, srv.Role, panel.RoleOwner)}
+	v := templates.BackupsView{URL: base, Notice: note.notice, Error: note.err, Owner: panel.Can(by, srv.Role, panel.RoleOwner)}
 	if err != nil {
 		v.Error = "Backups are not available right now."
 		return v
@@ -166,7 +179,7 @@ func deleteBackup(ctx context.Context, p Panel, by panel.Actor, id int64, name n
 }
 
 // backupAction does act on the server in the path and answers with the
-// backups block (htmx) or the server page, with what act did or why it
+// backups block (htmx) or their page, with what act did or why it
 // failed. A refusal gets a bare 403 or 404, as does a name that is not a
 // backup's.
 func (p *pages) backupAction(verb string, act backupAct) http.HandlerFunc {
@@ -206,11 +219,7 @@ func (p *pages) afterBackupAction(w http.ResponseWriter, r *http.Request, note b
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	if r.Header.Get("HX-Request") != "true" {
-		p.renderServer(w, r, http.StatusOK, srv, pageNotes{backups: note})
-		return
-	}
-	p.render(w, r, templates.Backups(p.backups(r, srv, note)))
+	p.renderBackups(w, r, http.StatusOK, srv, note, settingsNote{})
 }
 
 // pathBackup reads the backup name in the path, if the route has one: ok

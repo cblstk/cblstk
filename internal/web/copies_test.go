@@ -87,14 +87,14 @@ func TestBackupsView_Copies(t *testing.T) {
 	}
 }
 
-func TestServerPage_Copies(t *testing.T) {
+func TestBackupsPage_Copies(t *testing.T) {
 	const actions, column, copying = `data-testid="copy-restore"`, `<th>Off-site</th>`, `action="/servers/2/offsite"`
 	for role, want := range map[panel.Role][3]bool{
-		panel.RoleViewer: {}, panel.RoleOperator: {false, true, false}, panel.RoleOwner: {true, true, true},
+		panel.RoleOperator: {false, true, false}, panel.RoleOwner: {true, true, true},
 	} {
 		p := copiedPanel()
 		p.servers[1].Role = role
-		rec, _ := serveAs(bobToken, p, "GET", "/servers/2", false)
+		rec, _ := serveAs(bobToken, p, "GET", "/servers/2/backups", false)
 		body := rec.Body.String()
 		if got := [3]bool{strings.Contains(body, actions), strings.Contains(body, column), strings.Contains(body, copying)}; got != want {
 			t.Errorf("%s: actions, column, switch = %v, want %v", role, got, want)
@@ -102,20 +102,20 @@ func TestServerPage_Copies(t *testing.T) {
 	}
 
 	p := copiedPanel()
-	rec, _ := serve(p, "GET", "/servers/2", false)
+	rec, _ := serve(p, "GET", "/servers/2/backups", false)
 	wantBody(t, rec.Body.String(), `name="on" value="false"`)
 	p.servers[1].Offsite = false
-	rec, _ = serve(p, "GET", "/servers/2", false)
+	rec, _ = serve(p, "GET", "/servers/2/backups", false)
 	wantBody(t, rec.Body.String(), `name="on" value="true"`)
 
 	p.copies = panel.Copies{}
-	rec, _ = serve(p, "GET", "/servers/2", false)
+	rec, _ = serve(p, "GET", "/servers/2/backups", false)
 	if body := rec.Body.String(); strings.Contains(body, column) || strings.Contains(body, copying) {
 		t.Error("the page speaks of copies without a storage")
 	}
 
 	p.copiesErr = errors.New("database on fire")
-	rec, logs := serve(p, "GET", "/servers/2", false)
+	rec, logs := serve(p, "GET", "/servers/2/backups", false)
 	wantBody(t, rec.Body.String(), `data-testid="backup-error">Off-site copies are not available right now.`, "2026-12-15 10:30:00 UTC")
 	if strings.Contains(rec.Body.String(), "fire") || !strings.Contains(logs, "fire") {
 		t.Errorf("logs %q; want the cause there only", logs)

@@ -13,6 +13,8 @@ type StateView struct {
 	Control  bool // the user may start and stop the server: show the buttons
 	CanStart bool
 	CanStop  bool
+	Players  string // how many are on, "" while there is no process or it isn't known
+	Memory   string // how much it uses, as Players
 	Error    string // the last action's failure, if any
 }
 
@@ -93,26 +95,59 @@ type ServerRow struct {
 	Port       int
 }
 
-// ServerPage is the page of one server.
-type ServerPage struct {
-	Name       string
-	Software   string // "" for a jar of the server's own
-	Dir        string // shown only when set: for admins
-	MemMB      int
-	Port       int
-	State      StateView
-	Stats      StatsView
-	ConsoleURL string        // the console WebSocket, relative to the page's origin
-	CanCommand bool          // the user may send console commands: show the input
-	FilesURL   string        // "" unless the user may see the server's files
-	PropsURL   string        // its server.properties, for the same users
-	Content    Link          // its mods, plugins or data packs, for the same users; empty for a jar of its own
-	ModpackURL string        // the modpack it is made of, for the same users; "" for none
-	Backups    *BackupsView  // nil unless the user may see the server's backups
-	Edit       *EditView     // nil unless the user may change the server
-	Settings   *SettingsView // nil unless the user may change the server's settings
-	Access     *AccessView   // nil unless the user may manage the server's roles
-	Delete     *DeleteView   // nil unless the user may delete the server
+// ServerHead is what is above every page of a server: its name, its state and its
+// tabs. Link leads to its first page.
+type ServerHead struct {
+	Link
+	State StateView
+	Tabs  []Place // those the user may open
+}
+
+// OverviewPage is the first page of a server.
+type OverviewPage struct {
+	Server   ServerHead
+	Software string // "" for a jar of the server's own
+	Dir      string // shown only when set: for admins
+	MemMB    int
+	Port     int
+	Stats    StatsView
+}
+
+// ConsolePage is the console of a server.
+type ConsolePage struct {
+	Server     ServerHead
+	URL        string // the console WebSocket, relative to the page's origin
+	CanCommand bool   // the user may send console commands: show the input
+}
+
+// BackupsPage is the backups of a server, and for its owners when they are made.
+type BackupsPage struct {
+	Server   ServerHead
+	Backups  BackupsView
+	Schedule *SettingsView // nil unless the user may change it
+	Copying  *SwitchView   // nil unless they may, and there is a storage for copies
+}
+
+// ServerSettingsPage is a server's own settings, for its owners and admins.
+type ServerSettingsPage struct {
+	Server ServerHead
+	Parts  []Tab // of the settings; this is one of them
+	Edit   EditView
+	Sleep  SettingsView
+}
+
+// AccessPage is who may do what on a server, for its owners and admins.
+type AccessPage struct {
+	Server ServerHead
+	Parts  []Tab
+	Access AccessView
+}
+
+// DeletePage deletes a server, for admins.
+type DeletePage struct {
+	Server ServerHead
+	Parts  []Tab
+	Delete DeleteView
 }
 
 // DeleteView is the form that deletes a server.
@@ -161,16 +196,15 @@ type InstallView struct {
 	Error   string // why installing again was refused
 }
 
-// SettingsView is a server's sleep and backup settings, for owners and
-// admins: each value as the form shows it, with its bounds.
+// SettingsView is a form with some of a server's settings, each value as it shows
+// it, with its bounds. Each form has only some of them.
 type SettingsView struct {
-	URL      string // POST sleep_after_min, backup_every_h and backup_keep
+	URL      string // POST the ones it has
 	Sleep    SettingField
 	Every    SettingField
 	Keep     SettingField
-	Notice   string      // what the last change did
-	Problems []string    // why the last change was refused, one per setting
-	Copying  *SwitchView // nil while backups are copied nowhere
+	Notice   string   // what the last change did
+	Problems []string // why the last change was refused, one per setting
 }
 
 // SettingField is one number of a form.
@@ -182,7 +216,6 @@ type SettingField struct {
 // BackupsView is a server's backups block, for operators and better.
 type BackupsView struct {
 	URL        string // GET: a fresh BackupsView; POST: back up now
-	PageURL    string // the server page, to cancel a restore without JavaScript
 	Refresh    string // hx-trigger: on a new state, and every 2 s while a task runs
 	Task       string // what the node is doing with the world, if anything
 	Last       string // how the last task ended, without a failure's cause

@@ -7,7 +7,7 @@ type Link struct {
 
 // FilesPage is a folder of a server, for its owners and admins.
 type FilesPage struct {
-	Server    Link
+	Server    ServerHead
 	Trail     []Link // the folders down to this one, the server's own first
 	Rows      []FileRow
 	More      string       // that the list is cut short
@@ -42,7 +42,7 @@ type CleanUpView struct {
 
 // FileEditPage is a text file in an editor.
 type FileEditPage struct {
-	Server   Link
+	Server   ServerHead
 	Folder   Link
 	Path     string
 	Content  string // as in the file, or as typed when saving failed
@@ -56,7 +56,7 @@ type FileEditPage struct {
 
 // FileItemPage renames and deletes one file or folder.
 type FileItemPage struct {
-	Server    Link
+	Server    ServerHead
 	Folder    Link
 	Path      string
 	MoveURL   string // POST path and to
@@ -65,7 +65,8 @@ type FileItemPage struct {
 
 // PropertiesPage is the form for a server's server.properties.
 type PropertiesPage struct {
-	Server   Link
+	Server   ServerHead
+	Parts    []Tab  // of the settings; this is one of them
 	URL      string // POST sum and the fields
 	TextURL  string // the file in the editor, "" when there is none yet
 	AgainURL string // GET: the settings as they are now, when they have changed

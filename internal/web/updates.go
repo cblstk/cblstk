@@ -19,6 +19,7 @@ func (p *pages) contentUpdates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page, status := a.updatesPage(list), http.StatusOK
+	page.Server = p.head(r, a.srv)
 	if err != nil {
 		page.Empty = ""
 		status, page.Error = p.contentError(a.srv, "look up what is newer", err)
@@ -28,7 +29,7 @@ func (p *pages) contentUpdates(w http.ResponseWriter, r *http.Request) {
 
 func (a contentAsk) updatesPage(list []panel.Change) templates.UpdatesPage {
 	page := templates.UpdatesPage{
-		Server: templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, Back: templates.Link{Label: kindLabels[a.kind], URL: contentURL(a.srv.ID, "", a.kind, nil)},
+		Back: templates.Link{Label: kindLabels[a.kind], URL: contentURL(a.srv.ID, "", a.kind, nil)},
 		Kind: string(a.kind), URL: contentBase(a.srv.ID) + "/updates", Running: a.srv.State.Active(), Empty: "Everything from Modrinth is up to date.",
 	}
 	if a.srv.Pack != "" {

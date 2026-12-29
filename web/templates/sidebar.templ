@@ -35,11 +35,20 @@ templ sidebar(s Sidebar) {
 				hx-swap="none"
 			>
 				for _, server := range s.Servers {
-					<li data-testid="sidebar-server" data-server={ server.Label }>
-						<a href={ templ.URL(server.URL) } title={ server.Label } { current(server.Tab)... }>
+					<li class={ templ.KV("open", len(server.Tabs) > 0) } data-testid="sidebar-server" data-server={ server.Label }>
+						<a class="server" href={ templ.URL(server.URL) } title={ server.Label }>
 							<span class="name">{ server.Label }</span>
 							@sidebarState(server.State, nil)
 						</a>
+						if len(server.Tabs) > 0 {
+							<ul data-testid="sidebar-tabs" aria-label={ server.Label }>
+								for _, t := range server.Tabs {
+									<li>
+										@place(t)
+									</li>
+								}
+							</ul>
+						}
 					</li>
 				}
 			</ul>

@@ -5,7 +5,7 @@ import "git.h0stb3rry.org/cblstk/cblstk/internal/markup"
 // ContentPage is a server's content of one kind, and a search for more, for
 // its owners and admins.
 type ContentPage struct {
-	Server Link
+	Server ServerHead
 	Title  string
 	Kinds  []Tab
 	Kind   string // for the forms
@@ -26,7 +26,7 @@ type ContentPage struct {
 // UpdatesPage is all that is newer for a server, and the button that installs
 // it.
 type UpdatesPage struct {
-	Server  Link
+	Server  ServerHead
 	Back    Link   // the content it was opened from
 	Kind    string // of Back, for the form
 	URL     string // POST kind
@@ -50,7 +50,7 @@ type UpdateRow struct {
 
 // ModpackPage is the modpack that a server is made of, and how to update it.
 type ModpackPage struct {
-	Server   Link
+	Server   ServerHead
 	Kinds    []Tab
 	URL      string // GET version: the page with that one picked; POST version and backup
 	Software string // what the server runs
@@ -177,7 +177,7 @@ type ResultRow struct {
 
 // OfferPage is a project to install, and what that takes.
 type OfferPage struct {
-	Server      Link
+	Server      ServerHead
 	Back        Link // the content of its kind
 	Project     Link // its page on Modrinth
 	Icon        string

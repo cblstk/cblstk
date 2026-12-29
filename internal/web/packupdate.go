@@ -97,7 +97,7 @@ func (p *pages) packTask(r *http.Request, a packAsk) templates.ContentTaskView {
 // and with refusal, why the last update was not begun.
 func (p *pages) renderModpack(w http.ResponseWriter, r *http.Request, status int, a packAsk, refusal string) {
 	page := templates.ModpackPage{
-		Server: templates.Link{Label: a.srv.Name, URL: serverURL(a.srv.ID)}, Kinds: contentTabs(a.srv, modrinth.Modpack),
+		Server: p.head(r, a.srv), Kinds: contentTabs(a.srv, modrinth.Modpack),
 		URL: modpackURL(a.srv.ID), Software: softwareLabel(a.srv.Software), Running: a.srv.State.Active(), Error: refusal, Task: p.packTask(r, a),
 	}
 	have, err := p.panel.ModpackOf(r.Context(), actor(r), a.srv.ID)

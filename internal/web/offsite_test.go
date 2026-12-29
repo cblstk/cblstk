@@ -293,8 +293,8 @@ func TestOlderCopyActions(t *testing.T) {
 			if rec.Code != tt.wantCode || strings.Join(p.tasks, ",") != tt.wantTask {
 				t.Errorf("status %d, asked for %q; want %d and %q", rec.Code, p.tasks, tt.wantCode, tt.wantTask)
 			}
-			if tt.wantCode == http.StatusSeeOther && rec.Header().Get("Location") != "/servers/2" {
-				t.Errorf("sent to %q, want the server's page", rec.Header().Get("Location"))
+			if tt.wantCode == http.StatusSeeOther && rec.Header().Get("Location") != "/servers/2/backups" {
+				t.Errorf("sent to %q, want the server's backups, which say how it goes", rec.Header().Get("Location"))
 			}
 			wantBody(t, body, tt.want...)
 			for _, not := range tt.not {

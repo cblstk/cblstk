@@ -24,8 +24,28 @@ func revokeRole(ctx context.Context, a Accounts, by panel.Actor, id int64, form 
 	return name + " no longer has a role here.", a.RevokeRole(ctx, by, id, name)
 }
 
+// serverAccess is the page of who has which role on the server in the path.
+func (p *pages) serverAccess(w http.ResponseWriter, r *http.Request) {
+	if srv, ok := p.owned(w, r); ok {
+		p.renderAccess(w, r, http.StatusOK, srv, templates.AccessView{})
+	}
+}
+
+// renderAccess writes that page with status, and note's notice or error.
+func (p *pages) renderAccess(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, note templates.AccessView) {
+	by := actor(r)
+	grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
+	if err != nil {
+		fail(w, r, p.log, err)
+		return
+	}
+	p.frame.page(w, r, status, templates.Access(templates.AccessPage{
+		Server: p.head(r, srv), Parts: settingsParts(by, srv, "Access"), Access: accessView(by, srv.ID, grants, note),
+	}))
+}
+
 // changeAccess makes change on the server in the path and writes the
-// server page with what it did, or with why it failed if it broke one of
+// page of its roles with what it did, or with why it failed if it broke one of
 // the panel's rules. Anyone who may not manage the server's roles gets a
 // bare 403 or 404, and a cause the user cannot act on goes to the log as a
 // 500.
@@ -49,7 +69,7 @@ func (p *pages) changeAccess(change accessChange) http.HandlerFunc {
 			view.Notice = ""
 		}
 		if srv, ok := p.server(w, r); ok {
-			p.renderServer(w, r, status, srv, pageNotes{access: view})
+			p.renderAccess(w, r, status, srv, view)
 		}
 	}
 }

@@ -17,7 +17,8 @@ import (
 // everyPage are the addresses of whole pages that an admin can open on the
 // panel that wholePanel returns.
 var everyPage = []string{
-	"/", "/servers/new", "/servers/new/modpacks", "/servers/1", "/servers/1/files", "/servers/1/files/edit?path=a.txt",
+	"/", "/servers/new", "/servers/new/modpacks", "/servers/1", "/servers/1/console", "/servers/1/backups",
+	"/servers/1/settings", "/servers/1/access", "/servers/1/delete", "/servers/1/files", "/servers/1/files/edit?path=a.txt",
 	"/servers/1/files/item?path=a.txt", "/servers/1/properties", "/servers/1/content", "/servers/1/content/updates",
 	"/admin/users", "/admin/providers", "/admin/alerts", "/admin/offsite", "/admin/offsite/older", "/account",
 }

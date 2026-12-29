@@ -138,7 +138,8 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/stats", p.serverStats)
 	mux.HandleFunc("POST /servers/{id}/start", p.action("start", p.panel.Start))
 	mux.HandleFunc("POST /servers/{id}/stop", p.action("stop", p.panel.Stop))
-	mux.HandleFunc("GET /servers/{id}/console", p.console)
+	mux.HandleFunc("GET /servers/{id}/console", p.serverConsole)
+	mux.HandleFunc("GET /servers/{id}/access", p.serverAccess)
 	mux.HandleFunc("POST /servers/{id}/access/grant", p.changeAccess(grantRole))
 	mux.HandleFunc("POST /servers/{id}/access/revoke", p.changeAccess(revokeRole))
 	mux.HandleFunc("GET /servers/{id}/backups", p.serverBackups)
@@ -148,6 +149,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/backups/{name}/delete", p.backupAction("delete", deleteBackup))
 	mux.HandleFunc("POST /servers/{id}/copies/{name}/restore", p.backupAction("restore the copy", restoreCopy))
 	mux.HandleFunc("POST /servers/{id}/copies/{name}/delete", p.backupAction("delete the copy", deleteCopy))
+	mux.HandleFunc("GET /servers/{id}/settings", p.serverSettings)
 	mux.HandleFunc("POST /servers/{id}/settings", p.changeSettings)
 	mux.HandleFunc("POST /servers/{id}/offsite", p.switchCopying)
 	mux.HandleFunc("POST /servers/{id}/edit", p.editServer)
@@ -155,6 +157,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /servers/{id}/upgrades/check", p.checkUpgrade)
 	mux.HandleFunc("GET /servers/{id}/install", p.serverInstall)
 	mux.HandleFunc("POST /servers/{id}/install", p.retryInstall)
+	mux.HandleFunc("GET /servers/{id}/delete", p.serverDelete)
 	mux.HandleFunc("POST /servers/{id}/delete", p.deleteServer)
 	mux.HandleFunc("GET /servers/{id}/files", p.serverFiles)
 	mux.HandleFunc("GET /servers/{id}/files/download", p.downloadFile)
@@ -248,78 +251,24 @@ func (p *pages) setReleaseCheck(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+// serverPage is the first page of a server. The form of an upgrade was there, open,
+// before there were tabs.
 func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {
-	if srv, ok := p.server(w, r); ok {
-		p.renderServer(w, r, http.StatusOK, srv, pageNotes{})
-	}
-}
-
-// pageNotes are what the last change on a server page did, or why it
-// failed, for the section it changed.
-type pageNotes struct {
-	edit     editNote
-	access   templates.AccessView
-	backups  backupNote
-	settings templates.SettingsView
-	deletion string // why the server was not deleted
-}
-
-// renderServer writes srv's page with status. Operators and better also
-// get its backups section, owners and admins its own, settings and access
-// sections, each with its notes.
-func (p *pages) renderServer(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, notes pageNotes) {
-	by := actor(r)
-	page := templates.ServerPage{
-		Name: srv.Name, Software: softwareLabel(srv.Software), MemMB: srv.MemLimitMB, Port: srv.Port,
-		State: stateView(by, srv, ""), Stats: p.stats(r, srv), ConsoleURL: serverURL(srv.ID) + "/console",
-		CanCommand: panel.Can(by, srv.Role, panel.RoleOperator),
-	}
-	if by.Admin {
-		page.Dir = srv.Dir // a path on the panel's machine
-		page.Delete = &templates.DeleteView{URL: serverURL(srv.ID) + "/delete", Name: srv.Name, Error: notes.deletion}
-	}
-	if panel.Can(by, srv.Role, panel.RoleOperator) {
-		backups := p.backups(r, srv, notes.backups)
-		page.Backups = &backups
-	}
-	if panel.Can(by, srv.Role, panel.RoleOwner) && !p.ownerSections(w, r, srv, notes, &page) {
+	srv, ok := p.server(w, r)
+	if !ok {
 		return
 	}
-	p.frame.page(w, r, status, templates.Server(page))
-}
-
-// ownerSections adds to page what only srv's owners and admins see, each
-// section with its notes. It answers a failure itself, with ok false.
-func (p *pages) ownerSections(w http.ResponseWriter, r *http.Request, srv panel.Server, notes pageNotes, page *templates.ServerPage) (ok bool) {
-	by := actor(r)
-	page.FilesURL, page.PropsURL = serverURL(srv.ID)+"/files", propertiesURL(srv.ID)
-	if first := firstKind(srv.Software.Loader); first != "" {
-		page.Content = templates.Link{Label: kindLabels[first], URL: contentURL(srv.ID, "", first, nil)}
+	if r.URL.Query().Get("upgrade") == "show" {
+		http.Redirect(w, r, upgradePageURL(srv.ID), http.StatusSeeOther)
+		return
 	}
-	if srv.Pack != "" {
-		page.ModpackURL = modpackURL(srv.ID)
+	page := templates.OverviewPage{
+		Server: p.head(r, srv), Software: softwareLabel(srv.Software), MemMB: srv.MemLimitMB, Port: srv.Port, Stats: p.stats(r, srv),
 	}
-	edit := p.editView(r, srv, notes.edit)
-	if r.URL.Query().Get("upgrade") == "show" && edit.UpgradeURL != "" {
-		upgrade, ok := p.openUpgrade(w, r, srv)
-		if !ok {
-			return false
-		}
-		edit.Upgrade = &upgrade
+	if actor(r).Admin {
+		page.Dir = srv.Dir // a path on the panel's machine
 	}
-	settings := settingsView(srv, notes.settings)
-	if page.Backups != nil && page.Backups.Offsite {
-		settings.Copying = copyingView(srv)
-	}
-	page.Edit, page.Settings = &edit, &settings
-	grants, err := p.accounts.Roles(r.Context(), by, srv.ID)
-	if err != nil {
-		fail(w, r, p.log, err)
-		return false
-	}
-	access := accessView(by, srv.ID, grants, notes.access)
-	page.Access = &access
-	return true
+	p.frame.page(w, r, http.StatusOK, templates.Overview(page))
 }
 
 // stateEvent is the htmx event that tells a server page its server's state
@@ -334,7 +283,7 @@ func (p *pages) serverState(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("shown") != string(srv.State) {
 			w.Header().Set("HX-Trigger", stateEvent)
 		}
-		p.render(w, r, templates.State(stateView(actor(r), srv, "")))
+		p.render(w, r, templates.State(p.state(r, srv, "")))
 	}
 }
 
@@ -368,7 +317,7 @@ func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64
 			return
 		}
 		w.Header().Set("HX-Trigger", stateEvent)
-		p.render(w, r, templates.State(stateView(by, srv, message)))
+		p.render(w, r, templates.State(p.state(r, srv, message)))
 	}
 }
 
