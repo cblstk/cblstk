@@ -76,51 +76,34 @@ without Java.
 
 ## Roadmap
 
-```mermaid
-flowchart TB
-	subgraph first["Released: the basics"]
-		direction LR
-		M1["<b>v0.1</b><br>Start, stop,<br>live console"] --> M2["<b>v0.2</b><br>Accounts<br>and roles"]
-		M2 --> M3["<b>v0.3</b><br>systemd,<br>Raspberry Pi"] --> M4["<b>v0.4</b><br>Backups<br>and sleep"]
-	end
-	subgraph second["Released: everyday use"]
-		direction LR
-		M5["<b>v0.5</b><br>Create and<br>upgrade servers"] --> M6["<b>v0.6</b><br>Files and<br>properties"]
-		M6 --> M7["<b>v0.7</b><br>Mods and<br>modpacks"] --> M8["<b>v0.8</b><br>Passkeys,<br>other logins"]
-		M8 --> M9["<b>v0.9</b><br>Alerts, off-site<br>backups"]
-	end
-	subgraph planned["Planned, in this order"]
-		direction LR
-		RS["<b>Restyle</b><br>A new look<br>for the panel"] --> M10["<b>M10</b><br>Java, installed<br>by cblstk"] --> M11["<b>M11</b><br>Docker<br>image"]
-		M11 --> M12["<b>M12</b><br>Arch and<br>.deb packages"] --> R["<b>Relay</b><br>Play without port<br>forwarding"]
-	end
-	subgraph wanted["Wanted, no place yet"]
-		direction LR
-		I1["Several off-site<br>storages at once"] ~~~ I2["Uninstall<br>command"]
-	end
-	first --> second --> planned -.-> wanted
-
-	classDef done fill:#9CCFD8,stroke:#56949F,color:#191724
-	classDef next fill:#EF8E7A,stroke:#B4553F,color:#191724
-	classDef idea fill:#E0DEF4,stroke:#908CAA,color:#191724,stroke-dasharray:5 4
-	classDef lane fill:none,stroke:#908CAA
-	class M1,M2,M3,M4,M5,M6,M7,M8,M9 done
-	class RS,M10,M11,M12,R next
-	class I1,I2 idea
-	class first,second,planned,wanted lane
+```text
+cblstk
+│
+├── Released
+│   ├── v0.1  First servers   start and stop a server, with a live console in the browser
+│   ├── v0.2  Accounts        users, two-factor login and a role per server
+│   ├── v0.3  Raspberry Pi    systemd units, memory limits, servers that outlive cblstk
+│   ├── v0.4  Backups, sleep  scheduled backups, stats, servers that wake when you join
+│   ├── v0.5  Creating        create, upgrade and delete servers for five loaders
+│   ├── v0.6  Files           a file manager and a form for server.properties
+│   ├── v0.7  Mods            mods, plugins, packs and modpacks from Modrinth
+│   ├── v0.8  Logging in      passkeys, recovery codes, Forgejo, Codeberg, Nextcloud
+│   └── v0.9  Safety net      alerts, and encrypted off-site backups
+│
+├── Next, in this order
+│   ├── Restyle               the look of cblstk.dev, a sidebar, tabs on a server's page
+│   ├── M10   Java            downloaded by cblstk for each server, never system-wide
+│   ├── M11   Docker          an image
+│   ├── M12   Packages        Arch Linux (also on the AUR) and .deb
+│   └── Relay                 optional, near 1.0: play without port forwarding
+│
+└── Wanted, no place yet
+    ├── Several storages      off-site backups to more than one place at once
+    └── Uninstall             a command that asks what to do with servers and backups
 ```
 
-| Next | What it brings |
-|---|---|
-| **Restyle** | The panel looks like [cblstk.dev](https://cblstk.dev), with a sidebar, and tabs on a server's page |
-| **M10** | Java for each server, downloaded by cblstk into its own directory, never system-wide. Can be turned off |
-| **M11** | A Docker image |
-| **M12** | Packages for Arch Linux (also on the AUR) and `.deb` |
-| **[Relay](docs/relay-plan.md)** | Optional, near 1.0: players join a server behind a router without port forwarding, through a relay anyone can host |
-| Wanted | Several off-site storages at once, such as Nextcloud and Cloudflare R2, each disconnected on its own |
-| Wanted | A command that uninstalls cblstk, and asks what to do with the servers, backups and settings |
-
-What is released is in the [changelog](CHANGELOG.md), with the plan of each milestone.
+Every release, with the plan of its milestone, is in the [changelog](CHANGELOG.md). What comes next is described in the
+[design](docs/design.md#later-milestones-not-now) and the [relay's plan](docs/relay-plan.md).
 
 ## Contributing
 
