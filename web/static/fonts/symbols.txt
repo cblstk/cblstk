@@ -34,9 +34,12 @@ U+F0521 # nf-md-toggle_switch
 U+F0522 # nf-md-toggle_switch_off
 U+F0552 # nf-md-upload
 U+F056E # nf-md-view_dashboard
+U+F0594 # nf-md-weather_night
+U+F05A8 # nf-md-white_balance_sunny
 U+F0737 # nf-md-arrow_up_bold
 U+F0773 # nf-md-lock_reset
 U+F0849 # nf-md-account_group
 U+F088F # nf-md-shield_account
 U+F099B # nf-md-restore
 U+F099D # nf-md-shield_lock
+U+F1396 # nf-md-circle_half_full

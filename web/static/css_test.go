@@ -92,3 +92,22 @@ func TestTextUsesTextTokens(t *testing.T) {
 		}
 	}
 }
+
+// TestConsoleIsDark checks that the console has one background, whatever the
+// theme is, and that the dark theme's colours for text can be read on it.
+func TestConsoleIsDark(t *testing.T) {
+	css := readCSS(t)
+	m := regexp.MustCompile(`--console:\s*(#[0-9A-F]{6});`).FindSubmatch(css)
+	if m == nil {
+		t.Fatal("no --console of one colour in the stylesheet")
+	}
+	if !regexp.MustCompile(`\.console-screen \{[^}]*color-scheme: dark;`).Match(css) {
+		t.Error("the console's screen follows the theme")
+	}
+	list := tokens(t, css)
+	for _, text := range textTokens {
+		if got := contrast(t, list[text][1], string(m[1])); got < 4.5 {
+			t.Errorf("--%s on the console: %.2f, want 4.5", text, got)
+		}
+	}
+}

@@ -51,4 +51,9 @@ const (
 	IconPassword  Icon = 0xF0773 // nf-md-lock_reset
 	IconTwoFactor Icon = 0xF099D // nf-md-shield_lock
 	IconAdmin     Icon = 0xF088F // nf-md-shield_account
+
+	// The themes
+	IconThemeAuto  Icon = 0xF1396 // nf-md-circle_half_full
+	IconThemeLight Icon = 0xF05A8 // nf-md-white_balance_sunny
+	IconThemeDark  Icon = 0xF0594 // nf-md-weather_night
 )

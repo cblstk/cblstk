@@ -16,6 +16,7 @@ templ Layout(title string, head templ.Component) {
 			<link rel="apple-touch-icon" href="/static/icon-192.png"/>
 			<link rel="manifest" href="/static/site.webmanifest"/>
 			<link rel="stylesheet" href="/static/css/cblstk.css"/>
+			<script src="/static/js/theme.js"></script>
 			<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'/>
 			<script src="/static/vendor/htmx/htmx.min.js" defer></script>
 			if head != nil {
@@ -28,8 +29,8 @@ templ Layout(title string, head templ.Component) {
 					<img src="/static/logo.svg" alt="" width="32" height="32"/>
 					<span class="wordmark">cbl<span class="ember">stk</span></span>
 				</a>
-				if v, ok := viewerFrom(ctx); ok {
-					<nav class="account" data-testid="account">
+				<nav class="account" data-testid="account">
+					if v, ok := viewerFrom(ctx); ok {
 						<span class="username">{ v.Username }</span>
 						if v.Admin {
 							<a href="/admin/users">Users</a>
@@ -41,14 +42,34 @@ templ Layout(title string, head templ.Component) {
 								Log out
 							</button>
 						</form>
-					</nav>
-				}
+					}
+					@themeButton()
+				</nav>
 			</header>
 			<main>
 				{ children... }
 			</main>
 		</body>
 	</html>
+}
+
+// themeButton goes from one theme to the next: theme.js does that, and the
+// stylesheet shows the name of the one that is set.
+templ themeButton() {
+	<button type="button" class="theme" data-theme-button>
+		<span class="theme-auto">
+			@icon(IconThemeAuto)
+			Theme: auto
+		</span>
+		<span class="theme-light">
+			@icon(IconThemeLight)
+			Theme: light
+		</span>
+		<span class="theme-dark">
+			@icon(IconThemeDark)
+			Theme: dark
+		</span>
+	</button>
 }
 
 // icon draws i, hidden from screen readers: the text beside it says the same.

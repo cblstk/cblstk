@@ -181,3 +181,23 @@ func TestTablesNameTheirCells(t *testing.T) {
 		t.Errorf("only %d lists on all the pages", tables)
 	}
 }
+
+// TestThemeButton checks that every page, also before the login, sets the theme
+// before it is painted and has the button that changes it.
+func TestThemeButton(t *testing.T) {
+	login, _ := serveAs("", wholePanel(), http.MethodGet, "/login", false)
+	pages := map[string]*html.Node{"/login": parse(t, login.Body), "/": open(t, wholePanel(), "/"), "/servers/1": open(t, wholePanel(), "/servers/1")}
+	for path, doc := range pages {
+		head := find(doc, func(n *html.Node) bool { return n.Data == "head" })[0]
+		scripts := find(head, func(n *html.Node) bool { return n.Data == "script" && attr(n, "src") == "/static/js/theme.js" })
+		if len(scripts) != 1 || slices.ContainsFunc(scripts[0].Attr, func(a html.Attribute) bool { return a.Key == "defer" || a.Key == "async" }) {
+			t.Errorf("%s: theme.js in the head %d times, or only after the page is painted", path, len(scripts))
+		}
+		found := find(doc, func(n *html.Node) bool {
+			return n.Data == "button" && attr(n, "data-theme-button") == "" && hasClass(n, "theme")
+		})
+		if len(found) != 1 || attr(found[0], "type") != "button" {
+			t.Errorf("%s: %d theme buttons, want one that sends no form", path, len(found))
+		}
+	}
+}

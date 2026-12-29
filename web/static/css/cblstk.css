@@ -25,7 +25,7 @@
 /* "block" hides an icon until its font is there, instead of an empty box. */
 @font-face {
 	font-family: "Symbols Nerd Font";
-	src: url("/static/fonts/SymbolsNerdFont-subset-50791061.woff2") format("woff2");
+	src: url("/static/fonts/SymbolsNerdFont-subset-e414cf83.woff2") format("woff2");
 	font-display: block;
 }
 
@@ -51,7 +51,8 @@
 	--muted: light-dark(#9893A5, #6E6A86);
 	--accent: light-dark(#B4553F, #EF8E7A);
 
-	--console: light-dark(#F2E9E1, #13111C);
+	/* The console is dark in both themes. */
+	--console: #13111C;
 
 	/* QR codes stay dark on light in both themes: scanners need it. */
 	--qr-dark: #191724;
@@ -219,6 +220,23 @@ button:disabled {
 	color: var(--secondary);
 	opacity: 0.6;
 	cursor: default;
+}
+
+/* The theme button: theme.js makes it work, and one of its names is shown. */
+@media (scripting: none) {
+	.theme {
+		display: none;
+	}
+}
+
+.theme > span {
+	display: none;
+}
+
+:root[data-theme="auto"] .theme-auto,
+:root[data-theme="light"] .theme-light,
+:root[data-theme="dark"] .theme-dark {
+	display: inline;
 }
 
 .buttons {
@@ -699,9 +717,11 @@ main {
 	stroke: var(--foam);
 }
 
-/* Console: console.js reads the screen's computed colours for xterm.js
- * (background, foreground, outline = cursor, border = selection). */
+/* Console: dark in both themes, so all colours in it are the dark ones.
+ * console.js reads the screen's computed colours for xterm.js (background,
+ * foreground, outline = cursor, border = selection). */
 .console-screen {
+	color-scheme: dark;
 	height: 28rem;
 	padding: 0.5rem;
 	border: 1px solid var(--overlay);

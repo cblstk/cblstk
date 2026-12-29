@@ -19,33 +19,27 @@
 	const status = root.querySelector("[data-console-status]");
 
 	// Colours come from cblstk.css: the screen element is styled with the
-	// variables, and its computed style resolves light-dark().
-	const theme = () => {
-		const style = getComputedStyle(screen);
-		return {
-			background: style.backgroundColor,
-			foreground: style.color,
-			cursor: style.outlineColor,
-			selectionBackground: style.borderColor,
-		};
-	};
+	// variables, which its computed style resolves. They are the same in both themes.
+	const style = getComputedStyle(screen);
 
 	const term = new Terminal({
 		convertEol: true,
 		disableStdin: true,
-		fontFamily: getComputedStyle(screen).fontFamily,
+		fontFamily: style.fontFamily,
 		fontSize: 14,
 		scrollback: 5000,
-		theme: theme(),
+		theme: {
+			background: style.backgroundColor,
+			foreground: style.color,
+			cursor: style.outlineColor,
+			selectionBackground: style.borderColor,
+		},
 	});
 	const fit = new FitAddon.FitAddon();
 	term.loadAddon(fit);
 	term.open(screen);
 	fit.fit();
 	new ResizeObserver(() => fit.fit()).observe(screen);
-	matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-		term.options.theme = theme();
-	});
 
 	const url = new URL(root.dataset.consoleUrl, location.href);
 	url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
