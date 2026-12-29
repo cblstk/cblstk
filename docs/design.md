@@ -351,6 +351,16 @@ In this order; each gets a plan before any code:
 - M12 packages, attached to each GitHub release: Arch Linux (also on the AUR) and .deb, for amd64
 	and arm64. They set up what install.sh does. No Windows installer: cblstk runs only on Linux
 
+Wanted by the maintainer (2026-12-29), without a place in that order yet; each gets a plan too:
+- Removing off-site storages one by one, not all at once. M9 has one storage at a time, so this means several
+	at once, each set up, tested and removed on its own. The plan has to say whether every backup goes to all of them,
+	and it probably needs a migration, since the database has room for one
+- Uninstalling: a command of cblstk that removes all that install.sh set up (the service and units, the polkit
+	rules, the D-Bus policy, the settings, the program). It asks about each kind of data by itself, such as the
+	servers, their backups, and the database with users and settings, and keeps what isn't confirmed. It needs root,
+	so an admin runs it in a terminal, never the panel. It touches nothing that cblstk didn't make, and leaves
+	off-site copies. Before the database goes it says that the passphrase of those copies goes with it
+
 - Optional, if someone wants them: CurseForge (its API needs a key, which an open-source binary
 	can't keep secret, and authors can forbid downloads by other apps; its files can be uploaded
 	by hand in the file manager), applying a modpack to a server that wasn't made of one, updating

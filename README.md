@@ -727,6 +727,8 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | M10 | Java for each server, downloaded by cblstk into its own directory, never system-wide; can be turned off | later |
 | M11 | A Docker image | later |
 | M12 | Packages: Arch Linux (also on the AUR) and `.deb` | later |
+| - | Several off-site storages at once, each removed on its own | later, not placed yet |
+| - | A command that uninstalls cblstk, and asks what to do with the servers, backups and settings | later, not placed yet |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |
 
 ## Contributing
