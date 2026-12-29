@@ -2,8 +2,8 @@
 
 This file is for AI coding agents, local or hosted, and for the people who drive them. It is
 the full set of project rules, written so that any agent can follow them with a shell and the
-tools named here. People writing code by hand follow the same rules; the README's
-"Contributing" section is the short version.
+tools named here. People writing code by hand follow the same rules; CONTRIBUTING.md is the
+short version.
 
 If your agent does not read `AGENTS.md` on its own, point it at this file (for example
 `aider --read AGENTS.md`). Claude Code reads it through `CLAUDE.md`, which adds the
@@ -68,6 +68,9 @@ GitHub (https://github.com/cblstk/cblstk), where CI runs.
 	(never edit them by hand; a test checks they are current), and install.sh and update.sh,
 	which deploy's tests run in a scratch root
 - docs/design.md: the design; docs/plans/Mx.md: one plan per milestone; docs/brand: the brand
+- README.md: what cblstk is, the quick install and the roadmap; CHANGELOG.md: what each release
+	brought. How to use cblstk is in the Forgejo wiki, a repository of its own (cblstk.wiki.git):
+	if a change makes a page there wrong, say so in the pull request or report
 
 ### Glossary
 - **panel**: the control plane, users and permissions; **node**: a machine that runs servers
