@@ -1,11 +1,11 @@
-# cblstk relay - plan
+# cblstk relay - an idea for later
 
-Status: a plan. Nothing here is built, and work starts late, near version 0.9 or 1.0. Facts were
-checked on 2026-12-23; what could not be checked is marked **(not verified)**. Versions, prices, mods
-and Azure's offer must be checked again before R1.
+Status: an idea, worked out but not scheduled. Nothing here is built, no release waits for it, and it
+may change or never come. Facts were checked on 2026-12-23; what could not be checked is marked
+**(not verified)**. Versions and mods must be checked again before any work starts.
 
 ## Summary
-A server owner who can't forward a port gets an address like `steve.play.cblstk.dev`. Players
+A server owner who can't forward a port gets an address like `steve.play.example.org`. Players
 type it into Minecraft Java and join. A small program on a public machine, `cblstk relay`, reads
 the name from the first packet and passes the bytes to the owner's cblstk, which has dialled out
 to it.
@@ -15,7 +15,7 @@ to it.
 - No IP address is written down anywhere by the relay
 - Our own code, about the size of the sleeper and its tests; mc-router and mineshare are read for
 	ideas, not copied
-- Six small milestones, R1 to R6. R1 lets one friend join one test server
+- Six small milestones, R1 to R6. R1 lets one player join one test server
 
 ### Scope
 - Java Edition over TCP, one wildcard DNS record, names made by the relay's admin
@@ -26,10 +26,8 @@ to it.
 - Public sign-up, payments, several relays that share names, hiding from a large DDoS
 - Hiding player traffic from the relay's operator (see Privacy)
 
-## Where the repo differs from the task
-I followed the repo in each case.
-
-- There is no `cblstk serve`: the daemon is `cblstk all`
+## How it fits cblstk
+- The daemon is `cblstk all`, and the agent runs in it
 - Settings are flags, with an env file for the systemd unit, not a config file. The relay does the
 	same
 - There is no Docker image yet: it is milestone M11. The relay's image waits for it
@@ -37,9 +35,8 @@ I followed the repo in each case.
 	agent belongs there too: the panel never touches connections
 - "A node keeps no server configuration of its own" (`internal/nodeapi/api.go`), so the relay's
 	settings live in the panel's database and are handed to the node. That needs a migration and a
-	node API change, which need your yes (R4)
-- The relay is on no roadmap. Milestone plans live in `docs/plans/`; each R milestone gets its own
-	short plan there when it starts
+	node API change (R4)
+- Milestone plans live in `docs/plans/`; each R milestone gets its own short plan there when it starts
 
 ## Architecture
 
@@ -202,8 +199,7 @@ comes before any multiplexing.
 
 ### Staying connected
 - The relay pings each control connection every 20 seconds and drops it after 60 without an answer.
-	That is well below Azure's 4-minute idle timeout for inbound flows
-	([docs](https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/public-ip-addresses))
+	That is well below the idle timeouts of hosting providers, some of which drop a flow after 4 minutes
 - Player connections need no pings: Minecraft sends a keep alive at least every 15 seconds
 	([FAQ](https://minecraft.wiki/w/Java_Edition_protocol/FAQ)). A connection with no bytes for 2
 	minutes, or a write stuck for 30 seconds, is closed
@@ -258,8 +254,8 @@ passed on (`CloseWrite`), so a final "disconnected" message still arrives.
 	address's last connection
 - Per name: 50 connections at once and a bandwidth limit (default 20 Mbit/s, a small token bucket of
 	our own). Per relay: 1000 connections
-- A flood that fills the machine's line can't be stopped by the program. What Azure does by default
-	against that: **(not verified)**
+- A flood that fills the machine's line can't be stopped by the program. What the
+	hosting provider does against that differs
 - The relay makes a private server public. A whitelist is advised, and close to required for
 	offline-mode servers, where anybody can use any player's name
 
@@ -322,9 +318,9 @@ passed on (`CloseWrite`), so a final "disconnected" message still arrives.
 	logged as they are. An end-to-end test searches everything the relay wrote for the test client's
 	address
 - The price: after an attack there is no record of who it was, and the admin can't block one address by
-	hand. The automatic limits are the only answer. I think that is right for a private relay
-- What we can't change: the hosting provider and DNS resolvers see addresses. On Azure, leave flow logs
-	off
+	hand. The automatic limits are the only answer, which is enough for a private relay
+- What we can't change: the hosting provider and DNS resolvers see addresses. Leave the provider's
+	flow logs off
 - A server's owner sees addresses only by turning PROXY protocol on, and the Minecraft server then
 	writes them to its own log, as with a forwarded port. The panel says so next to the switch
 
@@ -436,8 +432,8 @@ What needs care:
 - On loopback only: `/healthz`, and `/metrics` in Prometheus' text format, written by hand: agents,
 	players, bytes per name, refused connections by reason. Counts only
 - `cblstk relay status` prints the same for people
-- Traffic counts every byte the relay sends, to players and to agents, since that is what Azure
-	bills; TCP/IP overhead comes on top, so the cap is set below the free 100 GB. Written to the
+- Traffic counts every byte the relay sends, to players and to agents, since that is what
+	providers bill; TCP/IP overhead comes on top, so the cap is set below what the provider includes. Written to the
 	database once a minute: a crash loses at most that
 - A cap for the relay and one per name, per calendar month (UTC). At 100% new players are refused, at
 	110% the rest are cut. With no cap set, the relay says so in its log at startup
@@ -451,51 +447,27 @@ What needs care:
 	setting
 
 ### Firewall
-- In: TCP 443 and 25565 from anywhere; SSH from your address only
+- In: TCP 443 and 25565 from anywhere; SSH from the admin's address only
 - Out: system updates and DNS. The relay itself connects to nothing
 - The owner's machine needs no open port, only outbound 443
 
-## 10. Azure
+## 10. Where to run it
+Any Linux machine with a public address does. What it needs:
 
-Prices are Linux pay-as-you-go in USD from
-[Azure's price API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices).
+- **A small VM:** 1 GB of memory, amd64 or arm64. The load test (R3) shows how many players that carries
+- **A static public IPv4**, since the DNS record names it. Some providers charge for it apart from the VM
+- **Open ports:** 443 and 25565 from anywhere, SSH from the admin's address only
+- **A region near the server and its players:** every packet makes the detour
+- **A look at the price of outgoing traffic**, which is often free up to an amount per month. If a player used
+	100 kbit/s, 100 GB would be about 2,200 player hours; that rate is a guess, and R1 measures it
+- **The relay's own monthly cap as the real limit.** A provider's budget alert often only sends a mail, hours late
 
-- **The offer:** $100 credit for 12 months without a credit card, renewed each year you are a student
-	([docs](https://learn.microsoft.com/en-us/azure/education-hub/about-azure-for-students)). When the
-	credit is used up the subscription is disabled, so the relay stops but no bill comes
-	([offer](https://azure.microsoft.com/en-us/pricing/offers/ms-azr-0170p/))
-- **VM: Standard_B2ats v2** (AMD, 2 vCPU, 1 GB, 20% baseline with burst credits,
-	[specs](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/basv2-series)).
-	750 hours a month are free for 12 months
-	([students](https://azure.microsoft.com/en-us/free/students)); after that about $7.90 a month in
-	Italy North or West Europe. The ARM twin, B2pts v2, works too: we build for both
-- **Not B1s:** also free, but it retires on 2028-11-15
-	([list](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/retirement/retired-sizes-list))
-- **Address:** a Standard static IPv4, $0.005 an hour, about $3.65 a month. Basic ones are gone since
-	2025-09-30. I found no free allowance for it
-- **Disk:** Standard SSD 32 GB, $2.40 a month. I found no free disk in the student offer
-- **Total:** about $6 a month while the VM is free, so about $73 of the $100 a year. Without the free
-	VM about $14 a month, so the credit lasts 7 months. Whether the free hours renew with the
-	subscription: **(not verified)**
-- **Traffic:** in is free; out is free for the first 100 GB a month, then $0.087 a GB
-	([prices](https://azure.microsoft.com/en-us/pricing/details/bandwidth/)). If a player used 100
-	kbit/s, 100 GB would be about 2,200 player hours; that rate is a guess, and R1 measures it
-- **Budget alerts only send mail:** nothing is stopped, and costs arrive 8 to 24 hours late
-	([docs](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets)).
-	The relay's own monthly cap is the real limit
-- **Regions:** student subscriptions may only use some, and the list differs per account, by users'
-	reports
-	([example](https://learn.microsoft.com/en-us/answers/questions/5826596/my-subscription-is-restricted-to-certain-regions-i)).
-	Italy North is the best guess for latency; whether yours allows it: **(not verified)**
-
-### What you do by hand
-1. Portal, Policy, Assignments: read the allowed regions; pick the nearest with B2ats v2
-2. Create the VM: Debian 13, B2ats v2, 32 GB Standard SSD, SSH key only
-3. Give it a Standard static public IPv4. It is closed until a network security group opens it: allow
-	443 and 25565, and SSH from your address
-4. Cost Management: a budget of $10 a month, mail at 50%, 80% and 100%
-5. Cloudflare: the `*.play` A record, DNS only
-6. On the VM: automatic security updates, then the relay's install steps
+### By hand
+1. Create the VM, with a static IPv4 and login by SSH key only
+2. Open 443 and 25565 in the provider's firewall, and SSH from the admin's address
+3. Set a budget alert, if the provider has one
+4. Make the `*.play` A record, DNS only
+5. On the VM: automatic security updates, then the relay's install steps
 
 ## 11. Tests
 - **Unit, table-driven:** name clean-up (case, dots, NUL markers, wrong domain, extra labels), name
@@ -512,14 +484,14 @@ Prices are Linux pay-as-you-go in USD from
 	100 pings leave it asleep, one login wakes it
 - **Load, by hand:** `go test` with a flag, on the VM: 50 players at 250 kbit/s for 10 minutes, one of
 	them reading very slowly. Pass: under 256 MB of memory, no other player delayed by the slow one,
-	CPU under the VM's 20% baseline
-- **For real, with one friend:** see R1
+	CPU below what the VM may use all the time
+- **For real, with one player on another network:** see R1
 
 ## Milestones
 Each gets a short plan in `docs/plans/`, tests first, `make check` for each commit, and the branch
 checks before it is sent.
 
-### R1 - One friend joins one server
+### R1 - One player joins one server
 - `cblstk relay` with TLS, routing, tickets, `name add`, `list` and `remove`, the fixed limits above
 	except bandwidth and caps, the rule that no address is written down, and its systemd unit
 - The agent in `cblstk all`, for one server, set by flags: `-relay`, `-relay-server <id>`,
@@ -528,22 +500,22 @@ checks before it is sent.
 
 Accepted when:
 - the end-to-end tests pass, and the fuzz targets run 10 minutes each without a finding
-- a friend on another network types the name, joins an online-mode test server and plays 30 minutes
-	without a disconnect; we note the ping with and without the relay, and the traffic per hour
-- on an offline-mode test server with EasyAuth, in the version your friends use, a second player who
-	takes the friend's name within the session time is still asked for the password. If not, relaying
+- a player on another network types the name, joins an online-mode test server and plays 30 minutes
+	without a disconnect; the ping with and without the relay and the traffic per hour are written down
+- on an offline-mode test server with EasyAuth, a second player who takes the first
+	one's name within the session time is still asked for the password. If not, relaying
 	such servers waits for R2, and the warning says so
-- the sleeping server shows as sleeping, survives pings and wakes on the friend's join
-- `name remove` cuts the friend off within 20 seconds; pulling the agent's network for a minute heals
+- the sleeping server shows as sleeping, survives pings and wakes on the player's join
+- `name remove` cuts the player off within 20 seconds; pulling the agent's network for a minute heals
 	without a restart
-- the friend's address is nowhere in the relay's log or data directory
+- the player's address is nowhere in the relay's log or data directory
 
 ### R2 - Real addresses
 - PROXY protocol v2, by a temporary flag until the panel has its switch; the sleeper gets no header;
 	the node's ping still counts players
 
-Accepted when: a Fabric server with the mod and a Paper server both log the friend's real address,
-`ban-ip` stops only the friend, EasyAuth's sessions tell two players apart, and both servers still go
+Accepted when: a Fabric server with the mod and a Paper server both log the player's real address,
+`ban-ip` stops only that player, EasyAuth's sessions tell two players apart, and both servers still go
 to sleep. Needs a mod for the Minecraft version in use.
 
 ### R3 - Safe to leave running
@@ -551,7 +523,7 @@ to sleep. Needs a mod for the Minecraft version in use.
 	health, metrics, `relay status`
 
 Accepted when: the load test passes on the VM; a cap of 1 GB stops new players at 1 GB and the rest at
-1.1 GB; our count is within 10% of Azure's for one day; a week online without a restart.
+1.1 GB; the relay's count is within 10% of the provider's for one day; a week online without a restart.
 
 ### R4 - In the panel
 - The migration, the node API, the card, the warnings, the PROXY protocol switch, several servers at
@@ -572,30 +544,24 @@ to a second machine needs only the copy and the DNS change.
 
 ## Prerequisites
 Before R1:
-- M5 to M11 done. The relay itself needs only servers that run on real Java, checked on the Pi in
-	M5, and the sleeper, there since M4; the rest is the order you chose
-- By hand: the VM, the DNS record, an online-mode and an offline-mode test server with a whitelist, one
-	friend
-- This plan's facts checked again, above all the PROXY protocol mods and Azure's offer
+- Servers that run on real Java and the sleeper, both there since v0.5. R6 also needs the Docker image (M11)
+- By hand: the VM, the DNS record, an online-mode and an offline-mode test server with a whitelist, and a
+	player on another network
+- This plan's facts checked again, above all the PROXY protocol mods
 
 ## Risks
 - **Player traffic is readable in offline mode.** Can only be explained, not fixed
 - **Older auth mods that trust the IP** (see section 6). The warning comes before the switch
 - **One machine:** when the relay is down, every relayed server is unreachable
-- **Azure's student offer** can change or end, and its terms may not like a relay for others
-	**(not verified: read them before inviting more than friends)**
-- **Burst credits:** the VM has 20% of its CPU for good. Many TLS handshakes could use the credits up;
-	the load test shows it
+- **The hosting provider's terms** may not allow a relay for others: read them first
+- **Small VMs** often have only a part of a CPU for good. Many TLS handshakes could use up the rest; the
+	load test shows it
 - **Abuse:** a public name can be used for scams. With names made by hand the admin knows each owner.
 	A public service needs a domain of its own, sign-up, reports and terms: another plan
 - **Latency:** every packet makes a detour through the relay. The region decides it
 
-## Decided by you on 2026-12-23
-- The relay starts near version 0.9 or 1.0, after the Docker image (M11; it was M9 when you decided this)
+## Settled on 2026-12-23
 - A server's owner enables the relay and enters the token; the admin chooses the relay with the flag
 - The relay writes down no IP addresses
 - PROXY protocol comes right after R1, and R1 tests EasyAuth
 - The relay has its own key, pinned by the agents (decision 6)
-
-## Open question
-- For later: which regions does your Azure subscription allow? Only the portal shows it
