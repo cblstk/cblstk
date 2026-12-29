@@ -76,34 +76,34 @@ without Java.
 
 ## Roadmap
 
-```text
-cblstk
+<pre>
+<b>cblstk</b>
 │
-├── Released
-│   ├── v0.1  First servers   start and stop a server, with a live console in the browser
-│   ├── v0.2  Accounts        users, two-factor login and a role per server
-│   ├── v0.3  Raspberry Pi    systemd units, memory limits, servers that outlive cblstk
-│   ├── v0.4  Backups, sleep  scheduled backups, stats, servers that wake when you join
-│   ├── v0.5  Creating        create, upgrade and delete servers for five loaders
-│   ├── v0.6  Files           a file manager and a form for server.properties
-│   ├── v0.7  Mods            mods, plugins, packs and modpacks from Modrinth
-│   ├── v0.8  Logging in      passkeys, recovery codes, Forgejo, Codeberg, Nextcloud
-│   └── v0.9  Safety net      alerts, and encrypted off-site backups
+├── <b>Next, in this order</b>
+│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Restyle</a>               the look of cblstk.dev, a sidebar, tabs on a server's page
+│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">M10</a>   Java            downloaded by cblstk for each server, never system-wide
+│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">M11</a>   Docker          an image
+│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">M12</a>   Packages        Arch Linux (also on the AUR) and .deb
+│   └── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/relay-plan.md">Relay</a>                 optional, near 1.0: play without port forwarding
 │
-├── Next, in this order
-│   ├── Restyle               the look of cblstk.dev, a sidebar, tabs on a server's page
-│   ├── M10   Java            downloaded by cblstk for each server, never system-wide
-│   ├── M11   Docker          an image
-│   ├── M12   Packages        Arch Linux (also on the AUR) and .deb
-│   └── Relay                 optional, near 1.0: play without port forwarding
+├── <b>Wanted, no place yet</b>
+│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Several storages</a>      off-site backups to more than one place at once
+│   └── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Uninstall</a>             a command that asks what to do with servers and backups
 │
-└── Wanted, no place yet
-    ├── Several storages      off-site backups to more than one place at once
-    └── Uninstall             a command that asks what to do with servers and backups
-```
+└── <b>Released</b>
+    ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M1.md">v0.1</a>  First servers   start and stop a server, with a live console in the browser
+    ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M2.md">v0.2</a>  Accounts        users, two-factor login and a role per server
+    ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M3.md">v0.3</a>  Raspberry Pi    systemd units, memory limits, servers that outlive cblstk
+    ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M4.md">v0.4</a>  Backups, sleep  scheduled backups, stats, servers that wake when you join
+    ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M5.md">v0.5</a>  Creating        create, upgrade and delete servers for five loaders
+    ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M6.md">v0.6</a>  Files           a file manager and a form for server.properties
+    ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M7.md">v0.7</a>  Mods            mods, plugins, packs and modpacks from Modrinth
+    ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M8.md">v0.8</a>  Logging in      passkeys, recovery codes, Forgejo, Codeberg, Nextcloud
+    └── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M9.md">v0.9</a>  Safety net      alerts, and encrypted off-site backups
+</pre>
 
-Every release, with the plan of its milestone, is in the [changelog](CHANGELOG.md). What comes next is described in the
-[design](docs/design.md#later-milestones-not-now) and the [relay's plan](docs/relay-plan.md).
+The links go to the plan of each milestone, or to what is decided so far. What each release brought is in the
+[changelog](CHANGELOG.md).
 
 ## Contributing
 
