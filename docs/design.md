@@ -344,6 +344,10 @@
 
 ## Later milestones (not now)
 In this order; each gets a plan before any code:
+- Restyle (decided 2026-12-29, without a number, so that M10 to M12 keep theirs): the panel gets the look of
+	https://cblstk.dev, the project's landing page. Navigation goes into a sidebar, and a server's page, which has
+	everything below each other now, is split into tabs: Overview, Console, Files, Mods, Backups and Settings. It
+	comes first so that later milestones build their pages in the new look. The README gets its screenshots then
 - M10 portable Java: creating or upgrading a server downloads the Java its Minecraft version needs
 	(Adoptium's builds) into cblstk's own directory, never system-wide. An admin can still set a
 	Java path, and a setting turns the downloads off

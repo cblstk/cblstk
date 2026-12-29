@@ -91,7 +91,7 @@ flowchart TB
 	end
 	subgraph planned["Planned, in this order"]
 		direction LR
-		M10["<b>M10</b><br>Java, installed<br>by cblstk"] --> M11["<b>M11</b><br>Docker<br>image"]
+		RS["<b>Restyle</b><br>A new look<br>for the panel"] --> M10["<b>M10</b><br>Java, installed<br>by cblstk"] --> M11["<b>M11</b><br>Docker<br>image"]
 		M11 --> M12["<b>M12</b><br>Arch and<br>.deb packages"] --> R["<b>Relay</b><br>Play without port<br>forwarding"]
 	end
 	subgraph wanted["Wanted, no place yet"]
@@ -105,13 +105,14 @@ flowchart TB
 	classDef idea fill:#E0DEF4,stroke:#908CAA,color:#191724,stroke-dasharray:5 4
 	classDef lane fill:none,stroke:#908CAA
 	class M1,M2,M3,M4,M5,M6,M7,M8,M9 done
-	class M10,M11,M12,R next
+	class RS,M10,M11,M12,R next
 	class I1,I2 idea
 	class first,second,planned,wanted lane
 ```
 
 | Next | What it brings |
 |---|---|
+| **Restyle** | The panel looks like [cblstk.dev](https://cblstk.dev), with a sidebar, and tabs on a server's page |
 | **M10** | Java for each server, downloaded by cblstk into its own directory, never system-wide. Can be turned off |
 | **M11** | A Docker image |
 | **M12** | Packages for Arch Linux (also on the AUR) and `.deb` |
