@@ -87,31 +87,41 @@ templ settingsParts(parts []Tab) {
 	</nav>
 }
 
-// Overview is the first page of a server: what it is, and its stats.
+// Overview is the first page of a server: how an install goes, what the server is,
+// its stats and a small console.
 templ Overview(page OverviewPage) {
-	@serverLayout(page.Server.Label, page.Server, nil) {
-		<dl class="details">
-			if page.Software != "" {
-				<dt>Software</dt>
-				<dd data-testid="software-label">{ page.Software }</dd>
-			}
-			<dt>Memory</dt>
-			<dd>{ strconv.Itoa(page.MemMB) } MB</dd>
-			<dt>Port</dt>
-			<dd>{ strconv.Itoa(page.Port) }</dd>
-			if page.Dir != "" {
-				<dt>Directory</dt>
-				<dd><code>{ page.Dir }</code></dd>
-			}
-		</dl>
-		@Stats(page.Stats)
+	@serverLayout(page.Server.Label, page.Server, consoleAssets()) {
+		if page.Install != nil {
+			@Install(*page.Install)
+		}
+		<div class="overview">
+			<section class="box">
+				<h2>Server</h2>
+				<dl class="details">
+					if page.Software != "" {
+						<dt>Software</dt>
+						<dd data-testid="software-label">{ page.Software }</dd>
+					}
+					<dt>Memory</dt>
+					<dd>{ strconv.Itoa(page.MemMB) } MB</dd>
+					<dt>Port</dt>
+					<dd>{ strconv.Itoa(page.Port) }</dd>
+					if page.Dir != "" {
+						<dt>Directory</dt>
+						<dd><code>{ page.Dir }</code></dd>
+					}
+				</dl>
+			</section>
+			@Stats(page.Stats)
+		</div>
+		@console(page.Console)
 	}
 }
 
 // Console is the tab with the console.
 templ Console(page ConsolePage) {
 	@serverLayout("Console of "+page.Server.Label, page.Server, consoleAssets()) {
-		@console(page.URL, page.CanCommand)
+		@console(page.Console)
 	}
 }
 
@@ -400,12 +410,12 @@ templ consoleAssets() {
 
 // console is the live console: console.js fills the screen from url and,
 // for a user who may send commands, sends the input line as commands.
-templ console(url string, canCommand bool) {
-	<section class="console" data-testid="console" data-console-url={ url }>
+templ console(v ConsoleView) {
+	<section class={ "console", templ.KV("small", v.Small) } data-testid="console" data-console-url={ v.URL }>
 		<h2>Console</h2>
 		<div class="console-screen" data-console-screen></div>
-		if canCommand {
-			<form class="console-input" data-console-input>
+		if v.CanCommand {
+			<form class="console-input" data-console-input data-testid="console-form">
 				<label for="console-command">Command</label>
 				<input id="console-command" name="command" autocomplete="off" spellcheck="false" maxlength="1024" disabled/>
 				<button type="submit" class="main" disabled>
@@ -474,7 +484,7 @@ templ stateButton(url, name, label string, glyph Icon, can bool) {
 templ Stats(v StatsView) {
 	<section
 		id="server-stats"
-		class="stats"
+		class="stats box"
 		data-testid="stats"
 		hx-get={ templ.URL(v.URL) }
 		hx-trigger="every 10s"

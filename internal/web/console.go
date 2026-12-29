@@ -30,12 +30,14 @@ func (p *pages) serverConsole(w http.ResponseWriter, r *http.Request) {
 	}
 	if srv, ok := p.server(w, r); ok {
 		p.frame.page(w, r, http.StatusOK, templates.Console(templates.ConsolePage{
-			Server: p.head(r, srv), URL: consoleURL(srv.ID), CanCommand: panel.Can(actor(r), srv.Role, panel.RoleOperator),
+			Server: p.head(r, srv), Console: consoleView(actor(r), srv),
 		}))
 	}
 }
 
-func consoleURL(id int64) string { return serverURL(id) + "/console" }
+func consoleView(by panel.Actor, srv panel.Server) templates.ConsoleView {
+	return templates.ConsoleView{URL: serverURL(srv.ID) + "/console", CanCommand: panel.Can(by, srv.Role, panel.RoleOperator)}
+}
 
 // console serves a server's console over a WebSocket. The browser gets the
 // recent output, then live output, as binary messages of raw bytes, and

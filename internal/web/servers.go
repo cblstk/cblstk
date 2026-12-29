@@ -262,13 +262,26 @@ func (p *pages) serverPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, upgradePageURL(srv.ID), http.StatusSeeOther)
 		return
 	}
+	p.renderOverview(w, r, http.StatusOK, srv, "")
+}
+
+// renderOverview writes the first page of srv with status, and why installing it
+// again was refused.
+func (p *pages) renderOverview(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, refusal string) {
+	r = shownAt(r, serverURL(srv.ID)) // the button to install again posts elsewhere
+	by := actor(r)
 	page := templates.OverviewPage{
 		Server: p.head(r, srv), Software: softwareLabel(srv.Software), MemMB: srv.MemLimitMB, Port: srv.Port, Stats: p.stats(r, srv),
+		Console: consoleView(by, srv),
 	}
-	if actor(r).Admin {
+	page.Console.Small = true
+	if by.Admin {
 		page.Dir = srv.Dir // a path on the panel's machine
 	}
-	p.frame.page(w, r, http.StatusOK, templates.Overview(page))
+	if srv.Software.Loader != "" && panel.Can(by, srv.Role, panel.RoleOwner) {
+		page.Install = new(onOverview(p.install(r, srv, refusal)))
+	}
+	p.frame.page(w, r, status, templates.Overview(page))
 }
 
 // stateEvent is the htmx event that tells a server page its server's state

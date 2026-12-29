@@ -80,6 +80,7 @@ templ Install(v InstallView) {
 		hx-get={ templ.URL(v.URL) }
 		hx-trigger={ v.Refresh }
 		hx-swap="outerHTML"
+		hidden?={ v.Hidden }
 	>
 		if v.Task != "" {
 			<p class="notice" role="status" data-testid="install-task">{ v.Task }</p>

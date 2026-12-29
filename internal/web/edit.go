@@ -165,11 +165,33 @@ func (p *pages) serverInstall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	p.render(w, r, templates.Install(p.install(r, srv, "")))
+	p.renderInstall(w, r, srv, "")
+}
+
+// renderInstall writes srv's install block as the page that asks for it has it.
+func (p *pages) renderInstall(w http.ResponseWriter, r *http.Request, srv panel.Server, refusal string) {
+	v := p.install(r, srv, refusal)
+	if fromOverview(r) {
+		v = onOverview(v)
+	}
+	p.render(w, r, templates.Install(v)) // 200 also for a refusal, or htmx would drop it
+}
+
+// fromOverview reports whether the install block that sent r is on the first page.
+func fromOverview(r *http.Request) bool { return r.URL.Query().Get("on") == "overview" }
+
+// onOverview is v for the first page: it speaks only of an install that runs or
+// failed. The settings always have the button to install again.
+func onOverview(v templates.InstallView) templates.InstallView {
+	v.URL += "?on=overview"
+	if v.Task == "" && v.Failed == "" && v.Error == "" {
+		v.Retry, v.Hidden = "", true
+	}
+	return v
 }
 
 // retryInstall installs the software of the server in the path again, and
-// answers with the install block (htmx) or the page of its settings.
+// answers with the install block (htmx) or the page it is on.
 func (p *pages) retryInstall(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
@@ -190,11 +212,14 @@ func (p *pages) retryInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if r.Header.Get("HX-Request") != "true" {
+	switch {
+	case r.Header.Get("HX-Request") == "true":
+		p.renderInstall(w, r, srv, note.install)
+	case fromOverview(r):
+		p.renderOverview(w, r, status, srv, note.install)
+	default:
 		p.renderSettings(w, r, status, srv, note, settingsNote{})
-		return
 	}
-	p.render(w, r, templates.Install(p.install(r, srv, note.install))) // 200, or htmx would drop it
 }
 
 // install reads srv's install block, with why the last try was refused.

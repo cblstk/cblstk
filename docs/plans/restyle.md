@@ -235,3 +235,17 @@ script changed.
 - Several storages at once: the page only says more clearly that there is one
 - Redirects after a form was sent: reloading such a page still asks to send it again, as today
 - Any change to cblstk.dev or the wiki
+
+## As built
+Commits 1 to 7:
+- **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
+  changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
+- **Icons** are on every button since commit 3, not page by page
+- **Lists** become blocks where the page has less than 40rem of room, not only on a phone: beside the sidebar a small window
+  has as little
+- **The menu** takes the sidebar's place below 48rem. Folded, the sidebar is 5.5rem wide
+- **The pulse** takes a second, as the state is replaced every 2 or 5 s and would start it over in the middle otherwise
+- **Memory** is on Overview twice: what the server may use, and what it uses, which is also in the head
+- **An install on Overview** is asked for at `/servers/{id}/install?on=overview`, and is hidden unless it runs or failed. The
+  button to install again without a reason stays in the settings
+- **A stopped server's console** says "Disconnected. Reconnecting...", as before. That is for commit 8

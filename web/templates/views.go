@@ -111,13 +111,21 @@ type OverviewPage struct {
 	MemMB    int
 	Port     int
 	Stats    StatsView
+	Install  *InstallView // for owners, nil for a jar of the server's own
+	Console  ConsoleView
 }
 
-// ConsolePage is the console of a server.
-type ConsolePage struct {
-	Server     ServerHead
+// ConsoleView is a server's console.
+type ConsoleView struct {
 	URL        string // the console WebSocket, relative to the page's origin
 	CanCommand bool   // the user may send console commands: show the input
+	Small      bool   // it shares its page
+}
+
+// ConsolePage is the console of a server on a page of its own.
+type ConsolePage struct {
+	Server  ServerHead
+	Console ConsoleView
 }
 
 // BackupsPage is the backups of a server, and for its owners when they are made.
@@ -194,6 +202,7 @@ type InstallView struct {
 	Failed  string // that the last install failed
 	Retry   string // the label of the button to install again, "" for none
 	Error   string // why installing again was refused
+	Hidden  bool   // there is nothing to say, and the page is not about installs
 }
 
 // SettingsView is a form with some of a server's settings, each value as it shows

@@ -982,6 +982,20 @@ main {
 	margin: 0;
 }
 
+/* Overview: what the server is beside its stats, where there is room */
+.overview {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0 1.5rem;
+	margin-bottom: 1.5rem;
+}
+
+@container (min-width: 60rem) {
+	.overview {
+		grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr);
+	}
+}
+
 /* Stats: the last hour of memory (ember) and players (foam) */
 .sparklines {
 	display: flex;
@@ -1027,14 +1041,33 @@ main {
  * foreground, outline = cursor, border = selection). */
 .console-screen {
 	color-scheme: dark;
+	box-sizing: content-box; /* or the fit would count the border as room */
 	height: 28rem;
-	padding: 0.5rem;
 	border: 1px solid var(--overlay);
 	border-radius: 0.5rem;
 	outline-color: var(--accent);
 	background: var(--console);
 	color: var(--text);
 	font-family: var(--mono);
+	overflow: hidden;
+}
+
+/* On the terminal, not around it: xterm's fit takes only its own padding off. */
+.console-screen .xterm {
+	padding: 0.5rem;
+}
+
+/* xterm.css makes it black, and it shows around the text. */
+.console .console-screen .xterm-viewport {
+	background-color: var(--console);
+}
+
+.console > h2 {
+	margin-bottom: 0.5rem;
+}
+
+.console.small .console-screen {
+	height: 16rem;
 }
 
 .console-input {
