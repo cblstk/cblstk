@@ -18,3 +18,6 @@
 # Output of the metric tools (crapper, dryer, mutator) and their coverage runs
 .metrics/
 target/
+
+# Private notes: accounts, hosting, budget, who said what. Never committed
+/docs/private/
