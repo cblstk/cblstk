@@ -92,6 +92,10 @@ They are short, and they hold the decisions this file does not repeat.
 - Dev uses ./dev-data and the process runner only
 - Never push, open a pull request or post anywhere without your human's go-ahead
 - Never commit secrets, a real database or anything from ./dev-data
+- Never put anything personal in a file, commit message or pull request: this repository is public.
+	That is who said, asked or answered what, and a person's accounts, machines, network, location, budget,
+	friends or habits. Write the decision, its reason and the date ("Decided on 2026-12-26: ..."), and
+	test results without whose machine it was. What is worth keeping goes to docs/private/, which git ignores
 
 ## Ask your human first
 Stop and ask before you:
