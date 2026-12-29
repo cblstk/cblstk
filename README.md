@@ -723,10 +723,12 @@ Each milestone gets a plan in [`docs/plans/`](docs/plans) before any code is wri
 | [v0.7.3](docs/plans/v0.7.3.md) | Sorting Modrinth's search (most downloads, newest and so on), and a notice for admins when a new cblstk is out, with the commands that update it and a button to turn it off | done, released as v0.7.3 |
 | [v0.7.4](docs/plans/v0.7.4.md) | Mods: switch one off without removing it, update everything at once (mods or plugins, data packs and the resource pack), update a server's modpack | done, released as v0.7.4 |
 | [M8](docs/plans/M8.md) | Logging in: recovery codes and passkeys (v0.8.0), then OIDC with Forgejo, Codeberg and Nextcloud (v0.8.1) | done, released as v0.8.0 and v0.8.1 |
-| [M9](docs/plans/M9.md) | Alerts, such as for a crashed server, by Telegram, ntfy, JSON or browser notification (v0.9.0), then encrypted off-site backups to S3 (v0.9.1), SFTP and Nextcloud (v0.9.2) | done, released as v0.9.0, v0.9.1 and v0.9.2 |
+| [M9](docs/plans/M9.md) | Alerts, such as for a crashed server, by Telegram, ntfy, JSON or browser notification (v0.9.0), then encrypted off-site backups to S3 (v0.9.1), SFTP and Nextcloud (v0.9.2) | done, released as v0.9.0 and v0.9.2, which has all of v0.9.1: that was never released on its own |
 | M10 | Java for each server, downloaded by cblstk into its own directory, never system-wide; can be turned off | later |
 | M11 | A Docker image | later |
 | M12 | Packages: Arch Linux (also on the AUR) and `.deb` | later |
+| - | Several off-site storages at once, such as Nextcloud and Cloudflare R2, each disconnected on its own | later, not placed yet |
+| - | A command that uninstalls cblstk, and asks what to do with the servers, backups and settings | later, not placed yet |
 | [Relay](docs/relay-plan.md) | Optional: players join a server behind a router without port forwarding, through a relay anyone can host | planned, near 1.0 |
 
 ## Contributing
