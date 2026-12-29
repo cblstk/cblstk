@@ -96,6 +96,9 @@ type Panel interface {
 	SetOffsite(ctx context.Context, by panel.Actor, t offsite.Target, passphrase string, keep int) error
 	ChangeOffsite(ctx context.Context, by panel.Actor, passphrase string, keep int) error
 	RemoveOffsite(ctx context.Context, by panel.Actor) error
+	FindOffsiteMachine(ctx context.Context, by panel.Actor, t offsite.Target) (panel.OffsiteMachine, error)
+	OffsiteMachine(by panel.Actor, code string) (panel.OffsiteMachine, error)
+	ConfirmOffsiteMachine(ctx context.Context, by panel.Actor, code, passphrase string, keep int) error
 	SwitchCopying(ctx context.Context, by panel.Actor, id int64, on bool) error
 	Copies(ctx context.Context, by panel.Actor, id int64) (panel.Copies, error)
 	RestoreCopy(ctx context.Context, by panel.Actor, id int64, name nodeapi.BackupName, passphrase string) error

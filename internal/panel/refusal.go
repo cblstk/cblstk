@@ -33,6 +33,7 @@ var refusals = []struct {
 	{err: alert.ErrNoChat}, {err: alert.ErrToken, detail: true}, {err: endpoint.ErrInvalid}, {err: alert.ErrTopic}, {err: alert.ErrBrowser},
 	{err: ErrNoOffsite}, {err: ErrPassphraseRules}, {err: ErrCopyKeep}, {err: ErrStorage, detail: true}, {err: offsite.ErrNotFound}, {err: offsite.ErrPassphrase},
 	{err: offsite.ErrS3Address}, {err: offsite.ErrRegion}, {err: offsite.ErrBucket}, {err: offsite.ErrKey},
+	{err: ErrMachineForgotten}, {err: offsite.ErrHost}, {err: offsite.ErrFolder}, {err: offsite.ErrWebDAV}, {err: offsite.ErrLogin},
 }
 
 // Refusal returns what to tell whoever asked for a change that err refused. ok is false if err is no refusal but a failure, whose cause is

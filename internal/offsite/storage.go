@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"filippo.io/age"
 )
@@ -36,8 +36,18 @@ var (
 
 // Client opens storage. The zero value works.
 type Client struct {
-	Transport  http.RoundTripper // nil: http.DefaultTransport
-	WorkFactor int               // of new copies, for tests; 0: 18, the most that is opened
+	Transport http.RoundTripper // nil: http.DefaultTransport
+	// Dial connects to an SSH server; nil: as package net does.
+	Dial       func(ctx context.Context, network, address string) (net.Conn, error)
+	WorkFactor int   // of new copies, for tests; 0: 18, the most that is opened
+	PartSize   int64 // bytes that a file is sent in at a time, at least, for tests; 0: 16 MiB
+}
+
+func (c Client) dialer() dialer {
+	if c.Dial != nil {
+		return c.Dial
+	}
+	return new(net.Dialer).DialContext
 }
 
 // Storage keeps files at a Target, encrypted: nothing gets there that can be
@@ -74,10 +84,22 @@ type store interface {
 
 // Open returns the storage at t. It asks nothing of it yet.
 func (c Client) Open(t Target) (*Storage, error) {
-	if t.Kind != S3 {
+	s, part := &Storage{workFactor: cmp.Or(c.WorkFactor, workFactor)}, cmp.Or(c.PartSize, partSize)
+	switch t.Kind {
+	case S3:
+		s.at = newS3(t, c.Transport, part)
+	case SFTP:
+		at, err := newSFTP(t, c.dialer(), part)
+		if err != nil {
+			return nil, err
+		}
+		s.at = at
+	case WebDAV:
+		s.at = newWebDAV(t, c.Transport, part)
+	default:
 		return nil, fmt.Errorf("unknown kind of storage %q", t.Kind)
 	}
-	return &Storage{at: newS3(t, c.Transport), workFactor: cmp.Or(c.WorkFactor, workFactor)}, nil
+	return s, nil
 }
 
 // Put stores r, which has size bytes, encrypted with passphrase as name. A file
@@ -186,7 +208,7 @@ func (s *Storage) Check(ctx context.Context, name, passphrase string) error {
 		return fmt.Errorf("store a test file: %w", err)
 	}
 	err := s.readsBack(ctx, name, passphrase, content)
-	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	last, cancel := lastWords(ctx)
 	defer cancel()
 	if gone := s.Delete(last, name); err == nil && gone != nil {
 		return fmt.Errorf("delete the test file: %w", gone)

@@ -379,7 +379,8 @@ type AlertBotView struct {
 
 // OffsitePage is where backups are copied to.
 type OffsitePage struct {
-	Target                       *OffsiteTarget // nil while there is none
+	Target                       *OffsiteTarget  // nil while there is none
+	Machine                      *OffsiteMachine // to confirm; nil for none
 	Storage                      StorageFields
 	Keep                         SettingField // how many scheduled copies of a server
 	MinPassphrase, MaxPassphrase string       // characters
@@ -389,20 +390,48 @@ type OffsitePage struct {
 
 // OffsiteTarget is the storage that is set up.
 type OffsiteTarget struct {
-	Place  string // the kind, the bucket and the host
-	Last   string // how the last copy went, as a sentence
-	Failed bool   // it was not made
+	Place       string // the kind, the folder or bucket, and the host
+	Fingerprint string // of the machine's key; "" but for SFTP
+	Total       string // how much space the copies take, as a sentence
+	Last        string // how the last copy went, as a sentence
+	Failed      bool   // it was not made
 }
 
-// StorageFields are what the form for a storage begins with. It never has the
-// secret.
+// OffsiteMachine is a machine with SFTP that waits for an admin to confirm it.
+type OffsiteMachine struct {
+	Code        string
+	Place       string
+	Fingerprint string
+	KeyLine     string // to add to authorized_keys there; "" with a password
+}
+
+// StorageFields are what the forms for a storage begin with, one for each kind.
+// They never have the secret.
 type StorageFields struct {
+	S3     S3Fields
+	SFTP   SFTPFields
+	WebDAV WebDAVFields
+}
+
+// S3Fields are those of the form for S3.
+type S3Fields struct {
 	Address, Region, Bucket, Key string
+}
+
+// SFTPFields are those of the form for a machine with SFTP.
+type SFTPFields struct {
+	Host, Port, User, Folder string
+}
+
+// WebDAVFields are those of the form for WebDAV.
+type WebDAVFields struct {
+	Address, User string
 }
 
 // OlderCopiesPage lists the copies that no server here has.
 type OlderCopiesPage struct {
 	Copies  []OlderCopyRow
+	Total   string        // the size of all Copies
 	Listed  bool          // the storage gave Copies
 	Confirm *OlderRestore // a restore to confirm, in place of the list
 	Notice  string        // what the last change did

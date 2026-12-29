@@ -40,11 +40,18 @@ func (p *pending[T]) put(key string, value T, now, expires time.Time) {
 
 // take returns what is kept under key and forgets it; false means there is
 // nothing, or that it has expired.
-func (p *pending[T]) take(key string, now time.Time) (T, bool) {
+func (p *pending[T]) take(key string, now time.Time) (T, bool) { return p.find(key, now, true) }
+
+// get is take, but doesn't forget it.
+func (p *pending[T]) get(key string, now time.Time) (T, bool) { return p.find(key, now, false) }
+
+func (p *pending[T]) find(key string, now time.Time, forget bool) (T, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e, ok := p.entries[key]
-	delete(p.entries, key)
+	if forget {
+		delete(p.entries, key)
+	}
 	if !ok || !now.Before(e.expires) {
 		var none T
 		return none, false

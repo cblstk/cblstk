@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -23,7 +24,8 @@ import (
 
 const (
 	passphrase = "correct horse battery"
-	cheap      = 10 // 1 MiB, so that tests don't each take a second and 256 MiB
+	cheap      = 10      // 1 MiB, so that tests don't each take a second and 256 MiB
+	testPart   = 5 << 20 // the least that S3 takes
 )
 
 // open returns the storage that bucket is, as an admin would set it up.
@@ -38,19 +40,49 @@ func open(t *testing.T, bucket *offsitetest.S3) *Storage {
 
 func openAt(t *testing.T, bucket *offsitetest.S3, target Target) *Storage {
 	t.Helper()
-	s, err := Client{Transport: bucket, WorkFactor: cheap}.Open(target)
+	s, err := Client{Transport: bucket, WorkFactor: cheap, PartSize: testPart}.Open(target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
 
-// noise returns size bytes, always the same.
-func noise(size int) []byte {
-	b := make([]byte, size)
+// place is what a test sees of storage besides cblstk.
+type place interface {
+	Files() map[string][]byte
+	Put(name string, content []byte)
+	Uploads() []string // the names of what was begun and isn't whole
+}
+
+// eachKind runs test with an empty place of each kind, and what cblstk has of it.
+func eachKind(t *testing.T, test func(t *testing.T, at place, s *Storage)) {
+	t.Run("S3", func(t *testing.T) {
+		t.Parallel()
+		at := offsitetest.NewS3()
+		test(t, at, open(t, at))
+	})
+	t.Run("SFTP", func(t *testing.T) {
+		t.Parallel()
+		at := offsitetest.NewSFTP()
+		test(t, at, openSFTP(t, at, sftpTarget(at)))
+	})
+	for name, at := range map[string]*offsitetest.WebDAV{"WebDAV": offsitetest.NewWebDAV(), "Nextcloud": offsitetest.NewNextcloud()} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			test(t, at, openWebDAV(t, at))
+		})
+	}
+}
+
+// noise returns size bytes, always the same. They are made once, since that is
+// slow with the race detector, so nobody may change them.
+func noise(size int) []byte { return allNoise()[:size:size] }
+
+var allNoise = sync.OnceValue(func() []byte {
+	b := make([]byte, 3*testPart)
 	_, _ = rand.NewChaCha8([32]byte{}).Read(b)
 	return b
-}
+})
 
 func put(t *testing.T, s *Storage, name string, content []byte) {
 	t.Helper()
@@ -70,25 +102,26 @@ func read(s *Storage, name, passphrase string) ([]byte, error) {
 
 // What age makes of a file is 200 bytes longer, and 16 for each 64 KiB.
 func TestPutAndGet(t *testing.T) {
+	t.Parallel()
 	const chunk = 64 << 10
-	onePart := partSize - 200 - 256*16 // as much as fits into one with 256 chunks
-	for _, size := range []int{0, 1, chunk - 1, chunk, chunk + 1, onePart, onePart + 1, onePart + 2, 2*partSize + 12345} {
+	onePart := testPart - 200 - 80*16 // as much as fits into one with 80 chunks
+	for _, size := range []int{0, 1, chunk - 1, chunk, chunk + 1, onePart, onePart + 1, onePart + 2, 2*testPart + 12345} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			t.Parallel()
-			bucket := offsitetest.NewS3()
-			s, content := open(t, bucket), noise(size)
-			put(t, s, "a1/7/x.tar.gz.age", content)
-			got, err := read(s, "a1/7/x.tar.gz.age", passphrase)
-			if err != nil || !bytes.Equal(got, content) {
-				t.Fatalf("read back %d bytes, %v", len(got), err)
-			}
-			stored := bucket.Files()["a1/7/x.tar.gz.age"]
-			if files, err := s.List(t.Context(), "a1/"); err != nil || !reflect.DeepEqual(files, []File{{Name: "a1/7/x.tar.gz.age", Size: int64(len(stored))}}) {
-				t.Errorf("List = %v, %v", files, err)
-			}
-			if left := bucket.Uploads(); left != nil {
-				t.Errorf("uploads are left: %v", left)
-			}
+			eachKind(t, func(t *testing.T, at place, s *Storage) {
+				content := noise(size)
+				put(t, s, "a1/7/x.tar.gz.age", content)
+				got, err := read(s, "a1/7/x.tar.gz.age", passphrase)
+				if err != nil || !bytes.Equal(got, content) {
+					t.Fatalf("read back %d bytes, %v", len(got), err)
+				}
+				stored := at.Files()["a1/7/x.tar.gz.age"]
+				if files, err := s.List(t.Context(), "a1/"); err != nil || !reflect.DeepEqual(files, []File{{Name: "a1/7/x.tar.gz.age", Size: int64(len(stored))}}) {
+					t.Errorf("List = %v, %v", files, err)
+				}
+				if left := at.Uploads(); left != nil {
+					t.Errorf("uploads are left: %v", left)
+				}
+			})
 		})
 	}
 }
@@ -96,7 +129,7 @@ func TestPutAndGet(t *testing.T) {
 // S3 itself takes 10 000 parts, and R2 only equal ones.
 func TestPartsAreFewEnough(t *testing.T) {
 	for _, size := range []int64{1, partSize * maxParts, partSize*maxParts + 1, 1 << 40, 17 << 20 * maxParts, 5 << 40} {
-		part := partSizeOf(size)
+		part := partSizeOf(size, partSize)
 		if parts := (size + part - 1) / part; parts > maxParts || part < partSize || part > max(partSize, size/maxParts+1<<20) {
 			t.Errorf("%d bytes are %d parts of %d", size, parts, part)
 		}
@@ -105,61 +138,63 @@ func TestPartsAreFewEnough(t *testing.T) {
 
 // Whoever runs the storage sees no content, and the age program opens a copy.
 func TestCopyIsAnAgeFile(t *testing.T) {
-	bucket := offsitetest.NewS3()
-	content := bytes.Repeat([]byte("readable "), 1000)
-	put(t, open(t, bucket), "copy", content)
-	stored := bucket.Files()["copy"]
-	if bytes.Contains(stored, []byte("readable")) {
-		t.Error("the storage can read it")
-	}
-	identity, err := age.NewScryptIdentity(passphrase)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := age.Decrypt(bytes.NewReader(stored), identity)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, content) {
-		t.Errorf("age reads %d bytes, %v", len(got), err)
-	}
+	eachKind(t, func(t *testing.T, at place, s *Storage) {
+		content := bytes.Repeat([]byte("readable "), 1000)
+		put(t, s, "copy", content)
+		stored := at.Files()["copy"]
+		if bytes.Contains(stored, []byte("readable")) {
+			t.Error("the storage can read it")
+		}
+		identity, err := age.NewScryptIdentity(passphrase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := age.Decrypt(bytes.NewReader(stored), identity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, content) {
+			t.Errorf("age reads %d bytes, %v", len(got), err)
+		}
+	})
 }
 
-// A real copy costs what the age program's do.
-func TestDefaultWorkFactor(t *testing.T) {
-	if opened, err := (Client{}).Open(Target{Kind: S3}); err != nil || opened.workFactor != 18 {
+// A real copy costs what the age program's do, and has parts of 16 MiB.
+func TestDefaults(t *testing.T) {
+	if opened, err := (Client{}).Open(Target{Kind: S3}); err != nil || opened.workFactor != 18 || opened.at.(*s3).part != 16<<20 {
 		t.Errorf("Open = %+v, %v", opened, err)
 	}
 }
 
 func TestGetRefuses(t *testing.T) {
-	bucket := offsitetest.NewS3()
-	s, content := open(t, bucket), noise(200_000)
-	put(t, s, "good", content)
-	good := bucket.Files()["good"]
-	flipped := bytes.Clone(good)
-	flipped[150_000] ^= 1
-	bucket.Put("damaged", flipped)
-	bucket.Put("cut short", good[:len(good)-1])
-	bucket.Put("cut after a chunk", good[:200+16-16+64<<10+16])
-	bucket.Put("costly", bytes.Replace(good, []byte(" 10\n"), []byte(" 19\n"), 1))
-	bucket.Put("something else", []byte("hello"))
-	bucket.Put("empty", nil)
-	other := errors.New("any other error")
-	for name, want := range map[string]error{
-		"no such file": ErrNotFound, "damaged": other, "cut short": other, "cut after a chunk": other, "costly": other, "something else": other, "empty": other,
-	} {
-		got, err := read(s, name, passphrase)
-		if err == nil || errors.Is(want, ErrNotFound) != errors.Is(err, ErrNotFound) || errors.Is(err, ErrPassphrase) || !bytes.HasPrefix(content, got) {
-			t.Errorf("%s: read %d bytes, %v; want %v", name, len(got), err, want)
+	eachKind(t, func(t *testing.T, at place, s *Storage) {
+		content := noise(200_000)
+		put(t, s, "good", content)
+		good := at.Files()["good"]
+		flipped := bytes.Clone(good)
+		flipped[150_000] ^= 1
+		at.Put("damaged", flipped)
+		at.Put("cut short", good[:len(good)-1])
+		at.Put("cut after a chunk", good[:200+16-16+64<<10+16])
+		at.Put("costly", bytes.Replace(good, []byte(" 10\n"), []byte(" 19\n"), 1))
+		at.Put("something else", []byte("hello"))
+		at.Put("empty", nil)
+		other := errors.New("any other error")
+		for name, want := range map[string]error{
+			"no such file": ErrNotFound, "damaged": other, "cut short": other, "cut after a chunk": other, "costly": other, "something else": other, "empty": other,
+		} {
+			got, err := read(s, name, passphrase)
+			if err == nil || errors.Is(want, ErrNotFound) != errors.Is(err, ErrNotFound) || errors.Is(err, ErrPassphrase) || !bytes.HasPrefix(content, got) {
+				t.Errorf("%s: read %d bytes, %v; want %v", name, len(got), err, want)
+			}
 		}
-	}
-	if _, err := read(s, "good", passphrase+"!"); !errors.Is(err, ErrPassphrase) {
-		t.Errorf("another passphrase: %v", err)
-	}
-	if _, err := read(s, "good", ""); err == nil {
-		t.Error("no passphrase opens it")
-	}
+		if _, err := read(s, "good", passphrase+"!"); !errors.Is(err, ErrPassphrase) {
+			t.Errorf("another passphrase: %v", err)
+		}
+		if _, err := read(s, "good", ""); err == nil {
+			t.Error("no passphrase opens it")
+		}
+	})
 }
 
 // broken has some bytes and then an error.
@@ -175,29 +210,34 @@ func (b broken) Read(p []byte) (int, error) {
 
 // A copy that isn't the whole backup is none.
 func TestPutOfAnotherSize(t *testing.T) {
-	big := noise(2*partSize + 1000)
+	t.Parallel()
+	big := noise(2*testPart + 1000)
+	has := func(content []byte) func() io.Reader {
+		return func() io.Reader { return bytes.NewReader(content) }
+	}
 	for name, tt := range map[string]struct {
-		r       io.Reader
+		r       func() io.Reader
 		size    int64
 		wantErr string
 	}{
-		"shorter":               {bytes.NewReader(big[:1000]), 1001, errSize.Error()},
-		"longer":                {bytes.NewReader(big[:1001]), 1000, errSize.Error()},
-		"longer than a chunk":   {bytes.NewReader(big[:64<<10+1]), 64 << 10, errSize.Error()},
-		"shorter, in parts":     {bytes.NewReader(big[:len(big)-1]), int64(len(big)), errSize.Error()},
-		"longer, in parts":      {bytes.NewReader(big), int64(len(big)) - 1, errSize.Error()},
-		"unreadable":            {broken{bytes.NewReader(big[:1000])}, 1000, "the disk is gone"},
-		"unreadable after some": {broken{bytes.NewReader(big[:partSize+1000])}, int64(len(big)), "the disk is gone"},
+		"shorter":               {has(big[:1000]), 1001, errSize.Error()},
+		"longer":                {has(big[:1001]), 1000, errSize.Error()},
+		"longer than a chunk":   {has(big[:64<<10+1]), 64 << 10, errSize.Error()},
+		"shorter, in parts":     {has(big[:len(big)-1]), int64(len(big)), errSize.Error()},
+		"longer, in parts":      {has(big), int64(len(big)) - 1, errSize.Error()},
+		"unreadable":            {func() io.Reader { return broken{bytes.NewReader(big[:1000])} }, 1000, "the disk is gone"},
+		"unreadable after some": {func() io.Reader { return broken{bytes.NewReader(big[:testPart+1000])} }, int64(len(big)), "the disk is gone"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			bucket := offsitetest.NewS3()
-			err := open(t, bucket).Put(t.Context(), "copy", tt.r, tt.size, passphrase)
-			if err == nil || err.Error() != tt.wantErr {
-				t.Errorf("Put = %v, want %q", err, tt.wantErr)
-			}
-			if files, uploads := bucket.Files(), bucket.Uploads(); len(files) != 0 || uploads != nil {
-				t.Errorf("%d files and the uploads %v are left", len(files), uploads)
-			}
+			eachKind(t, func(t *testing.T, at place, s *Storage) {
+				err := s.Put(t.Context(), "copy", tt.r(), tt.size, passphrase)
+				if err == nil || err.Error() != tt.wantErr {
+					t.Errorf("Put = %v, want %q", err, tt.wantErr)
+				}
+				if files, uploads := at.Files(), at.Uploads(); len(files) != 0 || uploads != nil {
+					t.Errorf("%d files and the uploads %v are left", len(files), uploads)
+				}
+			})
 		})
 	}
 }
@@ -232,6 +272,7 @@ func completes(r *http.Request) bool {
 }
 
 func TestPutTriesAgain(t *testing.T) {
+	t.Parallel()
 	const always = 100
 	tests := []struct {
 		name     string
@@ -275,7 +316,7 @@ func TestPutTriesAgain(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				bucket := offsitetest.NewS3()
-				s, content := open(t, bucket), noise(partSize+1000)
+				s, content := open(t, bucket), noise(testPart+1000)
 				came := before(bucket, tt.match, tt.times, tt.instead)
 				err := s.Put(t.Context(), "copy", bytes.NewReader(content), int64(len(content)), passphrase)
 				if got := errText(err); got != tt.wantErr {
@@ -350,7 +391,7 @@ func TestGetFromAStorageThatStops(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := read(s, "copy", passphrase)
-		if !errors.Is(err, errIdle) || len(got) == 0 || !bytes.HasPrefix(content, got) {
+		if !errors.Is(err, idleError(idle)) || len(got) == 0 || !bytes.HasPrefix(content, got) {
 			t.Errorf("read %d bytes, %v", len(got), err)
 		}
 	})
@@ -381,7 +422,7 @@ func (u untilDone) Read([]byte) (int, error) {
 func TestPutEndsWithItsContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		bucket := offsitetest.NewS3()
-		s, content := open(t, bucket), noise(partSize+1000)
+		s, content := open(t, bucket), noise(testPart+1000)
 		before(bucket, secondPart, 100, refuse(503, "SlowDown", ""))
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
@@ -430,6 +471,22 @@ func TestStorageThatIsNotThere(t *testing.T) {
 		}
 	})
 }
+
+func TestStorageThatHangsUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, err := Client{Transport: hangingUp{}, WorkFactor: cheap}.Open(Target{Kind: S3, Address: "https://s3.example", Region: "x", Folder: "b", Username: "GKs3cret", Secret: "s3cret"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Delete(t.Context(), "copy"); !errors.Is(err, errHungUp) || errors.Is(err, io.EOF) {
+			t.Errorf("Delete = %v", err)
+		}
+	})
+}
+
+type hangingUp struct{}
+
+func (hangingUp) RoundTrip(*http.Request) (*http.Response, error) { return nil, io.EOF }
 
 type nobody struct{}
 
@@ -482,32 +539,69 @@ func TestListWithoutEnd(t *testing.T) {
 }
 
 func TestNamesAndDelete(t *testing.T) {
-	bucket := offsitetest.NewS3()
-	s := open(t, bucket)
-	names := []string{"a1/7/x.age", "a b+c%2F$&=;:@,~'()*!/ü", "a1/7/x.age2"}
-	for _, name := range names {
-		put(t, s, name, []byte(name))
-	}
-	if got := slices.Sorted(maps.Keys(bucket.Files())); !reflect.DeepEqual(got, slices.Sorted(slices.Values(names))) {
-		t.Errorf("stored as %q", got)
-	}
-	for _, name := range names[:2] {
-		if got, err := read(s, name, passphrase); err != nil || string(got) != name {
-			t.Errorf("%s has %q, %v", name, got, err)
+	eachKind(t, func(t *testing.T, at place, s *Storage) {
+		names := []string{"a1/7/x.age", "a b+c%2F$&=;:@,~'()*!/ü", "a1/7/x.age2"}
+		for _, name := range names {
+			put(t, s, name, []byte(name))
 		}
-		for range 2 { // the second time it is gone already
-			if err := s.Delete(t.Context(), name); err != nil {
-				t.Errorf("Delete %s = %v", name, err)
+		if got := slices.Sorted(maps.Keys(at.Files())); !reflect.DeepEqual(got, slices.Sorted(slices.Values(names))) {
+			t.Errorf("stored as %q", got)
+		}
+		for _, name := range names[:2] {
+			if got, err := read(s, name, passphrase); err != nil || string(got) != name {
+				t.Errorf("%s has %q, %v", name, got, err)
+			}
+			for range 2 { // the second time it is gone already
+				if err := s.Delete(t.Context(), name); err != nil {
+					t.Errorf("Delete %s = %v", name, err)
+				}
 			}
 		}
-	}
-	if got := slices.Collect(maps.Keys(bucket.Files())); !reflect.DeepEqual(got, names[2:]) {
-		t.Errorf("left are %q", got)
-	}
+		if got := slices.Collect(maps.Keys(at.Files())); !reflect.DeepEqual(got, names[2:]) {
+			t.Errorf("left are %q", got)
+		}
+	})
+}
+
+// S3 itself says nothing of a file that isn't there, and others do.
+func TestDeleteWhereThatIsAnError(t *testing.T) {
+	bucket := offsitetest.NewS3()
 	before(bucket, func(*http.Request) bool { return true }, 1, refuse(404, "NoSuchKey", ""))
-	if err := s.Delete(t.Context(), "gone"); err != nil {
-		t.Errorf("Delete where that is an error = %v", err)
+	if err := open(t, bucket).Delete(t.Context(), "gone"); err != nil {
+		t.Errorf("Delete = %v", err)
 	}
+}
+
+// A file that is stored again takes the place of the old one.
+func TestPutReplaces(t *testing.T) {
+	eachKind(t, func(t *testing.T, at place, s *Storage) {
+		put(t, s, "a1/7/x", noise(100_000))
+		put(t, s, "a1/7/x", []byte("new"))
+		if got, err := read(s, "a1/7/x", passphrase); err != nil || string(got) != "new" || len(at.Files()) != 1 {
+			t.Errorf("of %d files it has %d bytes, %v", len(at.Files()), len(got), err)
+		}
+	})
+}
+
+// A prefix is the beginning of a name, wherever that ends.
+func TestListByPrefix(t *testing.T) {
+	eachKind(t, func(t *testing.T, at place, s *Storage) {
+		for i, name := range []string{"cblstk-a/7/x", "cblstk-a/7/y", "cblstk-a/8/x", "cblstk-b/7/x", "other/7/x", "cblstk"} {
+			at.Put(name, make([]byte, i))
+		}
+		for prefix, want := range map[string][]File{
+			"cblstk-":      {{"cblstk-a/7/x", 0}, {"cblstk-a/7/y", 1}, {"cblstk-a/8/x", 2}, {"cblstk-b/7/x", 3}},
+			"cblstk-a/":    {{"cblstk-a/7/x", 0}, {"cblstk-a/7/y", 1}, {"cblstk-a/8/x", 2}},
+			"cblstk-a/7/y": {{"cblstk-a/7/y", 1}},
+			"cblstk-c/":    nil,
+		} {
+			got, err := s.List(t.Context(), prefix)
+			slices.SortFunc(got, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("List %s = %v, %v; want %v", prefix, got, err, want)
+			}
+		}
+	})
 }
 
 // cutShort begins an upload of name that nobody ends, as a crash would.

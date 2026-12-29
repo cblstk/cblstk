@@ -101,6 +101,32 @@ func TestCopies(t *testing.T) {
 	})
 }
 
+// The total is of the copies that are there, of all servers, and is known
+// without asking the storage.
+func TestOffsite_Total(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, e, byHand, scheduled := copiedFixture(t)
+		e["a.example"].on(down)
+		wantTotal := func(when string, want int64) {
+			t.Helper()
+			if got, err := f.svc.Offsite(t.Context(), CLI); err != nil || got.Total != want {
+				t.Errorf("%s: the total is %d, %v; want %d", when, got.Total, err, want)
+			}
+		}
+		wantTotal("two copies", byHand.Size+scheduled.Size)
+		mustExec(t, f, `INSERT INTO offsite_copies (server_id, name, size, copied_at) VALUES (2, '20261209T090000Z-auto.other.tar.gz.age', 1000, 'c')`)
+		wantTotal("one of another server", byHand.Size+scheduled.Size+1000)
+
+		e["a.example"].on(nil)
+		if err := f.svc.DeleteCopy(t.Context(), CLI, 1, byHand.Name); err != nil {
+			t.Fatal(err)
+		}
+		wantTotal("one deleted", scheduled.Size+1000)
+		mustExec(t, f, `DELETE FROM offsite_copies`)
+		wantTotal("none", 0)
+	})
+}
+
 // A copy that was deleted isn't made again, though its backup is still here.
 func TestDeleteCopy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

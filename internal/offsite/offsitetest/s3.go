@@ -80,12 +80,15 @@ func (s *S3) Uploads() []string {
 }
 
 // RoundTrip answers r.
-func (s *S3) RoundTrip(r *http.Request) (*http.Response, error) {
+func (s *S3) RoundTrip(r *http.Request) (*http.Response, error) { return roundTrip(s, r) }
+
+// roundTrip has h answer r.
+func roundTrip(h http.Handler, r *http.Request) (*http.Response, error) {
 	if r.Body == nil {
 		r.Body = http.NoBody
 	}
 	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, r)
+	h.ServeHTTP(rec, r)
 	if err := r.Context().Err(); err != nil {
 		return nil, err
 	}

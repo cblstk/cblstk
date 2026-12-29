@@ -35,7 +35,31 @@ func (f *fakePanel) storage(by panel.Actor, format string, args ...any) error {
 }
 
 func (f *fakePanel) SetOffsite(_ context.Context, by panel.Actor, t offsite.Target, passphrase string, keep int) error {
-	return f.storage(by, "set %s|%s|%s|%s|%s|%s|%d", t.Address, t.Region, t.Folder, t.Username, t.Secret, passphrase, keep)
+	return f.storage(by, "set %s %s|%s|%s|%s|%s|%s|%d", t.Kind, t.Address, t.Region, t.Folder, t.Username, t.Secret, passphrase, keep)
+}
+
+// machineCode is the code of the one machine that a fakePanel finds.
+const machineCode = "MACHINECODE"
+
+func (f *fakePanel) FindOffsiteMachine(_ context.Context, by panel.Actor, t offsite.Target) (panel.OffsiteMachine, error) {
+	if err := f.storage(by, "find %s %s|%s|%s|%s", t.Kind, t.Address, t.Folder, t.Username, t.Secret); err != nil {
+		return panel.OffsiteMachine{}, err
+	}
+	return f.OffsiteMachine(by, machineCode)
+}
+
+func (f *fakePanel) OffsiteMachine(by panel.Actor, code string) (panel.OffsiteMachine, error) {
+	switch {
+	case !by.Admin:
+		return panel.OffsiteMachine{}, panel.ErrForbidden
+	case code != machineCode:
+		return panel.OffsiteMachine{}, fmt.Errorf("found: %w", panel.ErrMachineForgotten)
+	}
+	return panel.OffsiteMachine{Code: code, Place: "backups at nas.lan:22", Fingerprint: "SHA256:new", KeyLine: f.keyLine}, nil
+}
+
+func (f *fakePanel) ConfirmOffsiteMachine(_ context.Context, by panel.Actor, code, passphrase string, keep int) error {
+	return f.storage(by, "confirm %s|%s|%d", code, passphrase, keep)
 }
 
 func (f *fakePanel) ChangeOffsite(_ context.Context, by panel.Actor, passphrase string, keep int) error {
@@ -79,7 +103,7 @@ func mustCopy(name string, size int64) panel.Copy {
 func offsitePanel() *fakePanel {
 	p := demoPanel()
 	p.offsite = &panel.OffsiteTarget{
-		Kind: offsite.S3, Address: "https://s3.example", Region: "garage", Folder: "my-bucket", Username: "GK1", Keep: 9,
+		Kind: offsite.S3, Address: "https://s3.example", Region: "garage", Folder: "my-bucket", Username: "GK1", Keep: 9, Total: 3 << 30,
 		Last: panel.Delivery{At: time.Date(2026, 12, 28, 10, 30, 0, 0, time.UTC)},
 	}
 	p.older = []panel.Copy{mustCopy(olderName, 5<<20)}
@@ -94,7 +118,7 @@ func TestOffsitePage(t *testing.T) {
 	body := rec.Body.String()
 	wantBody(t, body,
 		"<title>Off-site backups - Cobblestack</title>", "S3, my-bucket at s3.example",
-		"The last copy was made on 2026-12-28 10:30 UTC.",
+		"The last copy was made on 2026-12-28 10:30 UTC.", "The copies of the servers here take 3.0 GiB.",
 		`href="/admin/offsite/older"`, `action="/admin/offsite/change"`, `action="/admin/offsite/remove"`, `action="/admin/offsite"`,
 		`name="address" value="https://s3.example"`, `name="region" value="garage"`, `name="bucket" value="my-bucket"`, `name="key" value="GK1"`,
 		`name="keep" min="1" max="1000" value="9"`,
@@ -109,7 +133,7 @@ func TestOffsitePage(t *testing.T) {
 	body = rec.Body.String()
 	wantBody(t, body, `data-testid="no-offsite"`, `action="/admin/offsite"`, `name="region" value="auto"`, `name="keep" min="1" max="1000" value="7"`,
 		"(you make it up: at least 12 characters)")
-	if rec.Code != http.StatusOK || strings.Contains(body, "/admin/offsite/") {
+	if rec.Code != http.StatusOK || strings.Contains(body, "/admin/offsite/change") || strings.Contains(body, "/admin/offsite/remove") {
 		t.Errorf("without a storage: %d, and the page offers to change it", rec.Code)
 	}
 	users, _ := request(handlerWith(&fakeAccounts{}), "GET", "/admin/users", goodToken, nil, nil)
@@ -130,19 +154,22 @@ func TestLastCopy(t *testing.T) {
 	}
 }
 
+func TestOffsitePage_NoCopies(t *testing.T) {
+	p := offsitePanel()
+	p.offsite.Total = 0
+	rec, _ := serve(p, "GET", "/admin/offsite", false)
+	wantBody(t, rec.Body.String(), "There are no copies of the servers here yet.")
+}
+
 func storageForm(change ...string) url.Values {
-	form := url.Values{
+	return changed(url.Values{
 		"address": {"https://s3.example"}, "region": {"garage"}, "bucket": {"my-bucket"}, "key": {"GK1"}, "secret": {s3cret},
 		"passphrase": {s3cret + "!"}, "again": {s3cret + "!"}, "keep": {"5"},
-	}
-	for i := 0; i < len(change); i += 2 {
-		form.Set(change[i], change[i+1])
-	}
-	return form
+	}, change...)
 }
 
 func TestOffsiteChanges(t *testing.T) {
-	const asked = "set https://s3.example|garage|my-bucket|GK1|s3cret-s3cret|s3cret-s3cret!|5"
+	const asked = "set s3 https://s3.example|garage|my-bucket|GK1|s3cret-s3cret|s3cret-s3cret!|5"
 	tests := []struct {
 		name     string
 		path     string
@@ -154,7 +181,7 @@ func TestOffsiteChanges(t *testing.T) {
 		want     []string
 	}{
 		{name: "set up", form: storageForm(), none: true, wantCode: 200, wantTask: asked, want: []string{"Backups are copied to my-bucket at s3.example now."}},
-		{name: "with the passphrase as it is", form: storageForm("passphrase", "", "again", ""), wantCode: 200, wantTask: "set https://s3.example|garage|my-bucket|GK1|s3cret-s3cret||5"},
+		{name: "with the passphrase as it is", form: storageForm("passphrase", "", "again", ""), wantCode: 200, wantTask: "set s3 https://s3.example|garage|my-bucket|GK1|s3cret-s3cret||5"},
 		{
 			name: "a bad address", form: storageForm("address", "http://s3.example", "region", "<here>"), wantCode: 400,
 			want: []string{"Invalid address: use https://", `value="http://s3.example"`, `value="&lt;here&gt;"`, `value="my-bucket"`, `value="GK1"`, `max="1000" value="5"`},
@@ -196,17 +223,21 @@ func TestOffsiteChanges(t *testing.T) {
 }
 
 func TestOlderCopies(t *testing.T) {
-	rec, _ := serve(offsitePanel(), "GET", "/admin/offsite/older", false)
+	p := offsitePanel()
+	p.older = append(p.older, mustCopy(strings.Replace(olderName, "/3/", "/4/", 1), 2<<20))
+	rec, _ := serve(p, "GET", "/admin/offsite/older", false)
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status %d, Cache-Control %q; want 200 and no-store", rec.Code, rec.Header().Get("Cache-Control"))
 	}
-	wantBody(t, rec.Body.String(), "old-smp", "cblstk-abcdefghijklmnopqrst/3", "2026-12-14 03:00:00 UTC", "scheduled", "5.0 MiB",
+	wantBody(t, rec.Body.String(), "old-smp", "cblstk-abcdefghijklmnopqrst/3", "2026-12-14 03:00:00 UTC", "scheduled", "5.0 MiB", "Together they take 7.0 MiB.",
 		`name="copy" value="`+olderName+`"`, `action="/admin/offsite/older/restore"`, `action="/admin/offsite/older/delete"`)
 
-	p := offsitePanel()
 	p.older = nil
 	rec, _ = serve(p, "GET", "/admin/offsite/older", false)
 	wantBody(t, rec.Body.String(), `data-testid="no-older"`)
+	if strings.Contains(rec.Body.String(), "Together") {
+		t.Error("the page has a total of no copies")
+	}
 
 	for err, want := range map[error]int{panel.ErrNoOffsite: 404, fmt.Errorf("%w: no answer in a minute", panel.ErrStorage): 502, errors.New("on fire"): 500} {
 		p.olderErr = err
@@ -295,6 +326,7 @@ func TestOffsitePages_Refused(t *testing.T) {
 		form         url.Values
 	}{
 		{"GET", "", nil}, {"POST", "", good}, {"POST", "", url.Values{}}, {"POST", "/change", good}, {"POST", "/change", url.Values{}}, {"POST", "/remove", good},
+		{"POST", "/webdav", good}, {"POST", "/sftp", good}, {"POST", "/sftp", machineForm()}, {"POST", "/sftp/confirm", good}, {"POST", "/sftp/confirm", confirmForm()},
 		{"GET", "/older", nil}, {"POST", "/older/restore", good}, {"POST", "/older/restore", ask}, {"POST", "/older/restore", url.Values{}},
 		{"POST", "/older/delete", good}, {"POST", "/older/delete", url.Values{}},
 	} {
@@ -307,10 +339,139 @@ func TestOffsitePages_Refused(t *testing.T) {
 		}
 	}
 	big := storageForm("secret", strings.Repeat("x", maxForm))
-	for _, path := range []string{"", "/change", "/older/restore", "/older/delete"} {
+	for _, path := range []string{"", "/webdav", "/sftp", "/sftp/confirm", "/change", "/older/restore", "/older/delete"} {
 		p := offsitePanel()
 		if rec, _ := request(panelHandler(p), "POST", "/admin/offsite"+path, goodToken, big, nil); rec.Code != 400 || len(p.tasks) != 0 {
 			t.Errorf("%s with a big form: %d, asked for %q; want 400 and nothing", path, rec.Code, p.tasks)
 		}
+	}
+}
+
+// changed is form with change, which are keys and their values.
+func changed(form url.Values, change ...string) url.Values {
+	for i := 0; i < len(change); i += 2 {
+		form.Set(change[i], change[i+1])
+	}
+	return form
+}
+
+func webDAVForm(change ...string) url.Values {
+	return changed(url.Values{
+		"address": {"https://cloud.example/remote.php/dav/files/me"}, "user": {"me"}, "password": {s3cret},
+		"passphrase": {s3cret + "!"}, "again": {s3cret + "!"}, "keep": {"5"},
+	}, change...)
+}
+
+func machineForm(change ...string) url.Values {
+	return changed(url.Values{"host": {"nas.lan"}, "port": {"2222"}, "user": {"backup"}, "folder": {"backups"}, "password": {s3cret}}, change...)
+}
+
+func confirmForm(change ...string) url.Values {
+	return changed(url.Values{"code": {machineCode}, "passphrase": {s3cret + "!"}, "again": {s3cret + "!"}, "keep": {"5"}}, change...)
+}
+
+func TestOffsitePage_OtherKinds(t *testing.T) {
+	last := panel.Delivery{}
+	for _, tt := range []struct {
+		name   string
+		target panel.OffsiteTarget
+		want   []string
+	}{
+		{
+			name:   "SFTP",
+			target: panel.OffsiteTarget{Kind: offsite.SFTP, Address: "[2001:db8::7]:2222", Folder: "/srv/backups", Username: "me", Fingerprint: "SHA256:abc", Keep: 9, Last: last},
+			want: []string{
+				"SFTP, /srv/backups at [2001:db8::7]:2222", "SHA256:abc", `name="host" value="2001:db8::7"`, `name="port" value="2222"`,
+				`name="folder" value="/srv/backups"`, `name="user" value="me"`, `name="region" value="auto"`, `name="bucket" value=""`,
+			},
+		},
+		{
+			name:   "WebDAV",
+			target: panel.OffsiteTarget{Kind: offsite.WebDAV, Address: "https://cloud.example/dav", Username: "me", Keep: 9, Last: last},
+			want: []string{
+				"WebDAV, https://cloud.example/dav", `name="address" value="https://cloud.example/dav"`, `name="user" value="me"`,
+				`name="host" value=""`, `name="port" value="22"`, `name="region" value="auto"`, `name="key" value=""`,
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := offsitePanel()
+			p.offsite = &tt.target
+			rec, _ := serve(p, "GET", "/admin/offsite", false)
+			body := rec.Body.String()
+			wantBody(t, body, tt.want...)
+			if strings.Contains(body, "fingerprint") != (tt.target.Kind == offsite.SFTP) {
+				t.Errorf("the page of %s, about a fingerprint: %s", tt.name, body)
+			}
+			if n := strings.Count(body, `value="`+tt.target.Address+`"`); n > 1 {
+				t.Errorf("the address is in %d forms", n)
+			}
+		})
+	}
+}
+
+func TestOffsiteKinds(t *testing.T) {
+	const (
+		line    = "ssh-ed25519 AAAA cblstk"
+		waits   = `data-testid="offsite-machine"`
+		askedOf = "find sftp nas.lan:2222|backups|backup|" + s3cret
+		davTask = "set webdav https://cloud.example/remote.php/dav/files/me|||me|s3cret-s3cret|s3cret-s3cret!|5"
+	)
+	tests := []struct {
+		name     string
+		path     string
+		form     url.Values
+		err      error
+		keyLine  string
+		wantCode int
+		wantTask string
+		want     []string
+		not      []string
+	}{
+		{name: "WebDAV", path: "/webdav", form: webDAVForm(), wantCode: 200, wantTask: davTask, want: []string{"Backups are copied to https://cloud.example/remote.php/dav/files/me now."}, not: []string{waits}},
+		{
+			name: "a page of Nextcloud", path: "/webdav", form: webDAVForm("address", "https://cloud.example/apps/files/", "user", "<me>"), wantCode: 400,
+			want: []string{"Invalid address: the one for WebDAV", `value="https://cloud.example/apps/files/"`, `value="&lt;me&gt;"`, `max="1000" value="5"`, `value="https://s3.example"`},
+		},
+		{name: "no user", path: "/webdav", form: webDAVForm("user", ""), wantCode: 400, want: []string{"Invalid user or password."}},
+		{name: "a wrong password", path: "/webdav", form: webDAVForm(), err: fmt.Errorf("set up: %w", fmt.Errorf("%w: 401 Unauthorized", panel.ErrStorage)), wantCode: 502, wantTask: davTask, want: []string{"401 Unauthorized."}},
+
+		{
+			name: "a machine", path: "/sftp", form: machineForm(), wantCode: 200, wantTask: askedOf,
+			want: []string{waits, "backups at nas.lan:22", "SHA256:new", `action="/admin/offsite/sftp/confirm"`, `name="code" value="MACHINECODE"`, `name="host" value="nas.lan"`, `name="port" value="2222"`},
+			not:  []string{"authorized_keys</code> there", "now. A small test file"},
+		},
+		{name: "a machine for a key", path: "/sftp", form: machineForm("password", ""), keyLine: line, wantCode: 200, wantTask: "find sftp nas.lan:2222|backups|backup|", want: []string{waits, line, "authorized_keys</code> there"}},
+		{name: "no host", path: "/sftp", form: machineForm("host", "nas lan"), wantCode: 400, want: []string{"Invalid host or port", `name="host" value="nas lan"`, `name="user" value="backup"`, `name="folder" value="backups"`}, not: []string{waits}},
+		{name: "no folder", path: "/sftp", form: machineForm("folder", ""), wantCode: 400, want: []string{"Invalid folder"}, not: []string{waits}},
+		{name: "a machine that is off", path: "/sftp", form: machineForm(), err: fmt.Errorf("find: %w", fmt.Errorf("%w: connection refused", panel.ErrStorage)), wantCode: 502, wantTask: askedOf, want: []string{"connection refused."}, not: []string{waits}},
+
+		{name: "confirmed", path: "/sftp/confirm", form: confirmForm(), wantCode: 200, wantTask: "confirm MACHINECODE|s3cret-s3cret!|5", want: []string{"Backups are copied to backups at nas.lan:22 now."}, not: []string{waits}},
+		{name: "two passphrases", path: "/sftp/confirm", form: confirmForm("again", ""), keyLine: line, wantCode: 400, want: []string{"The two passphrases are not the same.", waits, line}},
+		{
+			name: "the key isn't there yet", path: "/sftp/confirm", form: confirmForm(), err: fmt.Errorf("set up: %w", fmt.Errorf("%w: refuses the key", panel.ErrStorage)), keyLine: line,
+			wantCode: 502, wantTask: "confirm MACHINECODE|s3cret-s3cret!|5", want: []string{"refuses the key.", waits, line, `max="1000" value="5"`},
+		},
+		{name: "after a restart", path: "/sftp/confirm", form: confirmForm("code", "old"), wantCode: 404, want: []string{"That took too long: find the machine again."}, not: []string{waits}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := offsitePanel()
+			p.offsiteErr, p.keyLine = tt.err, tt.keyLine
+			rec, logs := request(panelHandler(p), "POST", "/admin/offsite"+tt.path, goodToken, tt.form, nil)
+			body := rec.Body.String()
+			if rec.Code != tt.wantCode || strings.Join(p.tasks, ",") != tt.wantTask {
+				t.Errorf("status %d, asked for %q; want %d and %q", rec.Code, p.tasks, tt.wantCode, tt.wantTask)
+			}
+			wantBody(t, body, tt.want...)
+			for _, not := range tt.not {
+				if strings.Contains(body, not) {
+					t.Errorf("body contains %q", not)
+				}
+			}
+			if strings.Contains(body+logs, s3cret) || (tt.wantCode == 200) == strings.Contains(body, "admin-error") {
+				t.Errorf("the page or the log shows a secret, or not how it went: %s\n%s", body, logs)
+			}
+		})
 	}
 }
