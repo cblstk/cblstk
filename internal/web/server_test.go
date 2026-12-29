@@ -54,8 +54,8 @@ func TestHandler(t *testing.T) {
 			wantContains: []string{
 				"--accent:",
 				"@font-face",
-				"/static/fonts/JetBrainsMono-Regular.woff2",
-				"/static/fonts/JetBrainsMono-Bold.woff2",
+				"/static/fonts/JetBrainsMono-Regular-a9cb1cd8.woff2",
+				"/static/fonts/JetBrainsMono-Bold-c503cc5e.woff2",
 				"light-dark(",
 				`[data-theme="light"]`,
 				`[data-theme="dark"]`,
@@ -63,13 +63,13 @@ func TestHandler(t *testing.T) {
 		},
 		{
 			name:       "regular font",
-			givePath:   "/static/fonts/JetBrainsMono-Regular.woff2",
+			givePath:   "/static/fonts/JetBrainsMono-Regular-a9cb1cd8.woff2",
 			wantStatus: http.StatusOK,
 			wantType:   "font/woff2",
 		},
 		{
 			name:       "bold font",
-			givePath:   "/static/fonts/JetBrainsMono-Bold.woff2",
+			givePath:   "/static/fonts/JetBrainsMono-Bold-c503cc5e.woff2",
 			wantStatus: http.StatusOK,
 			wantType:   "font/woff2",
 		},

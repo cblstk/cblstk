@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"mime"
 	"net"
@@ -46,11 +45,10 @@ func newHandler(site Site, p Panel, a Accounts, log *slog.Logger, recheck time.D
 	(&providers{accounts: a, log: log, site: site}).register(private)
 	(&alerts{panel: p, log: log}).register(private)
 	(&offsites{panel: p, log: log}).register(private)
-	public.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(filesOnly{static.FS})))
+	files := newStaticFiles(static.FS)
+	public.Handle("GET /static/", http.StripPrefix("/static/", files))
 	// A service worker only speaks for the pages below its own address.
-	public.HandleFunc("GET /worker.js", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, static.FS, "js/worker.js")
-	})
+	public.HandleFunc("GET /worker.js", func(w http.ResponseWriter, r *http.Request) { files.serve(w, r, "js/worker.js") })
 	public.Handle("/", au.require(private))
 	return guard(public, site)
 }
@@ -80,26 +78,4 @@ func siteOf(addr net.Addr, public PublicURL) (Site, error) {
 		return Site{}, err
 	}
 	return Site{Port: port, Public: public}, nil
-}
-
-// filesOnly hides directories, so the file server returns 404 instead of a listing.
-type filesOnly struct {
-	fs.FS
-}
-
-func (f filesOnly) Open(name string) (fs.File, error) {
-	file, err := f.FS.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	info, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return nil, err
-	}
-	if info.IsDir() {
-		_ = file.Close()
-		return nil, fs.ErrNotExist
-	}
-	return file, nil
 }

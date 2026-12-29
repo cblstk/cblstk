@@ -58,3 +58,23 @@ func TestVendorChecksums(t *testing.T) {
 		t.Errorf("SHA256SUMS lists %s, which is not vendored", name)
 	}
 }
+
+// TestFontNames proves that a font's name changes with its content: browsers
+// keep a font for a year by its name, so one that changed under the same name
+// would not be seen. The name ends in the start of the file's SHA-256.
+func TestFontNames(t *testing.T) {
+	fonts, err := fs.Glob(FS, "fonts/*.woff2")
+	if err != nil || len(fonts) == 0 {
+		t.Fatalf("fonts: %v, %v", fonts, err)
+	}
+	for _, name := range fonts {
+		data, err := FS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		if want := "-" + hex.EncodeToString(sum[:4]) + ".woff2"; !strings.HasSuffix(name, want) {
+			t.Errorf("%s must end in %s", name, want)
+		}
+	}
+}

@@ -10,7 +10,7 @@
 /* JetBrains Mono 2.304, self-hosted (OFL-1.1, see /static/fonts/OFL.txt). */
 @font-face {
 	font-family: "JetBrains Mono";
-	src: url("/static/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+	src: url("/static/fonts/JetBrainsMono-Regular-a9cb1cd8.woff2") format("woff2");
 	font-weight: 400;
 	font-style: normal;
 	font-display: swap;
@@ -18,7 +18,7 @@
 
 @font-face {
 	font-family: "JetBrains Mono";
-	src: url("/static/fonts/JetBrainsMono-Bold.woff2") format("woff2");
+	src: url("/static/fonts/JetBrainsMono-Bold-c503cc5e.woff2") format("woff2");
 	font-weight: 700;
 	font-style: normal;
 	font-display: swap;
