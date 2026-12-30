@@ -1,10 +1,14 @@
 package web
 
 import (
+	"slices"
 	"strings"
 
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
+
+// overviewKey opens the tab that has the small console.
+const overviewKey = "g o"
 
 // keyGroups are the keys that a page has, for the window that lists them. tabs are those
 // of the server that the page is about, nil if it is about none; listed is whether the
@@ -24,13 +28,25 @@ func keyGroups(tabs []templates.Place, listed bool) []templates.KeyGroup {
 		}
 		groups = append(groups, server)
 	}
-	groups = append(groups, templates.KeyGroup{Title: "Windows, after Space w", Keys: []templates.Key{
+	windows := templates.KeyGroup{Title: "Windows, after Space w", Keys: []templates.Key{
 		key("h, l", "to the left, to the right"),
 		key("j, k", "to the one below, above"),
 		key("w, W", "to the next, the previous"),
 		key("p", "to the one before"),
 		key("t, b", "to the first, the last"),
-	}}, templates.KeyGroup{Title: "In the tree", Keys: []templates.Key{
+		key("o", "only this one, or all again"),
+		key("c, q", "hide the tree, from in it"),
+		key("<, >", "the tree narrower, wider"),
+		key("H, L", "the tree on the left, right"),
+	}}
+	if slices.ContainsFunc(tabs, func(t templates.Place) bool { return t.Current && t.Key == overviewKey }) {
+		windows.Keys = append(windows.Keys,
+			key("-, +", "the console lower, higher"),
+			key("J, K", "the console below, above the boxes"),
+		)
+	}
+	windows.Keys = append(windows.Keys, key("=", "all sizes as at first"))
+	groups = append(groups, windows, templates.KeyGroup{Title: "In the tree", Keys: []templates.Key{
 		key("j, k", "down, up"),
 		key("h, l", "fold, unfold"),
 	}})

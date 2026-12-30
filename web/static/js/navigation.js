@@ -16,7 +16,7 @@
 	tree.addEventListener("toggle", showCurrent);
 	document.querySelector("[data-tree-button]").addEventListener("click", () => requestAnimationFrame(showCurrent));
 	// The menu of a phone that is turned on its side: the tree has its own place there.
-	matchMedia("(min-width: 48rem)").addEventListener("change", (wide) => wide.matches && tree.hidePopover());
+	matchMedia("(min-width: 48rem)").addEventListener("change", (event) => event.matches && tree.hidePopover());
 	// Over an open Menu the list of keys doesn't give the focus back by itself.
 	const shortcuts = document.getElementById("shortcuts");
 	shortcuts.addEventListener("toggle", (event) => {
@@ -30,15 +30,14 @@
 
 	const keysAreOff = () => document.documentElement.dataset.keys === "off";
 	// nameOf is the name of the key that event is about: "f", "Space", "Ctrl+K". A letter that
-	// isn't Latin has the name of the one that is at its place on an English keyboard.
+	// isn't Latin has the name of the one that is at its place on an English keyboard, and so
+	// have < and >.
 	const nameOf = ({ key, code, shiftKey, ctrlKey, metaKey, altKey }) => {
-		if (!shiftKey) {
-			const place = /^Key([A-Z])$/.exec(code);
-			if (place && !/^[\0-\x7f]|^\p{Script=Latin}/u.test(key)) {
-				key = place[1].toLowerCase();
-			} else if (key === " ") {
-				key = "Space";
-			}
+		const place = /^Key([A-Z])$/.exec(code)?.[1] ?? { Comma: "<", Period: ">" }[shiftKey && code];
+		if (place && !/^[\0-\x7f]|^\p{Script=Latin}/u.test(key)) {
+			key = shiftKey ? place : place.toLowerCase();
+		} else if (key === " " && !shiftKey) {
+			key = "Space";
 		}
 		const held = [ctrlKey && "Ctrl+", metaKey && "Cmd+", altKey && "Alt+"].filter(Boolean).join("");
 		return held ? held + key.toUpperCase() : key;
@@ -84,7 +83,15 @@
 	const line = document.querySelector(".line");
 	const small = document.querySelector(".console.small");
 	const shownOf = (list) => list.filter((one) => one?.checkVisibility());
-	const columns = () => [[tree], [small, page]].map(shownOf).filter((column) => column.length);
+	// Beside each other is only what isn't on a phone, and only there the windows change.
+	const wide = matchMedia("(min-width: 48rem)");
+	const root = document.documentElement;
+	const isSet = (name, value) => wide.matches && root.getAttribute(`data-${name}`) === value;
+	const columns = () => {
+		const pages = isSet("alone", "console") ? [small] : [small, page];
+		const both = [[tree], isSet("console-side", "below") ? pages.toReversed() : pages];
+		return (isSet("tree-side", "right") ? both.toReversed() : both).map(shownOf).filter((column) => column.length);
+	};
 	const windowOf = (target) => [tree, line, small, page].find((one) => one?.contains(target)) ?? page;
 
 	// The one that has the focus, and the one that had it before.
@@ -131,7 +138,7 @@
 		h: (from) => beside(from, -1),
 		l: (from) => beside(from, 1),
 		j: (from) => inColumn(from, 1) ?? line,
-		k: (from) => (from === line ? (shownOf([before])[0] ?? page) : inColumn(from, -1)),
+		k: (from) => (from === line ? (shownOf([before])[0] ?? all().at(-2)) : inColumn(from, -1)),
 		w: (from) => around(from, 1),
 		W: (from) => around(from, -1),
 		p: () => shownOf([before])[0],
@@ -139,18 +146,71 @@
 		b: () => line,
 	};
 
+	// One window alone, until its key is pressed again or the page is left. The tree is
+	// hidden without being remembered, so that the button in the line is right.
+	let treeWas = "";
+	const setAlone = (one) => {
+		if (one) {
+			treeWas = root.dataset.tree;
+			root.dataset.alone = one === tree ? "tree" : one === small ? "console" : "page";
+			root.dataset.tree = one === tree ? "shown" : "hidden";
+		} else {
+			delete root.dataset.alone;
+			root.dataset.tree = treeWas;
+		}
+		small?.classList.toggle("small", one !== small);
+	};
+	wide.addEventListener("change", () => root.dataset.alone && setAlone(null));
+	// Showing or hiding the tree ends that too. This is before theme.js, which does it.
+	document.querySelector("[data-tree-button]").addEventListener("click", () => {
+		if (root.dataset.alone) {
+			const now = root.dataset.tree;
+			setAlone(null);
+			root.dataset.tree = now;
+		}
+	});
+
+	// The keys that change the windows, with the one that has the focus.
+	const resizeTree = (by) => tree.checkVisibility() && settings.resize("tree-width", by);
+	const resizeConsole = (by) => small?.checkVisibility() && settings.resize("console-height", by);
+	const hideTree = (from) => {
+		if (from === tree) {
+			document.querySelector("[data-tree-button]").click();
+			enter(shownOf([before])[0] ?? page);
+		}
+	};
+	const change = {
+		"<": () => resizeTree(-1),
+		">": () => resizeTree(1),
+		"-": () => resizeConsole(-2),
+		"+": () => resizeConsole(2),
+		"=": () => settings.resetSizes(),
+		c: hideTree,
+		q: hideTree,
+		o: (from) => (root.dataset.alone || from !== line) && setAlone(root.dataset.alone ? null : from),
+		H: () => settings.set("tree-side", "left"),
+		L: () => settings.set("tree-side", "right"),
+		J: () => small && settings.set("console-side", "below"),
+		K: () => small && settings.set("console-side", "above"),
+	};
+
 	// "Space w" and one more key. Ctrl+W, which Neovim has for it, closes the tab in a
 	// browser, but may get here where the panel is installed as an app.
 	const windowKeys = ["Space w", "Ctrl+W"];
 	const goByKeys = (keys, target) => {
 		const start = windowKeys.find((one) => keys.startsWith(one + " "));
-		const where = start && goTo[keys.slice(start.length + 1)];
-		if (!where || target.closest(".window")) {
+		const key = start && keys.slice(start.length + 1);
+		if (!(key in goTo || key in change) || target.closest(".window")) {
 			return false;
 		}
-		const to = where(windowOf(target));
-		if (to) {
-			enter(to);
+		const from = windowOf(target);
+		if (key in goTo) {
+			const to = goTo[key](from);
+			if (to) {
+				enter(to);
+			}
+		} else if (wide.matches) {
+			change[key](from);
 		}
 		return true;
 	};

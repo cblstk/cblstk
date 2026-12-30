@@ -106,7 +106,8 @@ func TestKeys_OfTheTabs(t *testing.T) {
 // TestShortcuts checks the window with the list of keys: it has every key that is on the
 // page and those of the windows, the tree and the server list, each with what it does, and no other.
 func TestShortcuts(t *testing.T) {
-	tree := []string{"j", "k", "h", "l", "w", "W", "p", "t", "b"} // and between the windows
+	tree := []string{"j", "k", "h", "l", "w", "W", "p", "t", "b", "<", ">", "=", "c", "q", "o", "H", "L"} // and for the windows
+	overview := []string{"+", "-", "J", "K"}                                                              // for the small console
 	list := []string{"Ctrl+J", "Ctrl+K", "\u2193", "\u2191", "Enter", "Escape"}
 	for _, tt := range []struct {
 		name, token, path string
@@ -115,7 +116,7 @@ func TestShortcuts(t *testing.T) {
 		also              []string // the keys that are on no button or link
 		wantGroups        []string
 	}{
-		{"admin", goodToken, "/servers/1", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "Windows, after Space w", "In the tree", "In the server list"}},
+		{"admin", goodToken, "/servers/1", wholePanel(), "", slices.Concat(tree, list, overview), []string{"Everywhere", "This server", "Windows, after Space w", "In the tree", "In the server list"}},
 		{"viewer", bobToken, "/servers/1/console", wholePanel(), panel.RoleViewer, append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "Windows, after Space w", "In the tree", "In the server list"}},
 		{"no server's page", goodToken, "/account", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "Windows, after Space w", "In the tree", "In the server list"}},
 		{"no servers", goodToken, "/account", serversInStates(0), "", tree, []string{"Everywhere", "Windows, after Space w", "In the tree"}},

@@ -64,6 +64,9 @@
 	--target: 1.5rem;
 	/* How high the status line is */
 	--line: 2.5rem;
+	/* Two sizes that theme.js changes: the tree's, beside the page, and the small console's */
+	--tree-width: 13rem;
+	--console-height: 16rem;
 }
 
 :root[data-theme="light"] {
@@ -1266,6 +1269,49 @@ kbd {
 		}
 	}
 
+	:root[data-tree-side="right"]:not([data-tree="hidden"]) {
+		body:has(> .navigation) {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+
+		.navigation {
+			order: 1;
+			border-width: 0 0 0 1px;
+			border-left-style: solid;
+			border-color: var(--overlay);
+		}
+	}
+
+	:root[data-console-side="below"] main:has(> .console.small) {
+		display: flex;
+		flex-direction: column;
+
+		> .console {
+			order: 1;
+			margin: 1.5rem 0 0;
+		}
+	}
+
+	/* One window alone. The tree is hidden as always; the console is as on its own tab. */
+	:root[data-alone="tree"] {
+		body:has(> .navigation) {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.navigation {
+			width: 100%;
+		}
+
+		main {
+			display: none;
+		}
+	}
+
+	:root[data-alone="page"] .console.small,
+	:root[data-alone="console"] main > :not(.console) {
+		display: none;
+	}
+
 	/* The tree has them. */
 	:root:not([data-tree="hidden"]) .server-tabs {
 		display: none;
@@ -1276,11 +1322,16 @@ kbd {
 		padding-inline: 1.5rem;
 	}
 
+	/* A short page has its edge around the whole window, too. */
+	body:has(> .line) > main {
+		min-height: calc(100dvh - var(--line));
+	}
+
 	.navigation {
 		position: sticky;
 		inset: 0 auto auto 0;
 		display: block;
-		width: 13rem;
+		width: min(var(--tree-width), 50vw);
 		height: calc(100dvh - var(--line));
 		max-height: none;
 		margin: 0;
@@ -1568,7 +1619,7 @@ kbd {
 }
 
 .console.small .console-screen {
-	height: 16rem;
+	height: var(--console-height);
 }
 
 /* On its own tab the console takes the height that the window has left. */

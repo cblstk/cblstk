@@ -22,7 +22,7 @@ type serverTab struct {
 // serverTabList has every tab, in order. The label of the one for content is what
 // the server mainly takes.
 var serverTabList = []serverTab{
-	{label: "Overview", icon: templates.IconOverview, key: "g o", page: "", parts: []string{""}, from: panel.RoleViewer},
+	{label: "Overview", icon: templates.IconOverview, key: overviewKey, page: "", parts: []string{""}, from: panel.RoleViewer},
 	{label: "Console", icon: templates.IconConsole, key: "g c", page: "/console", parts: []string{"console"}, from: panel.RoleViewer},
 	{label: "Files", icon: templates.IconFiles, key: "g f", page: "/files", parts: []string{"files"}, from: panel.RoleOwner},
 	{label: "", icon: templates.IconMods, key: "g m", page: "/content", parts: []string{"content", "modpack"}, from: panel.RoleOwner},

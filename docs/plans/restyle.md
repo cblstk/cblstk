@@ -377,7 +377,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12j. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 12k. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -406,6 +406,13 @@ Commits 1 to 12j. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
   focus at the current page, the line at the mark, the page and the small console as a whole. Of the two on Overview, `h` and
   `l` go to the one that had the focus last. With a button in focus Space presses it, so `Space w` starts from anywhere else.
   `Ctrl+W` isn't in the Shortcuts window, as it is not known yet if it works. The skip link gives the page the focus, too
+- **Sizes and sides:** the tree is 9 to 30rem wide, but at most half of the window, and the small console 8 to 48rem high. A step
+  is 1rem and 2rem. `J`, `K`, `+` and `-` are listed on Overview only, where the small console is. What isn't shown isn't resized
+- **One window alone** hides the tree as `Space e` does, without remembering it. The small console alone looks as on the Console
+  tab. The line stays, and can't be alone. `Space e` ends it too, and so does a window that gets as narrow as a phone
+- **With the console below the boxes** the Tab key still gets to it first: CSS's `reading-flow` would change that, but with it Tab
+  leaves the page from its start in Chromium. The boxes have nothing to press while no install runs
+- **Found, for 12l:** the terminal keeps the Tab key to itself, so a keyboard doesn't get out of it. 12i to 12k didn't change that
 - **The window with the keys** is called Shortcuts, as its button is, and is in the middle. It is built in Go, from the same
   keys that are on the buttons and links. With the keys off it can still be opened by its button, and says that they are off
 - **The pulse** takes a second, as the state is replaced every 2 or 5 s and would start it over in the middle otherwise
