@@ -30,7 +30,7 @@ func picker(s Navigation) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"picker\" class=\"picker\" popover=\"auto\" role=\"dialog\" aria-labelledby=\"picker-title\"><h2 id=\"picker-title\">Servers</h2>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"picker\" class=\"window picker\" popover=\"auto\" role=\"dialog\" aria-labelledby=\"picker-title\"><h2 id=\"picker-title\">Servers</h2>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

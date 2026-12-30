@@ -1,0 +1,38 @@
+package templates
+
+// shortcuts is the window with the list of keys, a popover as the server list is. Its
+// list has the focus once it opens, so that the arrows scroll it.
+templ shortcuts(groups []KeyGroup) {
+	<div id="shortcuts" class="window shortcuts" popover="auto" role="dialog" aria-labelledby="shortcuts-title" data-testid="shortcuts">
+		<h2 id="shortcuts-title">Shortcuts</h2>
+		<div class="shortcuts-list" tabindex="-1" autofocus>
+			<p class="warning keys-are-off">The keys are off. "Keys" in the account folder turns them on.</p>
+			<div class="shortcuts-groups">
+				for _, g := range groups {
+					<section>
+						<h3>{ g.Title }</h3>
+						<dl>
+							for _, k := range g.Keys {
+								<dt>
+									for _, name := range k.Names {
+										<kbd>{ name }</kbd>
+										{ " " }
+									}
+								</dt>
+								<dd>{ k.Does }</dd>
+							}
+						</dl>
+					</section>
+				}
+			</div>
+		</div>
+	</div>
+}
+
+// shortcutsButton opens it.
+templ shortcutsButton() {
+	<button type="button" class="shortcuts-button" popovertarget="shortcuts" data-press={ KeysShortcuts }>
+		@icon(IconShortcuts)
+		Shortcuts
+	</button>
+}

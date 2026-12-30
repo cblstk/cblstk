@@ -17,6 +17,14 @@
 	document.querySelector("[data-tree-button]").addEventListener("click", () => requestAnimationFrame(showCurrent));
 	// The menu of a phone that is turned on its side: the tree has its own place there.
 	matchMedia("(min-width: 48rem)").addEventListener("change", (wide) => wide.matches && tree.hidePopover());
+	// Over an open Menu the list of keys doesn't give the focus back by itself.
+	const shortcuts = document.getElementById("shortcuts");
+	shortcuts.addEventListener("toggle", (event) => {
+		const lost = document.activeElement === document.body || shortcuts.contains(document.activeElement);
+		if (event.newState === "closed" && tree.matches(":popover-open") && lost) {
+			tree.querySelector("[popovertarget=shortcuts]").focus();
+		}
+	});
 
 	const filter = picker.querySelector("[data-server-filter]");
 

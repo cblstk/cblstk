@@ -1,6 +1,7 @@
 package web
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -97,6 +98,68 @@ func TestKeys_OfTheTabs(t *testing.T) {
 			}
 			if slices.Sort(got); !slices.Equal(got, slices.Sorted(slices.Values(tt.want))) {
 				t.Errorf("keys lead to %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestShortcuts checks the window with the list of keys: it has every key that is on the
+// page and those of the tree and the server list, each with what it does, and no other.
+func TestShortcuts(t *testing.T) {
+	tree := []string{"j", "k", "h", "l"}
+	list := []string{"Ctrl+J", "Ctrl+K", "\u2193", "\u2191", "Enter", "Escape"}
+	for _, tt := range []struct {
+		name, token, path string
+		panel             *fakePanel
+		role              panel.Role
+		also              []string // the keys that are on no button or link
+		wantGroups        []string
+	}{
+		{"admin", goodToken, "/servers/1", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "In the tree", "In the server list"}},
+		{"viewer", bobToken, "/servers/1/console", wholePanel(), panel.RoleViewer, append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "In the tree", "In the server list"}},
+		{"no server's page", goodToken, "/account", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "In the tree", "In the server list"}},
+		{"no servers", goodToken, "/account", serversInStates(0), "", tree, []string{"Everywhere", "In the tree"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for i := range tt.panel.servers {
+				tt.panel.servers[i].Role = tt.role
+			}
+			rec, _ := serveAs(tt.token, tt.panel, http.MethodGet, tt.path, false)
+			doc := parse(t, rec.Body)
+			window := byTestID(doc, "shortcuts")
+			if rec.Code != http.StatusOK || len(window) != 1 || attr(window[0], "popover") != "auto" {
+				t.Fatalf("status %d, %d windows; want one that closes with Escape", rec.Code, len(window))
+			}
+			opens := keysOf(t, doc)["?"]
+			if len(opens) != 1 || attr(opens[0], "popovertarget") != attr(window[0], "id") || spoken(opens[0]) != "Shortcuts" {
+				t.Errorf("? presses %d buttons, or none that opens the window", len(opens))
+			}
+
+			want := map[string]bool{}
+			for _, key := range tt.also {
+				want[key] = true
+			}
+			for key := range keysOf(t, doc) {
+				want[key] = true
+			}
+			got := map[string]bool{}
+			for _, key := range find(window[0], func(n *html.Node) bool { return n.Data == "kbd" }) {
+				got[spoken(key)] = true
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("lists %v\nwant %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+			}
+			for _, does := range find(window[0], func(n *html.Node) bool { return n.Data == "dd" }) {
+				if spoken(does) == "" {
+					t.Error("a key without what it does")
+				}
+			}
+			var groups []string
+			for _, title := range find(window[0], func(n *html.Node) bool { return n.Data == "h3" }) {
+				groups = append(groups, spoken(title))
+			}
+			if !slices.Equal(groups, tt.wantGroups) {
+				t.Errorf("groups %q, want %q", groups, tt.wantGroups)
 			}
 		})
 	}

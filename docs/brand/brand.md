@@ -55,6 +55,7 @@ In the style of Neovim (decided on 2026-12-30):
 - A status line at the bottom, on `--surface`: "cblstk" on ember, the current server on `--overlay`, with slanted ends
 - The server list, as in Telescope: a box with an ember border and its title in it, `>` before the row that Enter opens, and
 	the filter at the bottom
+- The list of keys is the same kind of box, in the middle of the window, with each key on `--overlay`
 - Text on ember is `--base` on `--ember`, never on `--accent`, which is too bright for it in light
 
 ## Logo

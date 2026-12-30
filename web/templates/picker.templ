@@ -5,7 +5,7 @@ package templates
 // needs navigation.js, which also moves the picked row: the one that Enter opens. It is
 // no search field, as the first Escape would only empty that.
 templ picker(s Navigation) {
-	<div id="picker" class="picker" popover="auto" role="dialog" aria-labelledby="picker-title">
+	<div id="picker" class="window picker" popover="auto" role="dialog" aria-labelledby="picker-title">
 		<h2 id="picker-title">Servers</h2>
 		if s.Problem != "" {
 			<p class="warning">{ s.Problem }</p>

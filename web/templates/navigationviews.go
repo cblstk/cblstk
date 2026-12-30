@@ -39,6 +39,27 @@ type Navigation struct {
 	AdminOpen bool        // one of those is the page
 	New       *Place      // the form for a new server, nil unless the user may make one
 	Account   Place
+	Keys      []KeyGroup // the keys that this page has
+}
+
+// The keys of the buttons that every page has, as they are in data-press.
+const (
+	KeysPicker        = "Space f"
+	KeysPickerInField = "Ctrl+K, Cmd+K" // those with Ctrl or Cmd work while one types, too
+	KeysTree          = "Space e"
+	KeysShortcuts     = "?"
+)
+
+// KeyGroup is a part of the list of keys.
+type KeyGroup struct {
+	Title string
+	Keys  []Key
+}
+
+// Key is what one key does, or each of several.
+type Key struct {
+	Names []string
+	Does  string
 }
 
 // StatusLine is what the line at the bottom of every page says about the servers.

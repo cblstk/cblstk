@@ -47,18 +47,20 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 		list = nil
 	}
 	var open *panel.Server
+	var tabs []templates.Place // of that one
 	for i, srv := range list {
 		row := templates.NavServer{
 			Link: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, State: navState(srv),
 			Tabs: serverTabs(s.Actor(), srv, r.URL.Path),
 		}
 		if within(r.URL.Path, row.URL) {
-			row.Open, open = true, &list[i]
+			row.Open, open, tabs = true, &list[i], row.Tabs
 		}
 		v.Servers = append(v.Servers, row)
 	}
 	v.Line = statusLine(list, open)
 	v.StatesURL = statesURL(open)
+	v.Keys = keyGroups(tabs, len(list) > 0)
 	if s.Actor().Admin {
 		v.New = new(place(newServerURL, "new server", templates.IconAdd))
 		v.Admin = []templates.Place{

@@ -7,6 +7,7 @@ package templates
 templ navigation(s Navigation) {
 	@statusLine(s)
 	@picker(s)
+	@shortcuts(s.Keys)
 	<nav id="navigation" class="navigation" popover="auto" aria-label="Pages">
 		if s.Problem != "" {
 			<p class="warning" data-testid="nav-problem">{ s.Problem }</p>
@@ -44,6 +45,9 @@ templ navigation(s Navigation) {
 				</li>
 				<li>
 					@keysButton()
+				</li>
+				<li>
+					@shortcutsButton()
 				</li>
 				<li>
 					<form method="post" action="/logout">
@@ -92,14 +96,14 @@ templ statusLine(s Navigation) {
 		<a class="line-home" href={ templ.URL(s.Home.URL) } { current(s.Home)... }>
 			<span>cblstk</span>
 		</a>
-		<button type="button" class="line-server" popovertarget="picker" data-press="Space f, Ctrl+K, Cmd+K" title="Choose a server" data-testid="line-server">
+		<button type="button" class="line-server" popovertarget="picker" data-press={ KeysPicker + ", " + KeysPickerInField } title="Choose a server" data-testid="line-server">
 			<span class="name" title={ s.Line.Server }>{ s.Line.Server }</span>
 			if s.Line.State != nil {
 				{ " " }
 				@stateMark("line-state", "line-state", *s.Line.State, nil)
 			}
 		</button>
-		<button type="button" class="line-menu" popovertarget="navigation" data-press="Space e" data-testid="menu">
+		<button type="button" class="line-menu" popovertarget="navigation" data-press={ KeysTree } data-testid="menu">
 			<span class="menu-open">
 				@icon(IconMenu)
 				Menu
@@ -109,7 +113,7 @@ templ statusLine(s Navigation) {
 				Close
 			</span>
 		</button>
-		<button type="button" class="line-tree" data-tree-button data-press="Space e">
+		<button type="button" class="line-tree" data-tree-button data-press={ KeysTree }>
 			<span class="tree-hide">
 				@icon(IconCollapse)
 				hide tree

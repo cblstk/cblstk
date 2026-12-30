@@ -15,6 +15,7 @@ U+F0208 # nf-md-eye
 U+F0237 # nf-md-fingerprint
 U+F024B # nf-md-folder
 U+F0257 # nf-md-folder_plus
+U+F02D7 # nf-md-help_circle
 U+F02DA # nf-md-history
 U+F0306 # nf-md-key
 U+F030C # nf-md-keyboard
