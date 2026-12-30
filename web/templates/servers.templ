@@ -461,6 +461,7 @@ templ State(s StateView) {
 		id="server-state"
 		class="server-state"
 		data-testid="server-state"
+		data-active={ strconv.FormatBool(s.Active) }
 		hx-get={ templ.URL(s.StateURL) }
 		hx-trigger="every 2s"
 		hx-swap="outerHTML"

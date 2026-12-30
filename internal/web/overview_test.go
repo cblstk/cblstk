@@ -49,6 +49,25 @@ func TestConsoleBar(t *testing.T) {
 	}
 }
 
+// TestState_Active checks that the state block says if the server has a process: the
+// console says "Not running." by it instead of trying to connect for ever.
+func TestState_Active(t *testing.T) {
+	for state, want := range map[nodeapi.State]string{
+		nodeapi.StateStopped: "false", nodeapi.StateCrashed: "false", nodeapi.StateSleeping: "false",
+		nodeapi.StateStarting: "true", nodeapi.StateRunning: "true", nodeapi.StateStopping: "true",
+	} {
+		p := fabricPanel(panel.RoleViewer)
+		p.servers[0].State = state
+		for _, path := range []string{"/servers/1/console", "/servers/1/state"} { // as it comes, and as it is asked for again
+			rec, _ := serveAs(bobToken, p, http.MethodGet, path, false)
+			blocks := byTestID(parse(t, rec.Body), "server-state")
+			if len(blocks) != 1 || attr(blocks[0], "data-active") != want {
+				t.Errorf("%s, %s: %d state blocks, want one with data-active %s", path, state, len(blocks), want)
+			}
+		}
+	}
+}
+
 // installs are what a node can say of a server's installs.
 var (
 	installing    = nodeapi.Backups{Task: nodeapi.TaskInstall}

@@ -10,6 +10,7 @@ type StateView struct {
 	StateURL string // polled for a fresh StateView
 	StartURL string
 	StopURL  string
+	Active   bool // the server has a process
 	Control  bool // the user may start and stop the server: show the buttons
 	CanStart bool
 	CanStop  bool

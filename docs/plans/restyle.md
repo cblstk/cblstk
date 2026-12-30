@@ -237,7 +237,7 @@ script changed.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 7:
+Commits 1 to 8:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -254,4 +254,6 @@ Commits 1 to 7:
 - **Memory** is on Overview twice: what the server may use, and what it uses, which is also in the head
 - **An install on Overview** is asked for at `/servers/{id}/install?on=overview`, and is hidden unless it runs or failed. The
   button to install again without a reason stays in the settings
-- **A stopped server's console** says "Disconnected. Reconnecting...", as before. That is for commit 8
+- **A stopped server's console** says "Not running.", by the state on its bar, and connects by itself once the server starts
+- **The console's sixteen colors** come from fewer tokens: green and blue are both foam, cyan is ember. A color that a server
+  picks itself is made lighter if it couldn't be read
