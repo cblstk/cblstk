@@ -143,7 +143,8 @@ func open(t *testing.T, p Panel, path string) *html.Node {
 }
 
 // TestIconsHaveText checks that no icon stands alone: it is hidden from screen
-// readers, and what it belongs to says the same in words. Every button has one.
+// readers, and what it belongs to says the same in words. Every button has one, but
+// for the server in the status line, which has the mark of its state.
 func TestIconsHaveText(t *testing.T) {
 	for _, path := range everyPage {
 		t.Run(path, func(t *testing.T) {
@@ -154,7 +155,7 @@ func TestIconsHaveText(t *testing.T) {
 				}
 			}
 			for _, b := range find(doc, func(n *html.Node) bool { return n.Data == "button" || hasClass(n, "button") }) {
-				if len(find(b, func(n *html.Node) bool { return hasClass(n, "icon") })) == 0 {
+				if len(find(b, func(n *html.Node) bool { return hasClass(n, "icon") })) == 0 && attr(b, "data-testid") != "line-server" {
 					t.Errorf("the button %q has no icon", spoken(b))
 				}
 			}

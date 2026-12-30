@@ -32,7 +32,6 @@ type Navigation struct {
 	Username  string
 	Home      Place       // all servers
 	Servers   []NavServer // those that the user may see
-	Many      bool        // too many to show at once: they scroll, and can be filtered
 	StatesURL string      // what has their states as they are now
 	Problem   string      // why there are none, if they can't be listed
 	Admin     []Place     // what only admins may open, nil for others
@@ -42,7 +41,7 @@ type Navigation struct {
 
 // StatusLine is what the line at the bottom of every page says about the servers.
 type StatusLine struct {
-	Server  Link      // the one that the page is about, or all of them
+	Server  string    // the name of the one that the page is about, or "Servers"
 	State   *NavState // of that server, nil without one
 	Running string    // how many of them run, "" if there are none or it isn't known
 }
@@ -51,12 +50,13 @@ type StatusLine struct {
 type NavServer struct {
 	Link
 	State NavState
+	Open  bool    // the page is about it
 	Tabs  []Place // of the server that is open, nil for the others
 }
 
 // NavState is the state of a server in the navigation, which is replaced alone.
 type NavState struct {
-	ID    string // of its element
+	ID    string // of the server
 	Label string
 	Class string
 }

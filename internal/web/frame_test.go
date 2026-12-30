@@ -53,25 +53,19 @@ func byTestID(n *html.Node, id string) []*html.Node {
 }
 
 func TestNavigation_Servers(t *testing.T) {
-	for _, tt := range []struct {
-		servers    int
-		wantFilter bool
-	}{{0, false}, {1, false}, {8, false}, {9, true}} {
-		t.Run(fmt.Sprint(tt.servers), func(t *testing.T) {
-			p := serversInStates(tt.servers)
+	for _, n := range []int{0, 1, 9, 30} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			p := serversInStates(n)
 			nav := navigation(t, p, goodToken, "/account")
 			rows := byTestID(nav, "nav-server")
-			if len(rows) != tt.servers {
-				t.Fatalf("%d servers, want %d", len(rows), tt.servers)
+			if len(rows) != n {
+				t.Fatalf("%d servers, want %d", len(rows), n)
 			}
 			for i, row := range rows {
 				link := find(row, func(n *html.Node) bool { return n.Data == "a" })[0]
 				if words := spoken(link); attr(link, "href") != serverURL(p.servers[i].ID) || !strings.Contains(words, p.servers[i].Name) || !strings.Contains(words, string(p.servers[i].State)) {
 					t.Errorf("server %d is %q, to %s; want its name and state", i, words, attr(link, "href"))
 				}
-			}
-			if got := len(byTestID(nav, "server-filter")) == 1; got != tt.wantFilter {
-				t.Errorf("a filter = %t, want %t", got, tt.wantFilter)
 			}
 		})
 	}
@@ -154,12 +148,16 @@ func TestNavigation_OnlyOnPages(t *testing.T) {
 	wantBody(t, rec.Body.String(), `src="/static/logo.svg"`, `cbl<span class="ember">stk</span>`)
 }
 
-// TestServerStates checks the poll of the navigation: one element for each server
-// that the user may see, which takes the place of the one in the page.
+// TestServerStates checks the poll of the navigation: an element for each server that
+// the user may see, in the tree and in the list, which takes the place of the one
+// in the page.
 func TestServerStates(t *testing.T) {
 	p := demoPanel()
 	ids := map[string]string{}
-	for _, state := range byTestID(navigation(t, p, bobToken, "/account"), "nav-state") {
+	inBoth := func(doc *html.Node) []*html.Node {
+		return append(byTestID(doc, "nav-state"), byTestID(doc, "picker-state")...)
+	}
+	for _, state := range inBoth(open(t, p, "/account")) {
 		ids[attr(state, "id")] = spoken(state)
 	}
 	p.servers[1].State = nodeapi.StateStarting
@@ -169,14 +167,14 @@ func TestServerStates(t *testing.T) {
 		t.Fatalf("status %d, asked as %v; want 200, as bob", rec.Code, p.actors)
 	}
 	got := map[string]string{}
-	for _, state := range byTestID(parse(t, rec.Body), "nav-state") {
+	for _, state := range inBoth(parse(t, rec.Body)) {
 		if attr(state, "hx-swap-oob") != "true" {
 			t.Errorf("%s takes no other's place", attr(state, "id"))
 		}
 		got[attr(state, "id")] = spoken(state)
 	}
-	if len(ids) != 2 || len(got) != 2 {
-		t.Fatalf("the page has %v, the poll %v; want both servers in each", ids, got)
+	if len(ids) != 4 || len(got) != 4 {
+		t.Fatalf("the page has %v, the poll %v; want both servers, in the tree and in the list", ids, got)
 	}
 	for id, was := range ids {
 		want := map[string]string{"running": "running", "crashed": "starting"}[was]
@@ -240,16 +238,15 @@ func TestLine(t *testing.T) {
 		name, path  string
 		panel       Panel
 		wantServer  string // its words
-		wantLink    string
 		wantRunning string // "" is no count
 		wantCurrent []string
 	}{
-		{"start page", "/", demoPanel(), "Servers", "/", "1 of 2 running", []string{"/"}},
-		{"account", "/account", demoPanel(), "Servers", "/", "1 of 2 running", []string{"/account"}},
-		{"new server", "/servers/new", demoPanel(), "Servers", "/", "1 of 2 running", nil},
-		{"a server's tab", "/servers/1/console", demoPanel(), "demo running", "/servers/1", "1 of 2 running", nil},
-		{"no servers", "/account", serversInStates(0), "Servers", "/", "", []string{"/account"}},
-		{"no list", "/account", broken, "Servers", "/", "", []string{"/account"}},
+		{"start page", "/", demoPanel(), "Servers", "1 of 2 running", []string{"/"}},
+		{"account", "/account", demoPanel(), "Servers", "1 of 2 running", []string{"/account"}},
+		{"new server", "/servers/new", demoPanel(), "Servers", "1 of 2 running", nil},
+		{"a server's tab", "/servers/1/console", demoPanel(), "demo running", "1 of 2 running", nil},
+		{"no servers", "/account", serversInStates(0), "Servers", "", []string{"/account"}},
+		{"no list", "/account", broken, "Servers", "", []string{"/account"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			rec, _ := serveAs(goodToken, tt.panel, http.MethodGet, tt.path, false)
@@ -261,8 +258,8 @@ func TestLine(t *testing.T) {
 			if len(server) != 1 {
 				t.Fatalf("%d servers in the line, want 1", len(server))
 			}
-			if strings.Join(strings.Fields(spoken(server[0])), " ") != tt.wantServer || attr(server[0], "href") != tt.wantLink {
-				t.Errorf("the server is %q, to %s; want %q, to %s", spoken(server[0]), attr(server[0], "href"), tt.wantServer, tt.wantLink)
+			if words := strings.Join(strings.Fields(spoken(server[0])), " "); words != tt.wantServer || attr(server[0], "popovertarget") != "picker" {
+				t.Errorf("the server is %q, and opens %q; want %q, and the list", words, attr(server[0], "popovertarget"), tt.wantServer)
 			}
 			var running string
 			for _, n := range byTestID(lines[0], "line-running") {
@@ -271,7 +268,7 @@ func TestLine(t *testing.T) {
 			if running != tt.wantRunning {
 				t.Errorf("says %q, want %q", running, tt.wantRunning)
 			}
-			if links := goesTo(lines[0]); !slices.Equal(links, []string{"/", tt.wantLink, "/account"}) {
+			if links := goesTo(lines[0]); !slices.Equal(links, []string{"/", "/account"}) {
 				t.Errorf("leads to %q", links)
 			}
 			var current []string
@@ -283,6 +280,54 @@ func TestLine(t *testing.T) {
 			}
 			if who := byTestID(lines[0], "line-user"); len(who) != 1 || spoken(who[0]) != "alice" {
 				t.Errorf("%d users in the line, want alice", len(who))
+			}
+		})
+	}
+}
+
+// TestPicker checks the server list that opens from the status line: each server that
+// the user may see, with its state in words, and the row that Enter opens.
+func TestPicker(t *testing.T) {
+	broken := &fakePanel{listErr: errors.New("disk on fire")}
+	for _, tt := range []struct {
+		name, path string
+		panel      *fakePanel
+		wantPicked string // the server that the list starts at
+		wantWords  string // instead of servers
+	}{
+		{name: "a server's page", path: "/servers/3/backups", panel: serversInStates(6), wantPicked: "/servers/3"},
+		{name: "no server's page", path: "/account", panel: serversInStates(30)},
+		{name: "no servers", path: "/account", panel: serversInStates(0), wantWords: "No servers yet."},
+		{name: "no list", path: "/account", panel: broken, wantWords: "The servers can't be listed right now."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := open(t, tt.panel, tt.path)
+			list := find(doc, func(n *html.Node) bool { return attr(n, "id") == "picker" })
+			if len(list) != 1 || attr(list[0], "popover") != "auto" {
+				t.Fatalf("%d lists, want one that closes with Escape", len(list))
+			}
+			rows := byTestID(list[0], "picker-server")
+			if len(rows) != len(tt.panel.servers) {
+				t.Fatalf("%d rows, want %d", len(rows), len(tt.panel.servers))
+			}
+			var picked string
+			for i, row := range rows {
+				srv, link := tt.panel.servers[i], find(row, func(n *html.Node) bool { return n.Data == "a" })[0]
+				if words := strings.Fields(spoken(link)); !slices.Equal(words, []string{srv.Name, string(srv.State)}) || attr(link, "href") != serverURL(srv.ID) {
+					t.Errorf("row %d is %q, to %s; want its name and state", i, words, attr(link, "href"))
+				}
+				if slices.Contains(strings.Fields(attr(link, "class")), "picked") {
+					picked += attr(link, "href")
+				}
+			}
+			if picked != tt.wantPicked {
+				t.Errorf("starts at %q, want %q", picked, tt.wantPicked)
+			}
+			if filter := len(byTestID(list[0], "server-filter")); (filter == 1) != (len(rows) > 0) {
+				t.Errorf("%d filters for %d servers", filter, len(rows))
+			}
+			if !strings.Contains(spoken(list[0]), tt.wantWords) || strings.Contains(spoken(list[0]), "fire") {
+				t.Errorf("says %q, want %q", spoken(list[0]), tt.wantWords)
 			}
 		})
 	}

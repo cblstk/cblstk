@@ -8,6 +8,9 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
+// manyServers is how many servers the start page shows as cards.
+const manyServers = 8
+
 const (
 	listURL = "/servers/list"
 	onList  = "?on=list" // on the address of an action: answer with the list, not with the head of a server's page

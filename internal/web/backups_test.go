@@ -281,7 +281,8 @@ func TestBackupsTab_Notices(t *testing.T) {
 		p.backups.Task = nodeapi.TaskBackup // as the node says at once
 		rec, _ := request(panelHandler(p), http.MethodPost, "/servers/1/"+tt.path, goodToken, tt.form, nil)
 		got := map[string]string{}
-		for _, n := range find(parse(t, rec.Body), func(n *html.Node) bool { return attr(n, "role") == "status" }) {
+		page := find(parse(t, rec.Body), func(n *html.Node) bool { return n.Data == "main" })[0]
+		for _, n := range find(page, func(n *html.Node) bool { return attr(n, "role") == "status" }) {
 			got[attr(n, "data-testid")] = spoken(n)
 		}
 		if !maps.Equal(got, tt.want) {

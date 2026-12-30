@@ -2,27 +2,25 @@ package templates
 
 // navigation leads to every page. On a phone the tree is a popover that the button in
 // the status line opens and closes: that needs no JavaScript, closes with Escape too and
-// gives the focus back. theme.js hides the tree elsewhere, and filters the servers.
+// gives the focus back. theme.js hides the tree elsewhere.
 templ navigation(s Navigation) {
 	@statusLine(s)
+	@picker(s)
 	<nav id="navigation" class="navigation" popover="auto" aria-label="Pages">
 		@place(s.Home)
 		if s.Problem != "" {
 			<p class="warning" data-testid="nav-problem">{ s.Problem }</p>
 		}
-		if s.Many {
-			<input type="search" class="server-filter" data-server-filter data-testid="server-filter" aria-label="Filter the servers" placeholder="Filter" autocomplete="off"/>
-		}
 		if len(s.Servers) > 0 {
 			<ul
-				class={ "servers", templ.KV("many", s.Many) }
+				class="servers"
 				aria-label="Servers"
 				hx-get={ templ.URL(s.StatesURL) }
 				hx-trigger="every 5s, server-state from:body"
 				hx-swap="none"
 			>
 				for _, server := range s.Servers {
-					<li class={ templ.KV("open", len(server.Tabs) > 0) } data-testid="nav-server" data-server={ server.Label }>
+					<li class={ templ.KV("open", server.Open) } data-testid="nav-server">
 						<a class="server" href={ templ.URL(server.URL) } title={ server.Label }>
 							<span class="name">{ server.Label }</span>
 							@navState(server.State, nil)
@@ -77,13 +75,13 @@ templ statusLine(s Navigation) {
 		<a class="line-home" href={ templ.URL(s.Home.URL) } { current(s.Home.Tab)... }>
 			<span>cblstk</span>
 		</a>
-		<a class="line-server" href={ templ.URL(s.Line.Server.URL) } title={ s.Line.Server.Label } data-testid="line-server">
-			<span class="name">{ s.Line.Server.Label }</span>
+		<button type="button" class="line-server" popovertarget="picker" title="Choose a server" data-testid="line-server">
+			<span class="name" title={ s.Line.Server }>{ s.Line.Server }</span>
 			if s.Line.State != nil {
 				{ " " }
-				@stateMark(*s.Line.State, nil)
+				@stateMark("line-state", *s.Line.State, nil)
 			}
-		</a>
+		</button>
 		<button type="button" class="line-menu" popovertarget="navigation" data-testid="menu">
 			<span class="menu-open">
 				@icon(IconMenu)
@@ -121,8 +119,8 @@ templ running(text string, more templ.Attributes) {
 }
 
 // stateMark is the state of a server where there is no room for its name.
-templ stateMark(s NavState, more templ.Attributes) {
-	<span id={ s.ID } class={ "state", "mark", s.Class } title={ s.Label } data-testid={ s.ID } { more... }><span class="unseen">{ s.Label }</span></span>
+templ stateMark(id string, s NavState, more templ.Attributes) {
+	<span id={ id } class={ "state", "mark", s.Class } title={ s.Label } data-testid={ id } { more... }><span class="unseen">{ s.Label }</span></span>
 }
 
 templ place(p Place) {
@@ -137,9 +135,10 @@ templ place(p Place) {
 templ NavStates(list []NavState, line StatusLine) {
 	for _, s := range list {
 		@navState(s, templ.Attributes{"hx-swap-oob": "true"})
+		@pickerState(s, templ.Attributes{"hx-swap-oob": "true"})
 	}
 	if line.State != nil {
-		@stateMark(*line.State, templ.Attributes{"hx-swap-oob": "true"})
+		@stateMark("line-state", *line.State, templ.Attributes{"hx-swap-oob": "true"})
 	}
 	if line.Running != "" {
 		@running(line.Running, templ.Attributes{"hx-swap-oob": "true"})
@@ -147,5 +146,5 @@ templ NavStates(list []NavState, line StatusLine) {
 }
 
 templ navState(s NavState, more templ.Attributes) {
-	<span id={ s.ID } class={ "state", s.Class } data-testid="nav-state" { more... }>{ s.Label }</span>
+	<span id={ "nav-state-" + s.ID } class={ "state", s.Class } data-testid="nav-state" { more... }>{ s.Label }</span>
 }

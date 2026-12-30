@@ -1,0 +1,50 @@
+package templates
+
+// picker is the server list, which opens above the status line: a popover, so that it
+// opens without JavaScript, closes with Escape and gives the focus back. The filter
+// needs navigation.js, which also moves the picked row: the one that Enter opens. It is
+// no search field, as the first Escape would only empty that.
+templ picker(s Navigation) {
+	<div id="picker" class="picker" popover="auto" role="dialog" aria-labelledby="picker-title">
+		<h2 id="picker-title">Servers</h2>
+		if s.Problem != "" {
+			<p class="warning">{ s.Problem }</p>
+		} else if len(s.Servers) == 0 {
+			<p>No servers yet.</p>
+		} else {
+			<ul id="picker-list" aria-label="Servers">
+				for _, server := range s.Servers {
+					<li data-server={ server.Label } data-testid="picker-server">
+						<a id={ "picker-" + server.State.ID } class={ templ.KV("picked", server.Open) } href={ templ.URL(server.URL) } title={ server.Label }>
+							<span class="name">{ server.Label }</span>
+							{ " " }
+							@pickerState(server.State, nil)
+						</a>
+					</li>
+				}
+			</ul>
+			<p class="picker-none" data-picker-none role="status"></p>
+			<label class="picker-filter">
+				<input
+					type="text"
+					enterkeyhint="go"
+					data-server-filter
+					data-testid="server-filter"
+					aria-label="Filter the servers"
+					placeholder="type to filter"
+					autocomplete="off"
+					spellcheck="false"
+					role="combobox"
+					aria-expanded="true"
+					aria-autocomplete="list"
+					aria-controls="picker-list"
+				/>
+				<span data-picker-count></span>
+			</label>
+		}
+	</div>
+}
+
+templ pickerState(s NavState, more templ.Attributes) {
+	<span id={ "picker-state-" + s.ID } class={ "state", s.Class } data-testid="picker-state" { more... }>{ s.Label }</span>
+}

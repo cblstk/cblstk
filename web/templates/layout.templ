@@ -20,6 +20,7 @@ templ Layout(title string, head templ.Component) {
 			<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'/>
 			<script src="/static/vendor/htmx/htmx.min.js" defer></script>
 			<script src="/static/js/panel.js" defer></script>
+			<script src="/static/js/navigation.js" defer></script>
 			if head != nil {
 				@head
 			}

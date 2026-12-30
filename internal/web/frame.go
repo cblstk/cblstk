@@ -24,9 +24,6 @@ type frame struct {
 	log *slog.Logger
 }
 
-// manyServers is how many servers the navigation shows without a filter.
-const manyServers = 8
-
 // page writes c, a whole page, with status, for the user of r.
 func (f frame) page(w http.ResponseWriter, r *http.Request, status int, c templ.Component) {
 	r = r.WithContext(templates.WithNavigation(r.Context(), f.navigation(r)))
@@ -53,11 +50,10 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 		row := templates.NavServer{Link: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, State: navState(srv)}
 		if within(r.URL.Path, row.URL) {
 			row.Tabs = serverTabs(s.Actor(), srv, r.URL.Path)
-			open = &list[i]
+			row.Open, open = true, &list[i]
 		}
 		v.Servers = append(v.Servers, row)
 	}
-	v.Many = len(list) > manyServers
 	v.Line = statusLine(list, open)
 	v.StatesURL = statesURL(open)
 	if s.Actor().Admin {
@@ -112,17 +108,15 @@ func markCurrent(path string, tabs []*templates.Tab) {
 func within(path, url string) bool { return path == url || strings.HasPrefix(path, url+"/") }
 
 func navState(srv panel.Server) templates.NavState {
-	return templates.NavState{ID: "nav-state-" + strconv.FormatInt(srv.ID, 10), Label: string(srv.State), Class: stateClass(srv.State)}
+	return templates.NavState{ID: strconv.FormatInt(srv.ID, 10), Label: string(srv.State), Class: stateClass(srv.State)}
 }
 
 // statusLine is what the line at the bottom says about list, the servers that the
 // user may see. open is the one that the page is about, nil if it is about none.
 func statusLine(list []panel.Server, open *panel.Server) templates.StatusLine {
-	line := templates.StatusLine{Server: templates.Link{Label: "Servers", URL: "/"}}
+	line := templates.StatusLine{Server: "Servers"}
 	if open != nil {
-		state := navState(*open)
-		state.ID = "line-state"
-		line.Server, line.State = templates.Link{Label: open.Name, URL: serverURL(open.ID)}, &state
+		line.Server, line.State = open.Name, new(navState(*open))
 	}
 	if len(list) > 0 {
 		running := 0
