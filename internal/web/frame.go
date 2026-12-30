@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
@@ -44,15 +46,20 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 	if err != nil {
 		f.log.Warn("list the servers for the navigation", "err", err)
 		v.Problem = "The servers can't be listed right now."
+		list = nil
 	}
-	for _, srv := range list {
+	var open *panel.Server
+	for i, srv := range list {
 		row := templates.NavServer{Link: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, State: navState(srv)}
 		if within(r.URL.Path, row.URL) {
 			row.Tabs = serverTabs(s.Actor(), srv, r.URL.Path)
+			open = &list[i]
 		}
 		v.Servers = append(v.Servers, row)
 	}
 	v.Many = len(list) > manyServers
+	v.Line = statusLine(list, open)
+	v.StatesURL = statesURL(open)
 	if s.Actor().Admin {
 		v.New = new(place(newServerURL, "New server", templates.IconNewServer))
 		v.Admin = []templates.Place{
@@ -108,17 +115,51 @@ func navState(srv panel.Server) templates.NavState {
 	return templates.NavState{ID: "nav-state-" + strconv.FormatInt(srv.ID, 10), Label: string(srv.State), Class: stateClass(srv.State)}
 }
 
+// statusLine is what the line at the bottom says about list, the servers that the
+// user may see. open is the one that the page is about, nil if it is about none.
+func statusLine(list []panel.Server, open *panel.Server) templates.StatusLine {
+	line := templates.StatusLine{Server: templates.Link{Label: "Servers", URL: "/"}}
+	if open != nil {
+		state := navState(*open)
+		state.ID = "line-state"
+		line.Server, line.State = templates.Link{Label: open.Name, URL: serverURL(open.ID)}, &state
+	}
+	if len(list) > 0 {
+		running := 0
+		for _, srv := range list {
+			if srv.State == nodeapi.StateRunning {
+				running++
+			}
+		}
+		line.Running = fmt.Sprintf("%d of %d running", running, len(list))
+	}
+	return line
+}
+
+// statesURL is what the navigation asks for the states as they are now. It names
+// the server that the page is about, as the status line shows that one.
+func statesURL(open *panel.Server) string {
+	if open == nil {
+		return "/servers/states"
+	}
+	return "/servers/states?server=" + strconv.FormatInt(open.ID, 10)
+}
+
 // serverStates answers the poll of the navigation with the state of each server
-// that the user may see.
+// that the user may see, and with what the status line says.
 func (p *pages) serverStates(w http.ResponseWriter, r *http.Request) {
 	list, err := p.panel.Servers(r.Context(), actor(r))
 	if err != nil {
 		fail(w, r, p.log, err)
 		return
 	}
+	var open *panel.Server
 	states := make([]templates.NavState, 0, len(list))
-	for _, srv := range list {
+	for i, srv := range list {
 		states = append(states, navState(srv))
+		if strconv.FormatInt(srv.ID, 10) == r.URL.Query().Get("server") {
+			open = &list[i]
+		}
 	}
-	p.render(w, r, templates.NavStates(states))
+	p.render(w, r, templates.NavStates(states, statusLine(list, open)))
 }

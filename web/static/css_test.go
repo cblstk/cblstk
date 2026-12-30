@@ -78,10 +78,28 @@ func TestTextContrast(t *testing.T) {
 	}
 }
 
+// TestTextOnEmber checks the only text that has a background's colour: the word
+// cblstk in the status line. It is on ember, where it can be read in both themes.
+func TestTextOnEmber(t *testing.T) {
+	list := tokens(t, readCSS(t))
+	for i, theme := range []string{"light", "dark"} {
+		if got := contrast(t, list["base"][i], list["ember"][i]); got < 4.5 {
+			t.Errorf("--base on --ember, %s: %.2f, want 4.5", theme, got)
+		}
+	}
+	if len(onEmber.FindAll(readCSS(t), -1)) != 1 {
+		t.Error("not one rule for text on ember")
+	}
+}
+
+// onEmber is the start of a rule for text on ember.
+var onEmber = regexp.MustCompile(`\{\s*--c: var\(--base\);\s*background: var\(--ember\);\s*color: var\(--base\);`)
+
 // TestTextUsesTextTokens checks that no text has one of the other colours, which
-// are for borders and marks. --c is what an element's colour is set with.
+// are for borders and marks, except on ember. --c is what an element's colour is
+// set with.
 func TestTextUsesTextTokens(t *testing.T) {
-	css := readCSS(t)
+	css := onEmber.ReplaceAll(readCSS(t), nil)
 	uses := regexp.MustCompile(`(?m)^\s*(?:color|--c):\s*var\(--([a-z-]+)`).FindAllSubmatch(css, -1)
 	if len(uses) == 0 {
 		t.Fatal("the stylesheet colours no text")

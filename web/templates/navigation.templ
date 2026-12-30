@@ -1,24 +1,11 @@
 package templates
 
-// navigation leads to every page. On a phone the same element is a popover that the
-// button in the bar above the page opens: that needs no JavaScript, closes with
-// Escape and gives the focus back. theme.js folds it, and filters the servers.
+// navigation leads to every page. On a phone the tree is a popover that the button in
+// the status line opens and closes: that needs no JavaScript, closes with Escape too and
+// gives the focus back. theme.js hides the tree elsewhere, and filters the servers.
 templ navigation(s Navigation) {
-	<header class="bar menu-bar">
-		@brand()
-		<button type="button" popovertarget="navigation" data-testid="menu">
-			@icon(IconMenu)
-			Menu
-		</button>
-	</header>
+	@statusLine(s)
 	<nav id="navigation" class="navigation" popover="auto" aria-label="Pages">
-		<div class="navigation-top">
-			@brand()
-			<button type="button" class="menu-close" popovertarget="navigation" popovertargetaction="hide" data-testid="menu-close">
-				@icon(IconRefuse)
-				Close
-			</button>
-		</div>
 		@place(s.Home)
 		if s.Problem != "" {
 			<p class="warning" data-testid="nav-problem">{ s.Problem }</p>
@@ -30,7 +17,7 @@ templ navigation(s Navigation) {
 			<ul
 				class={ "servers", templ.KV("many", s.Many) }
 				aria-label="Servers"
-				hx-get="/servers/states"
+				hx-get={ templ.URL(s.StatesURL) }
 				hx-trigger="every 5s, server-state from:body"
 				hx-swap="none"
 			>
@@ -79,18 +66,63 @@ templ navigation(s Navigation) {
 		</div>
 		<div class="navigation-end">
 			@themeButton()
-			<button type="button" class="fold" data-navigation-button>
-				<span class="fold-in">
-					@icon(IconCollapse)
-					Collapse
-				</span>
-				<span class="fold-out">
-					@icon(IconExpand)
-					Expand
-				</span>
-			</button>
 		</div>
 	</nav>
+}
+
+// statusLine is at the bottom of the window. It comes first in the page, so that a
+// keyboard gets to its buttons before what they open.
+templ statusLine(s Navigation) {
+	<header class="line" data-testid="line">
+		<a class="line-home" href={ templ.URL(s.Home.URL) } { current(s.Home.Tab)... }>
+			<span>cblstk</span>
+		</a>
+		<a class="line-server" href={ templ.URL(s.Line.Server.URL) } title={ s.Line.Server.Label } data-testid="line-server">
+			<span class="name">{ s.Line.Server.Label }</span>
+			if s.Line.State != nil {
+				{ " " }
+				@stateMark(*s.Line.State, nil)
+			}
+		</a>
+		<button type="button" class="line-menu" popovertarget="navigation" data-testid="menu">
+			<span class="menu-open">
+				@icon(IconMenu)
+				Menu
+			</span>
+			<span class="menu-close">
+				@icon(IconRefuse)
+				Close
+			</span>
+		</button>
+		<button type="button" class="line-tree" data-tree-button>
+			<span class="tree-hide">
+				@icon(IconCollapse)
+				hide tree
+			</span>
+			<span class="tree-show">
+				@icon(IconExpand)
+				show tree
+			</span>
+		</button>
+		<div class="line-end">
+			if s.Line.Running != "" {
+				@running(s.Line.Running, nil)
+			}
+			<a class="line-user" href={ templ.URL(s.Account.URL) } title={ s.Account.Label } data-testid="line-user" { current(s.Account.Tab)... }>
+				<span class="name">{ s.Username }</span>
+			</a>
+		</div>
+	</header>
+}
+
+// running says how many servers run.
+templ running(text string, more templ.Attributes) {
+	<span id="line-running" class="line-running" data-testid="line-running" { more... }>{ text }</span>
+}
+
+// stateMark is the state of a server where there is no room for its name.
+templ stateMark(s NavState, more templ.Attributes) {
+	<span id={ s.ID } class={ "state", "mark", s.Class } title={ s.Label } data-testid={ s.ID } { more... }><span class="unseen">{ s.Label }</span></span>
 }
 
 templ place(p Place) {
@@ -100,11 +132,17 @@ templ place(p Place) {
 	</a>
 }
 
-// NavStates are the states of the servers in the navigation as they are now:
-// htmx puts each in the place of the one that is there.
-templ NavStates(list []NavState) {
+// NavStates are the states of the servers in the navigation as they are now, and what
+// the status line says: htmx puts each in the place of the one that is there.
+templ NavStates(list []NavState, line StatusLine) {
 	for _, s := range list {
 		@navState(s, templ.Attributes{"hx-swap-oob": "true"})
+	}
+	if line.State != nil {
+		@stateMark(*line.State, templ.Attributes{"hx-swap-oob": "true"})
+	}
+	if line.Running != "" {
+		@running(line.Running, templ.Attributes{"hx-swap-oob": "true"})
 	}
 }
 

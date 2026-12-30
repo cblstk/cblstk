@@ -88,8 +88,7 @@ func TestHandler(t *testing.T) {
 			wantContains: []string{
 				`<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">`,
 				`<link rel="stylesheet" href="/static/css/cblstk.css">`,
-				`src="/static/logo.svg"`,
-				`cbl<span class="ember">stk</span>`,
+				`data-testid="line"`,
 				"<title>Servers - Cobblestack</title>",
 			},
 		},

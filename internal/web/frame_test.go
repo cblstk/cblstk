@@ -151,6 +151,7 @@ func TestNavigation_OnlyOnPages(t *testing.T) {
 	if rec.Code != http.StatusOK || p.lists != 0 || strings.Contains(rec.Body.String(), `id="navigation"`) {
 		t.Errorf("login: status %d, listed the servers %d times; want 200, never and no navigation", rec.Code, p.lists)
 	}
+	wantBody(t, rec.Body.String(), `src="/static/logo.svg"`, `cbl<span class="ember">stk</span>`)
 }
 
 // TestServerStates checks the poll of the navigation: one element for each server
@@ -190,18 +191,116 @@ func TestServerStates(t *testing.T) {
 	}
 }
 
-// TestMenu checks that the navigation opens over the page on a phone without
-// JavaScript: as a popover, from a button outside of it.
+// TestStatesOfTheLine checks what the poll says about the status line: how many
+// servers run, and the state of the server that the page is about, if the user
+// may see it.
+func TestStatesOfTheLine(t *testing.T) {
+	for _, tt := range []struct {
+		name, page string
+		wantState  string
+	}{
+		{name: "no server's page", page: "/account"},
+		{name: "a server's page", page: "/servers/2/console", wantState: "starting"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := demoPanel()
+			list := find(navigation(t, p, bobToken, tt.page), func(n *html.Node) bool { return attr(n, "hx-get") != "" })
+			if len(list) != 1 {
+				t.Fatalf("%d polls in the navigation, want 1", len(list))
+			}
+			p.servers[1].State = nodeapi.StateStarting
+			rec, _ := serveAs(bobToken, p, http.MethodGet, attr(list[0], "hx-get"), true)
+			doc := parse(t, rec.Body)
+			states, running := byTestID(doc, "line-state"), byTestID(doc, "line-running")
+			if len(running) != 1 || spoken(running[0]) != "1 of 2 running" || attr(running[0], "hx-swap-oob") != "true" {
+				t.Errorf("%d counts for the line, want that 1 of 2 runs", len(running))
+			}
+			if rec.Code != http.StatusOK || (len(states) == 1) != (tt.wantState != "") {
+				t.Fatalf("status %d, %d states for the line", rec.Code, len(states))
+			}
+			if len(states) == 1 && (spoken(states[0]) != tt.wantState || attr(states[0], "title") != tt.wantState || attr(states[0], "hx-swap-oob") != "true") {
+				t.Errorf("the line gets the state %q, want %s in the place of the one there", spoken(states[0]), tt.wantState)
+			}
+		})
+	}
+	for _, other := range []string{"9", "x", ""} { // no such server, or none of the user's
+		rec, _ := serveAs(bobToken, demoPanel(), http.MethodGet, "/servers/states?server="+other, true)
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "line-state") {
+			t.Errorf("server %q: status %d, body %q; want 200 and no state for the line", other, rec.Code, rec.Body)
+		}
+	}
+}
+
+// TestLine checks the status line of each kind of page: where it leads, the server
+// that the page is about with its state, how many run, and who is logged in.
+func TestLine(t *testing.T) {
+	broken := demoPanel()
+	broken.listErr = errors.New("disk on fire")
+	for _, tt := range []struct {
+		name, path  string
+		panel       Panel
+		wantServer  string // its words
+		wantLink    string
+		wantRunning string // "" is no count
+		wantCurrent []string
+	}{
+		{"start page", "/", demoPanel(), "Servers", "/", "1 of 2 running", []string{"/"}},
+		{"account", "/account", demoPanel(), "Servers", "/", "1 of 2 running", []string{"/account"}},
+		{"new server", "/servers/new", demoPanel(), "Servers", "/", "1 of 2 running", nil},
+		{"a server's tab", "/servers/1/console", demoPanel(), "demo running", "/servers/1", "1 of 2 running", nil},
+		{"no servers", "/account", serversInStates(0), "Servers", "/", "", []string{"/account"}},
+		{"no list", "/account", broken, "Servers", "/", "", []string{"/account"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, _ := serveAs(goodToken, tt.panel, http.MethodGet, tt.path, false)
+			lines := byTestID(parse(t, rec.Body), "line")
+			if rec.Code != http.StatusOK || len(lines) != 1 {
+				t.Fatalf("status %d, %d lines; want 200 and one", rec.Code, len(lines))
+			}
+			server := byTestID(lines[0], "line-server")
+			if len(server) != 1 {
+				t.Fatalf("%d servers in the line, want 1", len(server))
+			}
+			if strings.Join(strings.Fields(spoken(server[0])), " ") != tt.wantServer || attr(server[0], "href") != tt.wantLink {
+				t.Errorf("the server is %q, to %s; want %q, to %s", spoken(server[0]), attr(server[0], "href"), tt.wantServer, tt.wantLink)
+			}
+			var running string
+			for _, n := range byTestID(lines[0], "line-running") {
+				running = spoken(n)
+			}
+			if running != tt.wantRunning {
+				t.Errorf("says %q, want %q", running, tt.wantRunning)
+			}
+			if links := goesTo(lines[0]); !slices.Equal(links, []string{"/", tt.wantLink, "/account"}) {
+				t.Errorf("leads to %q", links)
+			}
+			var current []string
+			for _, a := range find(lines[0], func(n *html.Node) bool { return attr(n, "aria-current") == "page" }) {
+				current = append(current, attr(a, "href"))
+			}
+			if !slices.Equal(current, tt.wantCurrent) {
+				t.Errorf("current are %q, want %q", current, tt.wantCurrent)
+			}
+			if who := byTestID(lines[0], "line-user"); len(who) != 1 || spoken(who[0]) != "alice" {
+				t.Errorf("%d users in the line, want alice", len(who))
+			}
+		})
+	}
+}
+
+// TestMenu checks that the tree opens over the page on a phone without JavaScript:
+// as a popover, from a button in the line that closes it too.
 func TestMenu(t *testing.T) {
 	doc := open(t, demoPanel(), "/")
 	nav := find(doc, func(n *html.Node) bool { return attr(n, "id") == "navigation" })[0]
 	if attr(nav, "popover") != "auto" || nav.Data != "nav" {
 		t.Errorf("the navigation is a <%s popover=%q>, want a nav that closes with Escape", nav.Data, attr(nav, "popover"))
 	}
-	for id, want := range map[string]string{"menu": "", "menu-close": "hide"} {
-		b := byTestID(doc, id)
-		if len(b) != 1 || attr(b[0], "popovertarget") != "navigation" || attr(b[0], "popovertargetaction") != want {
-			t.Errorf("%s: %d buttons, or it doesn't open or close the navigation", id, len(b))
-		}
+	menu := byTestID(byTestID(doc, "line")[0], "menu")
+	if len(menu) != 1 || attr(menu[0], "popovertarget") != "navigation" || attr(menu[0], "popovertargetaction") != "" {
+		t.Errorf("%d buttons in the line, or it doesn't open and close the navigation", len(menu))
+	}
+	if len(byTestID(nav, "menu")) != 0 {
+		t.Error("the button is in what it opens")
 	}
 }

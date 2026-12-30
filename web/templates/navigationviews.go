@@ -26,16 +26,25 @@ type Place struct {
 	Icon Icon
 }
 
-// Navigation is what is beside every page of a logged-in user: where they can go.
+// Navigation is what is around every page of a logged-in user: where they can go.
 type Navigation struct {
-	Username string
-	Home     Place       // all servers
-	Servers  []NavServer // those that the user may see
-	Many     bool        // too many to show at once: they scroll, and can be filtered
-	Problem  string      // why there are none, if they can't be listed
-	Admin    []Place     // what only admins may open, nil for others
-	New      *Place      // the form for a new server, nil unless the user may make one
-	Account  Place
+	Line      StatusLine
+	Username  string
+	Home      Place       // all servers
+	Servers   []NavServer // those that the user may see
+	Many      bool        // too many to show at once: they scroll, and can be filtered
+	StatesURL string      // what has their states as they are now
+	Problem   string      // why there are none, if they can't be listed
+	Admin     []Place     // what only admins may open, nil for others
+	New       *Place      // the form for a new server, nil unless the user may make one
+	Account   Place
+}
+
+// StatusLine is what the line at the bottom of every page says about the servers.
+type StatusLine struct {
+	Server  Link      // the one that the page is about, or all of them
+	State   *NavState // of that server, nil without one
+	Running string    // how many of them run, "" if there are none or it isn't known
 }
 
 // NavServer is a server in the navigation.

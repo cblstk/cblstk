@@ -296,13 +296,16 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12. The navigation in them is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 12b. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
 - **Lists** become blocks where the page has less than 40rem of room, not only on a phone: beside the sidebar a small window
   has as little
-- **The menu** takes the sidebar's place below 48rem. Folded, the sidebar is 5.5rem wide
+- **The status line** comes first in the page, before the tree, so that a keyboard gets to "hide tree" and Menu before what
+  they open. While the tree is open on a phone, Menu says Close. The line's links have their focus ring around the word, as
+  the slanted ends would cut one around the whole link. The logo with the blocks is only on the login page now
+- **Without servers**, or when they can't be listed, the line has no count
 - **The pulse** takes a second, as the state is replaced every 2 or 5 s and would start it over in the middle otherwise
 - **The console looks as on cblstk.dev.** Decided on 2026-12-30: one dark box, with a bar on top that has the server's name,
   its state, players, memory, Start and Stop. On Overview and Console these are only there, not beside the page's title, and
