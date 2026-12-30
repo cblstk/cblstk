@@ -60,7 +60,8 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 	}
 	v.Line = statusLine(list, open)
 	v.StatesURL = statesURL(open)
-	v.Keys = keyGroups(tabs, len(list) > 0)
+	v.HomeUp = onTab(tabs, overviewKey)
+	v.Keys = keyGroups(tabs, len(list) > 0, open != nil && canCommand(s.Actor(), *open))
 	if s.Actor().Admin {
 		v.New = new(place(newServerURL, "new server", templates.IconAdd))
 		v.Admin = []templates.Place{

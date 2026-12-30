@@ -23,7 +23,7 @@ type serverTab struct {
 // the server mainly takes.
 var serverTabList = []serverTab{
 	{label: "Overview", icon: templates.IconOverview, key: overviewKey, page: "", parts: []string{""}, from: panel.RoleViewer},
-	{label: "Console", icon: templates.IconConsole, key: "g c", page: "/console", parts: []string{"console"}, from: panel.RoleViewer},
+	{label: "Console", icon: templates.IconConsole, key: consoleKey, page: "/console", parts: []string{"console"}, from: panel.RoleViewer},
 	{label: "Files", icon: templates.IconFiles, key: "g f", page: "/files", parts: []string{"files"}, from: panel.RoleOwner},
 	{label: "", icon: templates.IconMods, key: "g m", page: "/content", parts: []string{"content", "modpack"}, from: panel.RoleOwner},
 	{label: "Backups", icon: templates.IconBackups, key: "g b", page: "/backups", parts: []string{"backups"}, from: panel.RoleOperator},
@@ -50,6 +50,11 @@ func serverTabs(by panel.Actor, srv panel.Server, path string) []templates.Place
 		list = append(list, p)
 	}
 	return list
+}
+
+// onTab reports whether the page is on the tab that key opens.
+func onTab(tabs []templates.Place, key string) bool {
+	return slices.ContainsFunc(tabs, func(t templates.Place) bool { return t.Current && t.Key == key })
 }
 
 // partOf is the first word of path below base, "" for base itself.

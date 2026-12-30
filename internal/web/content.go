@@ -486,7 +486,7 @@ func projectLink(p modrinth.Project) templates.Link {
 
 // contentRow is the line of item in the list of a's server.
 func (a contentAsk) contentRow(item panel.Item, offline bool) templates.ContentRow {
-	row := templates.ContentRow{File: item.File, Size: fileSize(item.Size), Off: item.Off}
+	row := templates.ContentRow{ID: "content-" + url.PathEscape(item.File), File: item.File, Size: fileSize(item.Size), Off: item.Off}
 	switch {
 	case offline:
 		return row

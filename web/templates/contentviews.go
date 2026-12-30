@@ -113,6 +113,7 @@ type ContentListView struct {
 
 // ContentRow is a file of content.
 type ContentRow struct {
+	ID      string // of its row
 	File    string
 	Size    string
 	Project Link   // its page; empty for a file Modrinth doesn't know

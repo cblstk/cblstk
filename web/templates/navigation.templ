@@ -84,6 +84,11 @@ templ navServer(s NavServer) {
 	</li>
 }
 
+// upLink leads from a page to what it is in.
+templ upLink(l Link) {
+	<a href={ templ.URL(l.URL) } data-press={ KeyUp }>{ l.Label }</a>
+}
+
 // branch is what is in the folder called name.
 templ branch(name string, places []Place) {
 	<ul class="branch" aria-label={ name }>
@@ -99,11 +104,18 @@ templ branch(name string, places []Place) {
 // keyboard gets to its buttons before what they open.
 templ statusLine(s Navigation) {
 	<header class="line" data-testid="line">
-		<a class="line-home" href={ templ.URL(s.Home.URL) } { current(s.Home)... }>
+		<a
+			class="line-home"
+			href={ templ.URL(s.Home.URL) }
+			if s.HomeUp {
+				data-press={ KeyUp }
+			}
+			{ current(s.Home)... }
+		>
 			@stack()
 			<span class="unseen">cblstk</span>
 		</a>
-		<button type="button" class="line-server" popovertarget="picker" data-press={ KeysPicker + ", " + KeysPickerInField } title="Choose a server" data-testid="line-server">
+		<button type="button" class="line-server" popovertarget="picker" data-press={ KeysPicker + ", " + KeysPickerInField + ", " + KeySearch } title="Choose a server" data-testid="line-server">
 			<span class="name" title={ s.Line.Server }>{ s.Line.Server }</span>
 			if s.Line.State != nil {
 				{ " " }

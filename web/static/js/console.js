@@ -70,6 +70,12 @@
 			...sixteen,
 		},
 	});
+	// It takes no typing, so Tab goes on from it, as from anything else on the page.
+	term.attachCustomKeyEventHandler(({ key }) => key !== "Tab");
+	// What navigation.js scrolls it by: a line, half of what is shown, or all there is.
+	root.addEventListener("console-scroll", ({ detail: { unit, by } }) => {
+		term.scrollLines(by * { line: 1, half: Math.ceil(term.rows / 2), end: term.buffer.active.length }[unit]);
+	});
 	const fit = new FitAddon.FitAddon();
 	term.loadAddon(fit);
 	term.open(screen);

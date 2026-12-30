@@ -229,7 +229,7 @@ templ copyKeep(f SettingField) {
 // or delete them.
 templ OlderCopies(page OlderCopiesPage) {
 	@Layout("Older copies - Cobblestack", nil) {
-		<p><a href="/admin/offsite">Off-site backups</a></p>
+		<p>@upLink(Link{Label: "Off-site backups", URL: "/admin/offsite"})</p>
 		<h1>Older copies</h1>
 		@offsiteNotes(page.Notice, page.Error)
 		if page.Confirm != nil {
@@ -258,7 +258,7 @@ templ olderList(copies []OlderCopyRow, total string) {
 				</thead>
 				<tbody>
 					for _, c := range copies {
-						<tr data-testid="older-row">
+						<tr { row("")... } data-testid="older-row">
 							<td class="main">{ c.Server } <span class="hint address">{ c.Folder }</span></td>
 							<td data-label="Made">{ c.Label }</td>
 							<td data-label="Kind">{ c.Kind }</td>

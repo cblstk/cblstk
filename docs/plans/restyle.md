@@ -377,7 +377,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12k. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 12l. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -412,7 +412,21 @@ Commits 1 to 12k. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
   tab. The line stays, and can't be alone. `Space e` ends it too, and so does a window that gets as narrow as a phone
 - **With the console below the boxes** the Tab key still gets to it first: CSS's `reading-flow` would change that, but with it Tab
   leaves the page from its start in Chromium. The boxes have nothing to press while no install runs
-- **Found, for 12l:** the terminal keeps the Tab key to itself, so a keyboard doesn't get out of it. 12i to 12k didn't change that
+- **The keys on a page** go to every row of every table, card and search result. `l` opens the server, the folder, the file in its
+  editor or the project; a backup or a user has nothing to open. `h` leads to the folder above or to the page that is
+  linked at the top, and from a server's Overview to the start page. On its other tabs it does nothing: `Space w h` that was typed too
+  slowly ends in an `h` alone, which would leave a form that isn't saved. The editor gets its `h` in commit 14, with the
+  warning about unsaved changes. On a box to tick the keys work as well, and Space ticks it
+- **Scrolling** moves a row's focus along: after `Ctrl+D`, `g g` and `G` it is on a row that is in sight, and `j` after the mouse
+  wheel starts at the first one that is. `j` and `k` scroll the console's output where it has the focus, and on the Console tab
+- **The console:** Escape goes from its line to the console, so that `j` and `k` scroll it. `i` is there only for who may send
+  commands, and does nothing while the server isn't running. The output takes no typing, but looks as if it did: with a
+  click in it no key works but `Ctrl+K`, or a word typed there would press things. Tab and Escape get out of it, Tab with
+  the keys off too: before 12l the terminal kept it
+- **`/`** is written on the search field and on the button of the server list. Of several places with one key the last in the page
+  counts, so a page's own come before those around it. Escape leaves the search field, too, and its text stays
+- **In the server list** none of the page's keys work. On a touch screen the list has the focus once it opens, so a keyboard
+  that is connected moves in it at once. In the Shortcuts window `Ctrl+D`, `Ctrl+U`, `g g` and `G` scroll as well
 - **The window with the keys** is called Shortcuts, as its button is, and is in the middle. It is built in Go, from the same
   keys that are on the buttons and links. With the keys off it can still be opened by its button, and says that they are off
 - **The pulse** takes a second, as the state is replaced every 2 or 5 s and would start it over in the middle otherwise

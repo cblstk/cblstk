@@ -32,6 +32,7 @@ type Navigation struct {
 	Line      StatusLine
 	Username  string
 	Home      Tab         // all servers
+	HomeUp    bool        // the page is in that, as a server's Overview is
 	Servers   []NavServer // those that the user may see
 	StatesURL string      // what has their states as they are now
 	Problem   string      // why there are none, if they can't be listed
@@ -49,6 +50,25 @@ const (
 	KeysTree          = "Space e"
 	KeysShortcuts     = "?"
 )
+
+// The keys of what only some pages have. Where several places have the same one, it is for
+// the last in the page: so a page's own come before those of what is around it.
+const (
+	KeySearch  = "/"
+	KeyUp      = "h" // to what the page is in, such as the folder above
+	KeyCommand = "i"
+)
+
+// row makes an element a row of a list, which j and k go to (navigation.js). id is only for
+// a list that refreshes itself, "" elsewhere: by it htmx gives the focus back. What l opens
+// is the link in it with data-open.
+func row(id string) templ.Attributes {
+	attrs := templ.Attributes{"data-row": true, "tabindex": "-1"}
+	if id != "" {
+		attrs["id"] = id
+	}
+	return attrs
+}
 
 // KeyGroup is a part of the list of keys.
 type KeyGroup struct {

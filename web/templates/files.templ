@@ -7,8 +7,13 @@ templ Files(page FilesPage) {
 		<h2>Files</h2>
 		@filesNotes(page.Notice, page.Error)
 		<nav class="trail" aria-label="Folder" data-testid="files-trail">
-			for _, l := range page.Trail {
-				<a href={ templ.URL(l.URL) }>{ l.Label }</a> <span>/</span>
+			for i, l := range page.Trail {
+				if i == len(page.Trail)-2 {
+					@upLink(l)
+				} else {
+					<a href={ templ.URL(l.URL) }>{ l.Label }</a>
+				}
+				<span>/</span>
 			}
 		</nav>
 		if page.Running {
@@ -77,10 +82,10 @@ templ filesNotes(notice, problem string) {
 }
 
 templ fileRow(f FileRow) {
-	<tr data-testid="file-row">
+	<tr { row("")... } data-testid="file-row">
 		<td class="main">
 			if f.OpenURL != "" {
-				<a href={ templ.URL(f.OpenURL) }>{ f.Name }/</a>
+				<a href={ templ.URL(f.OpenURL) } data-open>{ f.Name }/</a>
 			} else {
 				{ f.Name }
 			}
@@ -90,7 +95,7 @@ templ fileRow(f FileRow) {
 		<td class="actions">
 			<div>
 				if f.EditURL != "" {
-					<a href={ templ.URL(f.EditURL) } data-testid="file-edit">Edit</a>
+					<a href={ templ.URL(f.EditURL) } data-open data-testid="file-edit">Edit</a>
 				}
 				if f.DownloadURL != "" {
 					<a href={ templ.URL(f.DownloadURL) } download data-testid="file-download">Download</a>
@@ -154,7 +159,7 @@ templ FileEdit(page FileEditPage) {
 // FileItem renames and deletes one file or folder.
 templ FileItem(page FileItemPage) {
 	@serverLayout(page.Path, page.Server) {
-		<p><a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
+		<p>@upLink(page.Folder)</p>
 		<h2 data-testid="file-name">{ page.Path }</h2>
 		<section class="settings box">
 			<h2>Rename or move</h2>

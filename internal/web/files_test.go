@@ -148,8 +148,8 @@ func TestFilesPage(t *testing.T) {
 		t.Fatalf("status %d, listed %q", rec.Code, p.listed)
 	}
 	wantBody(t, body,
-		`<a href="/servers/1/files">Files</a>`, `<a href="/servers/1/files?path=config">config</a>`, `<a href="/servers/1/files?path=config%2Fx">x</a>`,
-		`<a href="/servers/1/files?path=config%2Fx%2Fsub+dir">sub dir/</a>`,
+		`<a href="/servers/1/files">Files</a>`, `<a href="/servers/1/files?path=config" data-press="h">config</a>`, `<a href="/servers/1/files?path=config%2Fx">x</a>`,
+		`<a href="/servers/1/files?path=config%2Fx%2Fsub+dir" data-open>sub dir/</a>`,
 		`href="/servers/1/files/edit?path=config%2Fx%2Fa%26b.toml"`, "2.0 KiB", "2026-12-23 10:30 UTC",
 		`href="/servers/1/files/download?path=config%2Fx%2Fmod.jar"`, `href="/servers/1/files/item?path=config%2Fx%2Flink"`,
 		`action="/servers/1/files/upload?path=config%2Fx"`, `name="path" value="config/x"`, "Only the first 6 are shown.",
@@ -449,7 +449,7 @@ func TestFileChanges(t *testing.T) {
 
 func TestFileItemPage(t *testing.T) {
 	rec, _ := serveAs(bobToken, fabricPanel(panel.RoleOwner), http.MethodGet, "/servers/1/files/item?path=mods%2Fa.jar", false)
-	wantBody(t, rec.Body.String(), `<a href="/servers/1/files?path=mods">mods</a>`, `name="to" value="mods/a.jar"`,
+	wantBody(t, rec.Body.String(), `<a href="/servers/1/files?path=mods" data-press="h">mods</a>`, `name="to" value="mods/a.jar"`,
 		`action="/servers/1/files/move"`, `action="/servers/1/files/remove"`)
 }
 

@@ -2,8 +2,9 @@ package templates
 
 // picker is the server list, which opens above the status line: a popover, so that it
 // opens without JavaScript, closes with Escape and gives the focus back. The filter
-// needs navigation.js, which also moves the picked row: the one that Enter opens. It is
-// no search field, as the first Escape would only empty that.
+// needs navigation.js, which also moves the picked row: the one that Enter opens. There the
+// first Escape goes from the filter to the list. It is no search field, as without that
+// script Escape would only empty it.
 templ picker(s Navigation) {
 	<div id="picker" class="window picker" popover="auto" role="dialog" aria-labelledby="picker-title">
 		<h2 id="picker-title">Servers</h2>
@@ -12,7 +13,7 @@ templ picker(s Navigation) {
 		} else if len(s.Servers) == 0 {
 			<p>No servers yet.</p>
 		} else {
-			<ul id="picker-list" aria-label="Servers">
+			<ul id="picker-list" tabindex="-1" aria-label="Servers">
 				for _, server := range s.Servers {
 					<li data-server={ server.Label } data-testid="picker-server">
 						<a id={ "picker-" + server.State.ID } class={ templ.KV("picked", server.Open) } href={ templ.URL(server.URL) } title={ server.Label }>

@@ -43,14 +43,24 @@
 		return held ? held + key.toUpperCase() : key;
 	};
 
-	// The keys of the page are those in the data-press of its buttons and links, such as
-	// "Space f, Ctrl+K". So there are none for what this user or this page doesn't have.
+	// The keys of the page are those in the data-press of its buttons, links and fields, such
+	// as "Space f, Ctrl+K". So there are none for what this user or this page doesn't have. Of
+	// several with the same one, the last that is shown counts: the page's own comes after
+	// what is around it.
 	const keysOf = (button) => button.dataset.press.split(", ");
-	const buttons = () => [...document.querySelectorAll("[data-press]")];
+	const buttons = () => [...document.querySelectorAll("[data-press]:not(:disabled)")];
 	const press = (keys) => {
 		const all = buttons().filter((button) => keysOf(button).includes(keys));
-		const button = all.find((one) => one.checkVisibility()) ?? all[0];
-		button?.click();
+		const button = all.findLast((one) => one.checkVisibility()) ?? all.at(-1);
+		if (button?.matches("input")) {
+			if (tree.matches(":popover-open")) {
+				tree.hidePopover(); // on a phone it is over the page
+			}
+			button.focus();
+			button.select();
+		} else {
+			button?.click();
+		}
 		return button !== undefined;
 	};
 	// In the tree, j and k go to the row below and above, h folds a folder and l unfolds it.
@@ -215,31 +225,122 @@
 		return true;
 	};
 
-	const isFirst = (keys) => [...buttons().flatMap(keysOf), ...windowKeys.map((one) => one + " ")].some((one) => one.startsWith(keys + " "));
+	// What j and k scroll, where there is no row to go to: the window that has the focus, and
+	// on the Console tab, which has nothing else to scroll, its output.
+	const list = shortcuts.querySelector(".shortcuts-list");
+	const scrolled = (target) => {
+		if (shortcuts.contains(target)) {
+			return list;
+		}
+		const from = windowOf(target);
+		return from === tree || from === small ? from : (page.querySelector(".console:not(.small)") ?? document.scrollingElement);
+	};
+	const scroll = (box, unit, by) => {
+		if (box.matches(".console")) {
+			box.dispatchEvent(new CustomEvent("console-scroll", { detail: { unit, by } })); // console.js does it
+			return;
+		}
+		box.scrollBy(0, by * { line: 48, half: box.clientHeight / 2, end: box.scrollHeight }[unit]);
+	};
+
+	// The rows of the page's lists (row in navigationviews.go).
+	const inSight = (row) => {
+		const { top, bottom } = row.getBoundingClientRect();
+		return bottom > 0 && top < line.getBoundingClientRect().top;
+	};
+	const rowsInSight = () => [...page.querySelectorAll("[data-row]")].filter((row) => row.checkVisibility() && inSight(row));
+	const rowOf = (target) => target.closest("[data-row]");
+	const toRow = (row) => {
+		row.focus({ preventScroll: true });
+		row.scrollIntoView({ block: "nearest" });
+	};
+	// The row below or above the one that has the focus. If that was scrolled away, or on
+	// the first j, it is one that is in sight.
+	const nextRow = (row, by) => {
+		if (row && inSight(row)) {
+			const all = [...page.querySelectorAll("[data-row]")];
+			return all[all.indexOf(row) + by];
+		}
+		return by > 0 ? rowsInSight()[0] : row && rowsInSight().at(-1);
+	};
+	const step = (target, by) => {
+		const next = windowOf(target) === page && !shortcuts.contains(target) && nextRow(rowOf(target), by);
+		if (next) {
+			toRow(next);
+		} else {
+			scroll(scrolled(target), "line", by);
+		}
+	};
+	// A row that has the focus doesn't stay behind, or l would open what isn't seen. From the
+	// top it is the first in sight, from the end the last.
+	const leap = (target, unit, by, at) => {
+		scroll(scrolled(target), unit, by);
+		const row = rowOf(target);
+		if (row && (unit === "end" || !inSight(row))) {
+			const next = rowsInSight().at(at);
+			if (next) {
+				toRow(next);
+			} else {
+				page.focus({ preventScroll: true });
+			}
+		}
+	};
+	const onPage = {
+		j: (target) => step(target, 1),
+		k: (target) => step(target, -1),
+		"Ctrl+D": (target) => leap(target, "half", 1, 0),
+		"Ctrl+U": (target) => leap(target, "half", -1, -1),
+		"g g": (target) => leap(target, "end", -1, 0),
+		G: (target) => leap(target, "end", 1, -1),
+	};
+	const act = (keys, target) => {
+		const row = rowOf(target);
+		if (row && (keys === "l" || (keys === "Enter" && target === row))) {
+			row.querySelector("[data-open]")?.click();
+			return true;
+		}
+		onPage[keys]?.(target);
+		return keys in onPage;
+	};
+
+	const isFirst = (keys) => [...buttons().flatMap(keysOf), ...windowKeys.map((one) => one + " "), ...Object.keys(onPage)].some((one) => one.startsWith(keys + " "));
 
 	// On a Mac, Ctrl+K deletes the rest of a line in a field.
 	const notHere = /^(Mac|iP)/.test(navigator.platform) ? "Ctrl+K" : "Cmd+K";
+	// One doesn't type in a box to tick, though Space ticks it. The console's output takes no
+	// typing either, but looks as if it did.
+	const fields = "input:not([type=checkbox], [type=radio]), select, textarea";
+	// The fields that a key goes into, and that output. Escape leaves them.
+	const entered = ":is(input, textarea):is([data-press], .console *)";
 	let first = { key: "", at: 0 }; // of two keys, or two of three, forgotten after a second
 	// Before anything on the page gets it: the console keeps what is typed there to itself.
 	document.addEventListener("keydown", (event) => {
 		const { target, timeStamp } = event;
 		// Shift alone is no key: it is held for the one that comes.
 		const held = ["Shift", "Control", "Alt", "AltGraph", "Meta"].includes(event.key);
-		if (keysAreOff() || event.isComposing || held || target === filter) {
+		if (keysAreOff() || event.isComposing || held || picker.contains(target)) {
 			return;
 		}
 		const key = nameOf(event);
-		const typing = target.closest("input, select, textarea") !== null;
+		const typing = target.closest(fields) !== null;
+		if (key === "Escape" && target.matches(entered)) {
+			enter(windowOf(target));
+			event.preventDefault();
+			return;
+		}
 		if (key === notHere || (typing && !/^(Ctrl|Cmd)\+/.test(key))) {
 			return;
 		}
-		if (key === "Space" && target.closest("button, summary")) {
+		if (key === "Space" && target.closest("button, summary, input")) {
 			return; // it presses that
+		}
+		if (shortcuts.contains(target) && ["h", "i", "/"].includes(key)) {
+			return; // it is over what they are for
 		}
 		const { key: before, at } = first;
 		first = { key: "", at: 0 };
 		const both = before && timeStamp - at < 1000 ? `${before} ${key}` : "";
-		if (both && (press(both) || goByKeys(both, target))) {
+		if (both && (press(both) || goByKeys(both, target) || act(both, target))) {
 			event.preventDefault();
 			if (both === "Space e" && tree.checkVisibility()) {
 				toTree();
@@ -253,7 +354,8 @@
 			first = { key: keys, at: timeStamp };
 			return true;
 		};
-		if (begins(both) || press(key) || (tree.contains(target) && walk(key, target)) || begins(key)) {
+		const alone = () => (tree.contains(target) && walk(key, target)) || press(key) || (!typing && act(key, target));
+		if (begins(both) || alone() || begins(key)) {
 			event.preventDefault(); // Space would scroll the page, too
 		}
 	}, true);
@@ -265,9 +367,10 @@
 	const open = rows.find(({ link }) => link.classList.contains("picked")) ?? rows[0];
 	let picked = open;
 
-	// The filter keeps the focus while the arrows move through the rows. So a screen
-	// reader is told that they are its options, and which one is picked.
-	document.getElementById("picker-list").setAttribute("role", "listbox");
+	// The filter, or the list as a whole, keeps the focus while keys move through the rows.
+	// So a screen reader is told that they are its options, and which one is picked.
+	const options = document.getElementById("picker-list");
+	options.setAttribute("role", "listbox");
 	for (const { row, link } of rows) {
 		row.setAttribute("role", "none");
 		link.setAttribute("role", "option");
@@ -278,7 +381,9 @@
 			link.classList.toggle("picked", link === picked?.link);
 			link.setAttribute("aria-selected", link === picked?.link);
 		}
-		filter.setAttribute("aria-activedescendant", picked?.link.id ?? "");
+		for (const one of [filter, options]) {
+			one.setAttribute("aria-activedescendant", picked?.link.id ?? "");
+		}
 		picked?.row.scrollIntoView({ block: "nearest" });
 	};
 
@@ -301,17 +406,31 @@
 	};
 
 	filter.addEventListener("input", narrow);
-	filter.addEventListener("keydown", (event) => {
+	// Escape leaves the filter, where one types, for the list. There it closes both, as the
+	// browser does it without this.
+	const toList = () => options.focus({ preventScroll: true });
+	picker.addEventListener("keydown", (event) => {
+		const { target } = event;
 		if (event.isComposing) {
 			return;
 		}
-		const down = () => move(1);
-		const up = () => move(-1);
-		const keys = keysAreOff() ? {} : { "Ctrl+J": down, "Ctrl+K": up };
-		const act = { ArrowDown: down, ArrowUp: up, Enter: () => picked?.link.click(), ...keys }[nameOf(event)];
-		if (act) {
+		const to = (by) => () => {
+			move(by);
+			if (target !== filter) {
+				toList();
+			}
+		};
+		const both = { ArrowDown: to(1), ArrowUp: to(-1) };
+		if (!target.matches("a")) {
+			both.Enter = () => picked?.link.click();
+		}
+		const back = () => filter.focus();
+		const own = target === filter ? { Escape: toList } : { j: to(1), k: to(-1), i: back, "/": back };
+		const keys = keysAreOff() ? {} : { "Ctrl+J": to(1), "Ctrl+K": to(-1), ...own };
+		const does = { ...both, ...keys }[nameOf(event)];
+		if (does) {
 			event.preventDefault();
-			act();
+			does();
 		}
 	});
 	picker.addEventListener("toggle", (event) => {
@@ -320,8 +439,10 @@
 		}
 		filter.value = "";
 		narrow();
-		// On a touch screen that would bring up the keyboard, over the list.
-		if (!matchMedia("(pointer: coarse)").matches) {
+		// On a touch screen the filter would bring up the keyboard, over the list.
+		if (matchMedia("(pointer: coarse)").matches) {
+			toList();
+		} else {
 			filter.focus();
 		}
 	});

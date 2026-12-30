@@ -44,7 +44,7 @@ templ tabLinks(tabs []Tab) {
 // once.
 templ Updates(page UpdatesPage) {
 	@serverLayout("Updates of "+page.Server.Label, page.Server) {
-		<p><a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
+		<p>@upLink(page.Back)</p>
 		<h2>Update everything</h2>
 		if page.PackURL != "" {
 			<p class="hint" data-testid="pack-left-out">
@@ -81,7 +81,7 @@ templ Updates(page UpdatesPage) {
 }
 
 templ updateRow(what string, u UpdateRow) {
-	<tr data-testid="update-item">
+	<tr { row("")... } data-testid="update-item">
 		<td class="main">
 			<div class="project">
 				@projectIcon(u.Icon, "32")
@@ -103,7 +103,7 @@ templ updateRow(what string, u UpdateRow) {
 // Modpacks finds the modpack that a new server is made of.
 templ Modpacks(page ContentPage) {
 	@Layout(page.Title+" - Cobblestack", nil) {
-		<p><a href="/servers/new">New server</a></p>
+		<p>@upLink(Link{Label: "New server", URL: "/servers/new"})</p>
 		<h1>{ page.Title }</h1>
 		<p class="hint">
 			A modpack from Modrinth brings its mods, their settings, and the loader and Minecraft version they are made for.
@@ -133,7 +133,7 @@ templ contentSearch(page ContentPage) {
 		<input type="hidden" name="kind" value={ page.Kind }/>
 		<label>
 			Search
-			<input type="search" name="q" value={ page.Query } maxlength="100" autocomplete="off"/>
+			<input type="search" name="q" value={ page.Query } data-press={ KeySearch } maxlength="100" autocomplete="off"/>
 		</label>
 		<button type="submit" class="main">
 			@icon(IconSearch)
@@ -244,14 +244,14 @@ templ contentTable(v ContentListView) {
 }
 
 templ contentRow(r ContentRow) {
-	<tr data-testid="content-item">
+	<tr { row(r.ID)... } data-testid="content-item">
 		<td class="actions"><input type="checkbox" name="file" value={ r.File } aria-label={ r.File }/></td>
 		<td class="main">
 			<div class="project">
 				@projectIcon(r.Icon, "32")
 				<div>
 					if r.Project.URL != "" {
-						<a href={ templ.URL(r.Project.URL) }>{ r.Project.Label }</a>
+						<a href={ templ.URL(r.Project.URL) } data-open>{ r.Project.Label }</a>
 						<br/>
 						<span class="hint">{ r.File }</span>
 					} else {
@@ -351,10 +351,10 @@ templ resultRows(v ResultsView) {
 	}
 	<ul class="results">
 		for _, r := range v.Rows {
-			<li class="project" data-testid="content-result">
+			<li class="project" { row("")... } data-testid="content-result">
 				@projectIcon(r.Icon, "48")
 				<div>
-					<a href={ templ.URL(r.Offer.URL) }>{ r.Offer.Label }</a>
+					<a href={ templ.URL(r.Offer.URL) } data-open>{ r.Offer.Label }</a>
 					if r.Author != "" {
 						<span class="hint">{ "by " + r.Author + " -" }</span>
 					}
@@ -400,7 +400,7 @@ templ pageLink(l PageLink, rel, label string) {
 templ Offer(page OfferPage) {
 	if len(page.Server.Tabs) == 0 {
 		@Layout(page.Project.Label+" - Cobblestack", nil) {
-			<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / <a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
+			<p><a href={ templ.URL(page.Server.URL) }>{ page.Server.Label }</a> / @upLink(page.Back)</p>
 			<div class="project">
 				@projectIcon(page.Icon, "64")
 				<h1 data-testid="offer-name">{ page.Project.Label }</h1>
@@ -409,7 +409,7 @@ templ Offer(page OfferPage) {
 		}
 	} else {
 		@serverLayout(page.Project.Label, page.Server) {
-			<p><a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
+			<p>@upLink(page.Back)</p>
 			<div class="project">
 				@projectIcon(page.Icon, "64")
 				<h2 data-testid="offer-name">{ page.Project.Label }</h2>

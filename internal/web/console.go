@@ -36,7 +36,12 @@ func (p *pages) serverConsole(w http.ResponseWriter, r *http.Request) {
 }
 
 func consoleView(by panel.Actor, srv panel.Server) templates.ConsoleView {
-	return templates.ConsoleView{URL: serverURL(srv.ID) + "/console", CanCommand: panel.Can(by, srv.Role, panel.RoleOperator)}
+	return templates.ConsoleView{URL: serverURL(srv.ID) + "/console", CanCommand: canCommand(by, srv)}
+}
+
+// canCommand says if by is offered the line for commands. The panel decides by itself.
+func canCommand(by panel.Actor, srv panel.Server) bool {
+	return panel.Can(by, srv.Role, panel.RoleOperator)
 }
 
 // console serves a server's console over a WebSocket. The browser gets the

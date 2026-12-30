@@ -37,7 +37,7 @@ templ Servers(v ServersView) {
 		} else {
 			<ul class="cards">
 				for _, s := range v.Servers {
-					<li>
+					<li { row(s.State.Name + "-row")... }>
 						@serverCard(s)
 					</li>
 				}
@@ -95,7 +95,7 @@ templ serverRows(v ServersView) {
 		</thead>
 		<tbody>
 			for _, s := range v.Servers {
-				<tr data-testid="server-row">
+				<tr { row(s.State.Name + "-row")... } data-testid="server-row">
 					<td class="main">
 						@serverLink(s)
 					</td>
@@ -119,7 +119,7 @@ templ serverRows(v ServersView) {
 // serverLink leads to a server. By its id htmx gives the focus back to it when the
 // list is replaced.
 templ serverLink(s ServerItem) {
-	<a id={ s.State.Name + "-link" } href={ templ.URL(s.URL) } title={ s.Label }>{ s.Label }</a>
+	<a id={ s.State.Name + "-link" } href={ templ.URL(s.URL) } title={ s.Label } data-open>{ s.Label }</a>
 }
 
 // releaseCheck says if cblstk looks for new releases, and changes it.
@@ -367,7 +367,7 @@ templ access(a AccessView) {
 				</thead>
 				<tbody>
 					for _, g := range a.Grants {
-						<tr data-testid="grant-row">
+						<tr { row("")... } data-testid="grant-row">
 							<td class="main">{ g.Username }</td>
 							<td data-label="Role">{ g.Role }</td>
 							<td class="actions">
@@ -509,7 +509,7 @@ templ backupList(v BackupsView) {
 		</thead>
 		<tbody>
 			for _, b := range v.Rows {
-				<tr data-testid="backup-row">
+				<tr { row("backup-" + b.ID)... } data-testid="backup-row">
 					<td class="main">{ b.Label }</td>
 					<td class="nowrap" data-label="Kind">{ b.Kind }</td>
 					<td class="nowrap" data-label="Size">{ b.Size }</td>
@@ -586,7 +586,7 @@ templ console(v ConsoleView, s ServerHead) {
 		<div class="console-screen" data-console-screen></div>
 		if v.CanCommand {
 			<form class="console-input" data-console-input data-testid="console-form">
-				<input id="console-command" name="command" aria-label="Command" autocomplete="off" spellcheck="false" maxlength="1024" disabled/>
+				<input id="console-command" name="command" data-press={ KeyCommand } aria-label="Command" autocomplete="off" spellcheck="false" maxlength="1024" disabled/>
 				@consoleStatus()
 				<button type="submit" class="main" disabled>
 					@icon(IconSend)

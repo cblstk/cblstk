@@ -19,8 +19,8 @@ func keysOf(t *testing.T, doc *html.Node) map[string][]*html.Node {
 	t.Helper()
 	keys := map[string][]*html.Node{}
 	for _, n := range find(doc, func(n *html.Node) bool { return attr(n, "data-press") != "" }) {
-		if n.Data != "button" && n.Data != "a" {
-			t.Errorf("%q is for a <%s>, which can't be pressed", attr(n, "data-press"), n.Data)
+		if n.Data != "button" && n.Data != "a" && n.Data != "input" {
+			t.Errorf("%q is for a <%s>, which can't be pressed or typed in", attr(n, "data-press"), n.Data)
 		}
 		for _, key := range strings.Split(attr(n, "data-press"), ", ") {
 			keys[key] = append(keys[key], n)
@@ -108,7 +108,8 @@ func TestKeys_OfTheTabs(t *testing.T) {
 func TestShortcuts(t *testing.T) {
 	tree := []string{"j", "k", "h", "l", "w", "W", "p", "t", "b", "<", ">", "=", "c", "q", "o", "H", "L"} // and for the windows
 	overview := []string{"+", "-", "J", "K"}                                                              // for the small console
-	list := []string{"Ctrl+J", "Ctrl+K", "\u2193", "\u2191", "Enter", "Escape"}
+	list := []string{"Ctrl+J", "Ctrl+K", "\u2193", "\u2191", "Enter", "Escape", "i", "/"}
+	tree = append(tree, "Enter", "Ctrl+D", "Ctrl+U", "g g", "G") // and on the page
 	for _, tt := range []struct {
 		name, token, path string
 		panel             *fakePanel
@@ -116,10 +117,12 @@ func TestShortcuts(t *testing.T) {
 		also              []string // the keys that are on no button or link
 		wantGroups        []string
 	}{
-		{"admin", goodToken, "/servers/1", wholePanel(), "", slices.Concat(tree, list, overview), []string{"Everywhere", "This server", "Windows, after Space w", "In the tree", "In the server list"}},
-		{"viewer", bobToken, "/servers/1/console", wholePanel(), panel.RoleViewer, append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "Windows, after Space w", "In the tree", "In the server list"}},
-		{"no server's page", goodToken, "/account", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "Windows, after Space w", "In the tree", "In the server list"}},
-		{"no servers", goodToken, "/account", serversInStates(0), "", tree, []string{"Everywhere", "Windows, after Space w", "In the tree"}},
+		{"admin", goodToken, "/servers/1", wholePanel(), "", slices.Concat(tree, list, overview), []string{"Everywhere", "This server", "On the page", "In the console", "Windows, after Space w", "In the tree", "In the server list"}},
+		{"operator", bobToken, "/servers/1/console", wholePanel(), panel.RoleOperator, append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "On the page", "In the console", "Windows, after Space w", "In the tree", "In the server list"}},
+		{"no console on the page", goodToken, "/servers/1/backups", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "On the page", "Windows, after Space w", "In the tree", "In the server list"}},
+		{"viewer", bobToken, "/servers/1/console", wholePanel(), panel.RoleViewer, append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "On the page", "Windows, after Space w", "In the tree", "In the server list"}},
+		{"no server's page", goodToken, "/account", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "On the page", "Windows, after Space w", "In the tree", "In the server list"}},
+		{"no servers", goodToken, "/account", serversInStates(0), "", tree, []string{"Everywhere", "On the page", "Windows, after Space w", "In the tree"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for i := range tt.panel.servers {
@@ -163,6 +166,120 @@ func TestShortcuts(t *testing.T) {
 				t.Errorf("groups %q, want %q", groups, tt.wantGroups)
 			}
 		})
+	}
+}
+
+// TestKeys_InFields checks the keys that go into a field: / into the search field of the
+// page, or into the server list where the page has none, and i into the console's line.
+func TestKeys_InFields(t *testing.T) {
+	searches := []string{"/servers/new/modpacks", "/servers/1/content"}
+	consoles := []string{"/servers/1", "/servers/1/console"}
+	for _, path := range everyPage {
+		keys := keysOf(t, open(t, wholePanel(), path))
+		search := keys["/"]
+		if len(search) == 0 || attr(search[0], "popovertarget") != "picker" {
+			t.Errorf("%s: / doesn't open the server list", path)
+			continue
+		}
+		// navigation.js takes the last one.
+		if last := search[len(search)-1]; (attr(last, "type") == "search") != slices.Contains(searches, path) {
+			t.Errorf("%s: / is for a <%s> of type %q", path, last.Data, attr(last, "type"))
+		}
+		if line := keys["i"]; (len(line) == 1 && attr(line[0], "id") == "console-command") != slices.Contains(consoles, path) {
+			t.Errorf("%s: i is for %d fields, or not the console's", path, len(line))
+		}
+	}
+}
+
+// TestKeys_Up checks where h leads: to what the page is in, where the page links to that, and
+// from a server's Overview to the start page. The other tabs have fields to fill in, which an
+// h that is hit by mistake would leave.
+func TestKeys_Up(t *testing.T) {
+	for path, want := range map[string]string{
+		"/":                                "",
+		"/account":                         "",
+		"/admin/users":                     "",
+		"/servers/new":                     "",
+		"/servers/new/modpacks":            "/servers/new",
+		"/servers/1":                       "/",
+		"/servers/1/console":               "",
+		"/servers/1/access":                "",
+		"/servers/1/files":                 "",
+		"/servers/1/files?path=a":          "/servers/1/files",
+		"/servers/1/files?path=a%2Fb":      "/servers/1/files?path=a",
+		"/servers/1/files/edit?path=a.txt": "",
+		"/servers/1/files/item?path=a.txt": "/servers/1/files",
+		"/servers/1/content/updates":       "/servers/1/content?kind=mod",
+		"/admin/offsite/older":             "/admin/offsite",
+	} {
+		links := keysOf(t, open(t, wholePanel(), path))["h"]
+		got := ""
+		if len(links) > 0 {
+			got = attr(links[len(links)-1], "href") // navigation.js takes the last one
+		}
+		if got != want {
+			t.Errorf("%s: h leads to %q, want %q", path, got, want)
+		}
+	}
+}
+
+// TestRows checks that every row of every list can have the focus, without being a stop
+// of the Tab key, and what l opens from there.
+func TestRows(t *testing.T) {
+	many := wholePanel()
+	many.servers = serversInStates(30).servers
+	for _, tt := range []struct {
+		path  string
+		panel *fakePanel
+		rows  int
+		opens string // by the first row, "" for nothing
+		named bool   // the list refreshes itself: by a row's id htmx gives the focus back
+	}{
+		{"/", wholePanel(), 2, "/servers/1", true},
+		{"/", many, 30, "/servers/1", true},
+		{"/servers/1/files", wholePanel(), 2, "/servers/1/files/edit?path=a.txt", false},
+		{"/servers/1/backups", wholePanel(), 1, "", true},
+		{"/servers/1/content", wholePanel(), len(contentPanel().contents.Items), "/servers/1/content/offer?kind=mod&project=aaaaaaaa", true},
+		{"/servers/1/content/updates", wholePanel(), 1, "", false},
+		{"/admin/users", wholePanel(), 4, "", false},
+		{"/account", wholePanel(), 0, "", false},
+	} {
+		doc := open(t, tt.panel, tt.path)
+		rows := find(doc, func(n *html.Node) bool {
+			return hasAttr(n, "data-row") || (n.Data == "tr" && n.Parent.Data == "tbody") || hasClass(n.Parent, "cards")
+		})
+		if len(rows) != tt.rows {
+			t.Errorf("%s: %d rows, want %d", tt.path, len(rows), tt.rows)
+			continue
+		}
+		ids := map[string]bool{}
+		for _, row := range rows {
+			if !hasAttr(row, "data-row") || attr(row, "tabindex") != "-1" {
+				t.Errorf("%s: a row that can't have the focus", tt.path)
+			}
+			ids[attr(row, "id")] = true
+		}
+		if tt.named && (ids[""] || len(ids) != len(rows)) {
+			t.Errorf("%s: %d rows have the ids %v, want one each", tt.path, len(rows), ids)
+		}
+		if len(rows) > 0 {
+			got := ""
+			if links := find(rows[0], func(n *html.Node) bool { return hasAttr(n, "data-open") }); len(links) > 0 {
+				got = attr(links[0], "href")
+			}
+			if got != tt.opens {
+				t.Errorf("%s: the first row opens %q, want %q", tt.path, got, tt.opens)
+			}
+		}
+	}
+}
+
+// TestServerList_Focus checks that the rows of the server list can have the focus as a
+// whole, for j and k after Escape has left the filter.
+func TestServerList_Focus(t *testing.T) {
+	list := find(open(t, wholePanel(), "/"), func(n *html.Node) bool { return attr(n, "id") == "picker-list" })
+	if len(list) != 1 || attr(list[0], "tabindex") != "-1" {
+		t.Errorf("%d lists, or one that can't have the focus", len(list))
 	}
 }
 

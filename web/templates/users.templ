@@ -49,7 +49,7 @@ templ Users(page UsersPage) {
 
 // userRow is one user and the actions on them.
 templ userRow(u UserRow) {
-	<tr data-testid="user-row">
+	<tr { row("")... } data-testid="user-row">
 		<td class="main">
 			{ u.Username }
 			if u.NoPassword {

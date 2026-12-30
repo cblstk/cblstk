@@ -892,6 +892,11 @@ body:not(:has(> .navigation:popover-open)) .menu-close {
 	outline-offset: -2px;
 }
 
+/* The picked row shows where one is in it. */
+.picker ul:focus-visible {
+	outline: none;
+}
+
 .picker .picked {
 	background: var(--overlay);
 	font-weight: 700;
@@ -954,7 +959,7 @@ body:not(:has(> .navigation:popover-open)) .menu-close {
 	opacity: 1;
 }
 
-/* The filter has the focus as long as the list is open: its line shows that. */
+/* Its line shows if one types in the filter, or moves in the list. */
 .picker-filter input:focus-visible {
 	outline: none;
 }
