@@ -4,7 +4,7 @@ package templates
 // full document title; brand.md uses "Cobblestack" in titles. htmx is told
 // to run no eval and no inline scripts, which the CSP forbids anyway. head,
 // if not nil, adds a page's own stylesheets and scripts. Beside the page is the
-// sidebar in ctx (WithSidebar); without one, before the login, only a bar above.
+// navigation in ctx (WithNavigation); without one, before the login, only a bar above.
 templ Layout(title string, head templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -26,8 +26,8 @@ templ Layout(title string, head templ.Component) {
 		</head>
 		<body>
 			<a class="skip" href="#main">Skip to the page</a>
-			if s, ok := sidebarFrom(ctx); ok {
-				@sidebar(s)
+			if s, ok := navigationFrom(ctx); ok {
+				@navigation(s)
 			} else {
 				<header class="bar">
 					@brand()

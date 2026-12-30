@@ -1,27 +1,27 @@
 package templates
 
-// sidebar leads to every page. On a phone the same element is a popover that the
+// navigation leads to every page. On a phone the same element is a popover that the
 // button in the bar above the page opens: that needs no JavaScript, closes with
 // Escape and gives the focus back. theme.js folds it, and filters the servers.
-templ sidebar(s Sidebar) {
+templ navigation(s Navigation) {
 	<header class="bar menu-bar">
 		@brand()
-		<button type="button" popovertarget="sidebar" data-testid="menu">
+		<button type="button" popovertarget="navigation" data-testid="menu">
 			@icon(IconMenu)
 			Menu
 		</button>
 	</header>
-	<nav id="sidebar" class="sidebar" popover="auto" aria-label="Pages">
-		<div class="sidebar-top">
+	<nav id="navigation" class="navigation" popover="auto" aria-label="Pages">
+		<div class="navigation-top">
 			@brand()
-			<button type="button" class="menu-close" popovertarget="sidebar" popovertargetaction="hide" data-testid="menu-close">
+			<button type="button" class="menu-close" popovertarget="navigation" popovertargetaction="hide" data-testid="menu-close">
 				@icon(IconRefuse)
 				Close
 			</button>
 		</div>
 		@place(s.Home)
 		if s.Problem != "" {
-			<p class="warning" data-testid="sidebar-problem">{ s.Problem }</p>
+			<p class="warning" data-testid="nav-problem">{ s.Problem }</p>
 		}
 		if s.Many {
 			<input type="search" class="server-filter" data-server-filter data-testid="server-filter" aria-label="Filter the servers" placeholder="Filter" autocomplete="off"/>
@@ -35,13 +35,13 @@ templ sidebar(s Sidebar) {
 				hx-swap="none"
 			>
 				for _, server := range s.Servers {
-					<li class={ templ.KV("open", len(server.Tabs) > 0) } data-testid="sidebar-server" data-server={ server.Label }>
+					<li class={ templ.KV("open", len(server.Tabs) > 0) } data-testid="nav-server" data-server={ server.Label }>
 						<a class="server" href={ templ.URL(server.URL) } title={ server.Label }>
 							<span class="name">{ server.Label }</span>
-							@sidebarState(server.State, nil)
+							@navState(server.State, nil)
 						</a>
 						if len(server.Tabs) > 0 {
-							<ul data-testid="sidebar-tabs" aria-label={ server.Label }>
+							<ul data-testid="nav-tabs" aria-label={ server.Label }>
 								for _, t := range server.Tabs {
 									<li>
 										@place(t)
@@ -77,9 +77,9 @@ templ sidebar(s Sidebar) {
 				</button>
 			</form>
 		</div>
-		<div class="sidebar-end">
+		<div class="navigation-end">
 			@themeButton()
-			<button type="button" class="fold" data-sidebar-button>
+			<button type="button" class="fold" data-navigation-button>
 				<span class="fold-in">
 					@icon(IconCollapse)
 					Collapse
@@ -100,14 +100,14 @@ templ place(p Place) {
 	</a>
 }
 
-// SidebarStates are the states of the servers in the sidebar as they are now:
+// NavStates are the states of the servers in the navigation as they are now:
 // htmx puts each in the place of the one that is there.
-templ SidebarStates(list []SidebarState) {
+templ NavStates(list []NavState) {
 	for _, s := range list {
-		@sidebarState(s, templ.Attributes{"hx-swap-oob": "true"})
+		@navState(s, templ.Attributes{"hx-swap-oob": "true"})
 	}
 }
 
-templ sidebarState(s SidebarState, more templ.Attributes) {
-	<span id={ s.ID } class={ "state", s.Class } data-testid="sidebar-state" { more... }>{ s.Label }</span>
+templ navState(s NavState, more templ.Attributes) {
+	<span id={ s.ID } class={ "state", s.Class } data-testid="nav-state" { more... }>{ s.Label }</span>
 }

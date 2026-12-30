@@ -27,7 +27,7 @@ templ ServerList(page ServerListPage) {
 }
 
 // Servers is the list on the start page. It replaces itself with a fresh copy every
-// 5 s, as often as the sidebar does, and after every action.
+// 5 s, as often as the navigation does, and after every action.
 templ Servers(v ServersView) {
 	<div id="server-list" data-testid="server-list" hx-get={ templ.URL(v.URL) } hx-trigger="every 5s" hx-swap="outerHTML">
 		if len(v.Servers) == 0 {
@@ -160,7 +160,7 @@ templ consoleLayout(title string, s ServerHead) {
 }
 
 // serverFrame is what every page of a server has. On a phone the tabs are
-// above the page too: the sidebar, which has them, is closed there. They come
+// above the page too: the navigation, which has them, is closed there. They come
 // before what is beside the name, so that they are at the same place on every page.
 templ serverFrame(title string, s ServerHead, head, beside templ.Component) {
 	@Layout(title+" - Cobblestack", head) {

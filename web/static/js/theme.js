@@ -1,5 +1,5 @@
 // What this browser was last told about the look of the panel: the theme, which is
-// auto (the system's), light or dark, and if the sidebar is folded. It is loaded in
+// auto (the system's), light or dark, and if the navigation is folded. It is loaded in
 // the head without defer, so that both are set before the page is painted. Where the
 // browser blocks storage, they last until the page is left.
 "use strict";
@@ -37,7 +37,7 @@
 		});
 	};
 	choice("theme", ["auto", "light", "dark"]);
-	choice("sidebar", ["wide", "small"]);
+	choice("navigation", ["wide", "small"]);
 
 	// The filter shows the servers whose name has what is typed.
 	document.addEventListener("input", (event) => {
@@ -54,9 +54,9 @@
 	const showCurrent = () => document.querySelector(".servers .open")?.scrollIntoView({ block: "nearest" });
 	document.addEventListener("DOMContentLoaded", () => {
 		showCurrent();
-		const sidebar = document.getElementById("sidebar");
-		sidebar?.addEventListener("toggle", showCurrent);
-		// The menu of a phone that is turned on its side: the sidebar is there anyway.
-		matchMedia("(min-width: 48rem)").addEventListener("change", (wide) => wide.matches && sidebar?.hidePopover());
+		const navigation = document.getElementById("navigation");
+		navigation?.addEventListener("toggle", showCurrent);
+		// The menu of a phone that is turned on its side: the navigation is there anyway.
+		matchMedia("(min-width: 48rem)").addEventListener("change", (wide) => wide.matches && navigation?.hidePopover());
 	});
 })();

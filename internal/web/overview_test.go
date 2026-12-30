@@ -144,7 +144,7 @@ func TestOverview_Retry(t *testing.T) {
 				t.Errorf("status %d with the tabs %q and %d times %s", rec.Code, above, len(byTestID(doc, tt.want)), tt.want)
 			}
 			rec, _ = request(panelHandler(p), http.MethodPost, "/servers/1/install?on=overview", bobToken, url.Values{}, http.Header{"Hx-Request": {"true"}})
-			if doc := parse(t, rec.Body); rec.Code != http.StatusOK || len(byTestID(doc, tt.want)) != 1 || len(byTestID(doc, "sidebar")) != 0 {
+			if doc := parse(t, rec.Body); rec.Code != http.StatusOK || len(byTestID(doc, tt.want)) != 1 || len(byTestID(doc, "nav-server")) != 0 {
 				t.Errorf("htmx: status %d, %d times %s; want only the block", rec.Code, len(byTestID(doc, tt.want)), tt.want)
 			}
 		})

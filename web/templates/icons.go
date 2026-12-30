@@ -52,7 +52,7 @@ const (
 	IconTwoFactor Icon = 0xF099D // nf-md-shield_lock
 	IconAdmin     Icon = 0xF088F // nf-md-shield_account
 
-	// The sidebar
+	// The navigation
 	IconMenu     Icon = 0xF035C // nf-md-menu
 	IconCollapse Icon = 0xF013D // nf-md-chevron_double_left
 	IconExpand   Icon = 0xF013E // nf-md-chevron_double_right

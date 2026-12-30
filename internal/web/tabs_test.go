@@ -15,7 +15,7 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
 
-// tabsShown are the tabs above the page and those in the sidebar, by their words,
+// tabsShown are the tabs above the page and those in the navigation, by their words,
 // with "*" before the current one.
 func tabsShown(t *testing.T, doc *html.Node) (above, beside []string) {
 	t.Helper()
@@ -32,7 +32,7 @@ func tabsShown(t *testing.T, doc *html.Node) (above, beside []string) {
 		}
 		return list
 	}
-	return read("server-tabs"), read("sidebar-tabs")
+	return read("server-tabs"), read("nav-tabs")
 }
 
 // TestTabs opens every tab of a server as each kind of user: the panel's roles say
@@ -85,7 +85,7 @@ func TestTabs(t *testing.T) {
 				want := slices.Clone(user.tabs)
 				want[slices.Index(want, tab.name)] = "*" + tab.name
 				if above, beside := tabsShown(t, parse(t, strings.NewReader(body))); !slices.Equal(above, want) || !slices.Equal(beside, want) {
-					t.Errorf("tabs %q above, %q in the sidebar; want %q", above, beside, want)
+					t.Errorf("tabs %q above, %q in the navigation; want %q", above, beside, want)
 				}
 				if offered := strings.Contains(body, `href="/servers/1/delete"`); offered && level < admin {
 					t.Error("the part that deletes the server is linked for who can't")
@@ -128,7 +128,7 @@ func TestTabs_PagesBelow(t *testing.T) {
 		p.servers[0].Pack = "oldpack1"
 		above, beside := tabsShown(t, open(t, p, path))
 		if want == "" && (len(above) > 0 || len(beside) > 0) || want != "" && (!slices.Contains(above, want) || !slices.Contains(beside, want)) {
-			t.Errorf("%s: tabs %q above, %q in the sidebar; want %q", path, above, beside, want)
+			t.Errorf("%s: tabs %q above, %q in the navigation; want %q", path, above, beside, want)
 		}
 	}
 }

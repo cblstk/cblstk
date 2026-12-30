@@ -24,16 +24,16 @@ func serversInStates(n int) *fakePanel {
 	return p
 }
 
-// sidebar is the sidebar of the page at path, as the user of token sees it.
-func sidebar(t *testing.T, p Panel, token, path string) *html.Node {
+// navigation is the navigation of the page at path, as the user of token sees it.
+func navigation(t *testing.T, p Panel, token, path string) *html.Node {
 	t.Helper()
 	rec, _ := serveAs(token, p, http.MethodGet, path, false)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET %s: status %d", path, rec.Code)
 	}
-	found := find(parse(t, rec.Body), func(n *html.Node) bool { return attr(n, "id") == "sidebar" })
+	found := find(parse(t, rec.Body), func(n *html.Node) bool { return attr(n, "id") == "navigation" })
 	if len(found) != 1 {
-		t.Fatalf("GET %s: %d sidebars, want 1", path, len(found))
+		t.Fatalf("GET %s: %d navigations, want 1", path, len(found))
 	}
 	return found[0]
 }
@@ -52,15 +52,15 @@ func byTestID(n *html.Node, id string) []*html.Node {
 	return find(n, func(n *html.Node) bool { return attr(n, "data-testid") == id })
 }
 
-func TestSidebar_Servers(t *testing.T) {
+func TestNavigation_Servers(t *testing.T) {
 	for _, tt := range []struct {
 		servers    int
 		wantFilter bool
 	}{{0, false}, {1, false}, {8, false}, {9, true}} {
 		t.Run(fmt.Sprint(tt.servers), func(t *testing.T) {
 			p := serversInStates(tt.servers)
-			nav := sidebar(t, p, goodToken, "/account")
-			rows := byTestID(nav, "sidebar-server")
+			nav := navigation(t, p, goodToken, "/account")
+			rows := byTestID(nav, "nav-server")
 			if len(rows) != tt.servers {
 				t.Fatalf("%d servers, want %d", len(rows), tt.servers)
 			}
@@ -77,9 +77,9 @@ func TestSidebar_Servers(t *testing.T) {
 	}
 }
 
-// TestSidebar_Links checks what each kind of user is offered. Hiding is only a
+// TestNavigation_Links checks what each kind of user is offered. Hiding is only a
 // courtesy: the panel refuses the pages themselves.
-func TestSidebar_Links(t *testing.T) {
+func TestNavigation_Links(t *testing.T) {
 	everyone := []string{"/", "/servers/1", "/servers/2", "/account"}
 	admins := []string{"/servers/new", "/admin/users", "/admin/providers", "/admin/alerts", "/admin/offsite", "/admin/offsite/older"}
 	for _, tt := range []struct {
@@ -87,7 +87,7 @@ func TestSidebar_Links(t *testing.T) {
 		wantAdmin   bool
 	}{{"admin", goodToken, true}, {"user", bobToken, false}} {
 		t.Run(tt.name, func(t *testing.T) {
-			links := goesTo(sidebar(t, demoPanel(), tt.token, "/"))
+			links := goesTo(navigation(t, demoPanel(), tt.token, "/"))
 			for _, to := range everyone {
 				if !slices.Contains(links, to) {
 					t.Errorf("no link to %s, only %q", to, links)
@@ -102,9 +102,9 @@ func TestSidebar_Links(t *testing.T) {
 	}
 }
 
-// TestSidebar_Current checks that the page that is open is the only one marked, and
+// TestNavigation_Current checks that the page that is open is the only one marked, and
 // that a page below another one, such as a server's files, marks that one.
-func TestSidebar_Current(t *testing.T) {
+func TestNavigation_Current(t *testing.T) {
 	for path, want := range map[string]string{
 		"/": "/", "/servers/new": "/servers/new", "/servers/new/modpacks": "/servers/new", "/admin/users": "/admin/users",
 		"/admin/offsite": "/admin/offsite", "/admin/offsite/older": "/admin/offsite/older", "/account": "/account",
@@ -113,7 +113,7 @@ func TestSidebar_Current(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			p := wholePanel()
 			p.servers = append(p.servers, panel.Server{ID: 11, Name: "eleven", State: nodeapi.StateStopped})
-			nav := sidebar(t, p, goodToken, path)
+			nav := navigation(t, p, goodToken, path)
 			var got []string
 			for _, a := range find(nav, func(n *html.Node) bool { return attr(n, "aria-current") == "page" }) {
 				got = append(got, attr(a, "href"))
@@ -125,40 +125,40 @@ func TestSidebar_Current(t *testing.T) {
 	}
 }
 
-// TestSidebar_NoList checks that a page still shows when the servers can't be
-// listed, and that the sidebar says so without the cause.
-func TestSidebar_NoList(t *testing.T) {
+// TestNavigation_NoList checks that a page still shows when the servers can't be
+// listed, and that the navigation says so without the cause.
+func TestNavigation_NoList(t *testing.T) {
 	p := &fakePanel{listErr: errors.New("disk on fire")}
 	rec, logs := serve(p, http.MethodGet, "/account", false)
 	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(body, `data-testid="sidebar-problem"`) || strings.Contains(body, "fire") || !strings.Contains(logs, "fire") {
+	if rec.Code != http.StatusOK || !strings.Contains(body, `data-testid="nav-problem"`) || strings.Contains(body, "fire") || !strings.Contains(logs, "fire") {
 		t.Errorf("status %d, logs %q; want the page, that there is no list, and the cause only in the log", rec.Code, logs)
 	}
 }
 
-// TestSidebar_OnlyOnPages checks that what is no whole page doesn't list the
-// servers, and that nobody sees the sidebar before the login.
-func TestSidebar_OnlyOnPages(t *testing.T) {
+// TestNavigation_OnlyOnPages checks that what is no whole page doesn't list the
+// servers, and that nobody sees the navigation before the login.
+func TestNavigation_OnlyOnPages(t *testing.T) {
 	for _, path := range []string{"/servers/1/state", "/servers/1/stats", "/servers/1/install", "/static/logo.svg"} {
 		p := demoPanel()
 		rec, _ := serve(p, http.MethodGet, path, true)
-		if rec.Code != http.StatusOK || p.lists != 0 || strings.Contains(rec.Body.String(), `id="sidebar"`) {
+		if rec.Code != http.StatusOK || p.lists != 0 || strings.Contains(rec.Body.String(), `id="navigation"`) {
 			t.Errorf("GET %s: status %d, listed the servers %d times; want 200 and never", path, rec.Code, p.lists)
 		}
 	}
 	p := demoPanel()
 	rec, _ := serveAs("", p, http.MethodGet, "/login", false)
-	if rec.Code != http.StatusOK || p.lists != 0 || strings.Contains(rec.Body.String(), `id="sidebar"`) {
-		t.Errorf("login: status %d, listed the servers %d times; want 200, never and no sidebar", rec.Code, p.lists)
+	if rec.Code != http.StatusOK || p.lists != 0 || strings.Contains(rec.Body.String(), `id="navigation"`) {
+		t.Errorf("login: status %d, listed the servers %d times; want 200, never and no navigation", rec.Code, p.lists)
 	}
 }
 
-// TestServerStates checks the poll of the sidebar: one element for each server
+// TestServerStates checks the poll of the navigation: one element for each server
 // that the user may see, which takes the place of the one in the page.
 func TestServerStates(t *testing.T) {
 	p := demoPanel()
 	ids := map[string]string{}
-	for _, state := range byTestID(sidebar(t, p, bobToken, "/account"), "sidebar-state") {
+	for _, state := range byTestID(navigation(t, p, bobToken, "/account"), "nav-state") {
 		ids[attr(state, "id")] = spoken(state)
 	}
 	p.servers[1].State = nodeapi.StateStarting
@@ -168,7 +168,7 @@ func TestServerStates(t *testing.T) {
 		t.Fatalf("status %d, asked as %v; want 200, as bob", rec.Code, p.actors)
 	}
 	got := map[string]string{}
-	for _, state := range byTestID(parse(t, rec.Body), "sidebar-state") {
+	for _, state := range byTestID(parse(t, rec.Body), "nav-state") {
 		if attr(state, "hx-swap-oob") != "true" {
 			t.Errorf("%s takes no other's place", attr(state, "id"))
 		}
@@ -190,18 +190,18 @@ func TestServerStates(t *testing.T) {
 	}
 }
 
-// TestMenu checks that the sidebar opens over the page on a phone without
+// TestMenu checks that the navigation opens over the page on a phone without
 // JavaScript: as a popover, from a button outside of it.
 func TestMenu(t *testing.T) {
 	doc := open(t, demoPanel(), "/")
-	nav := find(doc, func(n *html.Node) bool { return attr(n, "id") == "sidebar" })[0]
+	nav := find(doc, func(n *html.Node) bool { return attr(n, "id") == "navigation" })[0]
 	if attr(nav, "popover") != "auto" || nav.Data != "nav" {
-		t.Errorf("the sidebar is a <%s popover=%q>, want a nav that closes with Escape", nav.Data, attr(nav, "popover"))
+		t.Errorf("the navigation is a <%s popover=%q>, want a nav that closes with Escape", nav.Data, attr(nav, "popover"))
 	}
 	for id, want := range map[string]string{"menu": "", "menu-close": "hide"} {
 		b := byTestID(doc, id)
-		if len(b) != 1 || attr(b[0], "popovertarget") != "sidebar" || attr(b[0], "popovertargetaction") != want {
-			t.Errorf("%s: %d buttons, or it doesn't open or close the sidebar", id, len(b))
+		if len(b) != 1 || attr(b[0], "popovertarget") != "navigation" || attr(b[0], "popovertargetaction") != want {
+			t.Errorf("%s: %d buttons, or it doesn't open or close the navigation", id, len(b))
 		}
 	}
 }

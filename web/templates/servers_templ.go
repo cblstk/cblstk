@@ -99,7 +99,7 @@ func ServerList(page ServerListPage) templ.Component {
 }
 
 // Servers is the list on the start page. It replaces itself with a fresh copy every
-// 5 s, as often as the sidebar does, and after every action.
+// 5 s, as often as the navigation does, and after every action.
 func Servers(v ServersView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -836,7 +836,7 @@ func consoleLayout(title string, s ServerHead) templ.Component {
 }
 
 // serverFrame is what every page of a server has. On a phone the tabs are
-// above the page too: the sidebar, which has them, is closed there. They come
+// above the page too: the navigation, which has them, is closed there. They come
 // before what is beside the name, so that they are at the same place on every page.
 func serverFrame(title string, s ServerHead, head, beside templ.Component) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

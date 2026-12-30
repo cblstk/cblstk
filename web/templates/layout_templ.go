@@ -13,7 +13,7 @@ import templruntime "github.com/a-h/templ/runtime"
 // full document title; brand.md uses "Cobblestack" in titles. htmx is told
 // to run no eval and no inline scripts, which the CSP forbids anyway. head,
 // if not nil, adds a page's own stylesheets and scripts. Beside the page is the
-// sidebar in ctx (WithSidebar); without one, before the login, only a bar above.
+// navigation in ctx (WithNavigation); without one, before the login, only a bar above.
 func Layout(title string, head templ.Component) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -59,8 +59,8 @@ func Layout(title string, head templ.Component) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if s, ok := sidebarFrom(ctx); ok {
-			templ_7745c5c3_Err = sidebar(s).Render(ctx, templ_7745c5c3_Buffer)
+		if s, ok := navigationFrom(ctx); ok {
+			templ_7745c5c3_Err = navigation(s).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
