@@ -30,11 +30,12 @@ type Place struct {
 type Navigation struct {
 	Line      StatusLine
 	Username  string
-	Home      Place       // all servers
+	Home      Tab         // all servers
 	Servers   []NavServer // those that the user may see
 	StatesURL string      // what has their states as they are now
 	Problem   string      // why there are none, if they can't be listed
 	Admin     []Place     // what only admins may open, nil for others
+	AdminOpen bool        // one of those is the page
 	New       *Place      // the form for a new server, nil unless the user may make one
 	Account   Place
 }
@@ -51,7 +52,7 @@ type NavServer struct {
 	Link
 	State NavState
 	Open  bool    // the page is about it
-	Tabs  []Place // of the server that is open, nil for the others
+	Tabs  []Place // those that the user may open
 }
 
 // NavState is the state of a server in the navigation, which is replaced alone.

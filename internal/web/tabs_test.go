@@ -15,13 +15,16 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
 
-// tabsShown are the tabs above the page and those in the navigation, by their words,
-// with "*" before the current one.
+// tabsShown are the tabs above the page and those in the unfolded server in the tree, by
+// their words, with "*" before the current one.
 func tabsShown(t *testing.T, doc *html.Node) (above, beside []string) {
 	t.Helper()
 	read := func(id string) []string {
 		var list []string
 		for _, nav := range byTestID(doc, id) {
+			if nav.Data == "details" && !isUnfolded(nav) {
+				continue
+			}
 			for _, a := range find(nav, func(n *html.Node) bool { return n.Data == "a" }) {
 				words := spoken(a)
 				if attr(a, "aria-current") == "page" {

@@ -52,6 +52,66 @@ func byTestID(n *html.Node, id string) []*html.Node {
 	return find(n, func(n *html.Node) bool { return attr(n, "data-testid") == id })
 }
 
+// isUnfolded reports whether details, a folder in the tree, shows what is in it.
+func isUnfolded(details *html.Node) bool {
+	return slices.ContainsFunc(details.Attr, func(a html.Attribute) bool { return a.Key == "open" })
+}
+
+// folders are the names of the folders in the tree nav, and which of them are
+// unfolded.
+func folders(nav *html.Node) (all, unfolded []string) {
+	for _, d := range find(nav, func(n *html.Node) bool { return n.Data == "details" }) {
+		name := strings.Fields(spoken(find(d, func(n *html.Node) bool { return n.Data == "summary" })[0]))
+		all = append(all, strings.Join(name, " "))
+		if isUnfolded(d) {
+			unfolded = append(unfolded, all[len(all)-1])
+		}
+	}
+	return all, unfolded
+}
+
+// TestNavigation_Folders checks that every server, admin and account are folders, and
+// that only the one with the page that is open is unfolded.
+func TestNavigation_Folders(t *testing.T) {
+	servers := []string{"Pages of demo", "Pages of smp"}
+	for _, tt := range []struct {
+		path, token  string
+		want         []string
+		wantUnfolded []string
+	}{
+		{"/", goodToken, append(slices.Clone(servers), "admin", "account alice"), nil},
+		{"/servers/new", goodToken, append(slices.Clone(servers), "admin", "account alice"), nil},
+		{"/servers/2", goodToken, append(slices.Clone(servers), "admin", "account alice"), []string{"Pages of smp"}},
+		{"/servers/1/console", bobToken, append(slices.Clone(servers), "account bob"), []string{"Pages of demo"}},
+		{"/admin/users", goodToken, append(slices.Clone(servers), "admin", "account alice"), []string{"admin"}},
+		{"/account", bobToken, append(slices.Clone(servers), "account bob"), []string{"account bob"}},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			p := demoPanel()
+			p.servers[0].Role, p.servers[1].Role = panel.RoleViewer, panel.RoleViewer
+			all, unfolded := folders(navigation(t, p, tt.token, tt.path))
+			if !slices.Equal(all, tt.want) || !slices.Equal(unfolded, tt.wantUnfolded) {
+				t.Errorf("folders %q, unfolded %q; want %q, and %q", all, unfolded, tt.want, tt.wantUnfolded)
+			}
+		})
+	}
+}
+
+// TestNavigation_TabsOfEach checks that each server's folder has what its user may
+// open there, by the role on that server.
+func TestNavigation_TabsOfEach(t *testing.T) {
+	p := demoPanel()
+	p.servers[0].Role, p.servers[1].Role = panel.RoleOwner, panel.RoleOperator
+	var got []string
+	for _, tabs := range byTestID(navigation(t, p, bobToken, "/account"), "nav-tabs") {
+		got = append(got, strings.Join(goesTo(tabs), " "))
+	}
+	want := []string{"/servers/1 /servers/1/console /servers/1/files /servers/1/backups /servers/1/properties", "/servers/2 /servers/2/console /servers/2/backups"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the folders lead to %q, want %q", got, want)
+	}
+}
+
 func TestNavigation_Servers(t *testing.T) {
 	for _, n := range []int{0, 1, 9, 30} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
@@ -74,7 +134,7 @@ func TestNavigation_Servers(t *testing.T) {
 // TestNavigation_Links checks what each kind of user is offered. Hiding is only a
 // courtesy: the panel refuses the pages themselves.
 func TestNavigation_Links(t *testing.T) {
-	everyone := []string{"/", "/servers/1", "/servers/2", "/account"}
+	everyone := []string{"/servers/1", "/servers/2", "/account"}
 	admins := []string{"/servers/new", "/admin/users", "/admin/providers", "/admin/alerts", "/admin/offsite", "/admin/offsite/older"}
 	for _, tt := range []struct {
 		name, token string
@@ -97,12 +157,13 @@ func TestNavigation_Links(t *testing.T) {
 }
 
 // TestNavigation_Current checks that the page that is open is the only one marked, and
-// that a page below another one, such as a server's files, marks that one.
+// that a page below another one, such as a server's files, marks that one. The start
+// page is marked in the status line.
 func TestNavigation_Current(t *testing.T) {
 	for path, want := range map[string]string{
-		"/": "/", "/servers/new": "/servers/new", "/servers/new/modpacks": "/servers/new", "/admin/users": "/admin/users",
+		"/": "", "/servers/new": "/servers/new", "/servers/new/modpacks": "/servers/new", "/admin/users": "/admin/users",
 		"/admin/offsite": "/admin/offsite", "/admin/offsite/older": "/admin/offsite/older", "/account": "/account",
-		"/servers/1": "/servers/1",
+		"/servers/1": "/servers/1", "/servers/1/files": "/servers/1/files", "/servers/11": "/servers/11",
 	} {
 		t.Run(path, func(t *testing.T) {
 			p := wholePanel()
@@ -112,8 +173,8 @@ func TestNavigation_Current(t *testing.T) {
 			for _, a := range find(nav, func(n *html.Node) bool { return attr(n, "aria-current") == "page" }) {
 				got = append(got, attr(a, "href"))
 			}
-			if !slices.Equal(got, []string{want}) {
-				t.Errorf("current are %q, want %s alone", got, want)
+			if strings.Join(got, " ") != want {
+				t.Errorf("current are %q, want %q alone", got, want)
 			}
 		})
 	}

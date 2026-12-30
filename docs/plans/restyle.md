@@ -296,7 +296,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12c. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 12d. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -306,6 +306,9 @@ Commits 1 to 12c. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
   they open. While the tree is open on a phone, Menu says Close. The line's links have their focus ring around the word, as
   the slanted ends would cut one around the whole link. The logo with the blocks is only on the login page now
 - **Without servers**, or when they can't be listed, the line has no count
+- **The tree** calls the off-site page "Off-site", as 13rem have no room for more. Theme and "Log out" have their icons too.
+  "Servers" is no longer in it: "cblstk" in the line leads to the start page. The arrow of a server is a button beside the
+  link, called "Pages of" and the server's name for screen readers
 - **The server list** starts at the current server, or at the first one. Typing moves `>` to the first server that fits, and
   the arrows go round at the ends. Its filter has the focus all the time: a screen reader hears the rows as its options.
   What it does is in `navigation.js`, which the keys will join; `theme.js` only sets the theme and the hidden tree

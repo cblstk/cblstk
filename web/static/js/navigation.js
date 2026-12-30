@@ -9,8 +9,8 @@
 		return; // nobody is logged in
 	}
 
-	// Among many servers, the one that is open is in sight.
-	const showCurrent = () => tree.querySelector(".open")?.scrollIntoView({ block: "nearest" });
+	// Among many servers, the page that is open is in sight.
+	const showCurrent = () => tree.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
 	showCurrent();
 	tree.addEventListener("toggle", showCurrent);
 	document.querySelector("[data-tree-button]").addEventListener("click", () => requestAnimationFrame(showCurrent));

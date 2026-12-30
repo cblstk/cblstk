@@ -29,8 +29,8 @@ var serverTabList = []serverTab{
 	{label: "Settings", icon: templates.IconSettings, page: "/properties", parts: []string{"properties", "settings", "edit", "install", "access", "delete"}, from: panel.RoleOwner},
 }
 
-// serverTabs are the tabs of srv that by may open; the page at path is on one of
-// them. A tab that is left out is only not offered: its page refuses by itself.
+// serverTabs are the tabs of srv that by may open. If the page at path is srv's, it is
+// on one of them. A tab that is left out is only not offered: its page refuses by itself.
 func serverTabs(by panel.Actor, srv panel.Server, path string) []templates.Place {
 	base := serverURL(srv.ID)
 	var list []templates.Place
@@ -42,7 +42,7 @@ func serverTabs(by panel.Actor, srv panel.Server, path string) []templates.Place
 			continue
 		}
 		p := place(base+t.page, t.label, t.icon)
-		p.Current = slices.Contains(t.parts, partOf(path, base))
+		p.Current = within(path, base) && slices.Contains(t.parts, partOf(path, base))
 		list = append(list, p)
 	}
 	return list

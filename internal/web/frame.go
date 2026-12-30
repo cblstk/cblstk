@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,7 +37,7 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 	s, _ := sessionFrom(r.Context()) // without one it is a user who may see nothing
 	v := templates.Navigation{
 		Username: s.User.Username,
-		Home:     place("/", "Servers", templates.IconServer),
+		Home:     templates.Tab{Link: templates.Link{Label: "Servers", URL: "/"}},
 		Account:  place("/account", "Account", templates.IconAccount),
 	}
 	list, err := f.servers.Servers(r.Context(), s.Actor())
@@ -47,9 +48,11 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 	}
 	var open *panel.Server
 	for i, srv := range list {
-		row := templates.NavServer{Link: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, State: navState(srv)}
+		row := templates.NavServer{
+			Link: templates.Link{Label: srv.Name, URL: serverURL(srv.ID)}, State: navState(srv),
+			Tabs: serverTabs(s.Actor(), srv, r.URL.Path),
+		}
 		if within(r.URL.Path, row.URL) {
-			row.Tabs = serverTabs(s.Actor(), srv, r.URL.Path)
 			row.Open, open = true, &list[i]
 		}
 		v.Servers = append(v.Servers, row)
@@ -57,16 +60,17 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 	v.Line = statusLine(list, open)
 	v.StatesURL = statesURL(open)
 	if s.Actor().Admin {
-		v.New = new(place(newServerURL, "New server", templates.IconNewServer))
+		v.New = new(place(newServerURL, "new server", templates.IconAdd))
 		v.Admin = []templates.Place{
 			place("/admin/users", "Users", templates.IconUsers),
 			place(providersURL, "Login providers", templates.IconProviders),
 			place(alertsURL, "Alerts", templates.IconAlerts),
-			place(offsiteURL, "Off-site backups", templates.IconOffsite),
+			place(offsiteURL, "Off-site", templates.IconOffsite),
 			place(olderURL, "Older copies", templates.IconOlder),
 		}
 	}
 	markCurrent(r.URL.Path, navTabs(&v))
+	v.AdminOpen = slices.ContainsFunc(v.Admin, func(p templates.Place) bool { return p.Current })
 	return v
 }
 
@@ -77,7 +81,7 @@ func place(url, label string, icon templates.Icon) templates.Place {
 // navTabs are the links of v that can be current, but for the servers: of an
 // open one that is a tab.
 func navTabs(v *templates.Navigation) []*templates.Tab {
-	tabs := []*templates.Tab{&v.Home.Tab, &v.Account.Tab}
+	tabs := []*templates.Tab{&v.Home, &v.Account.Tab}
 	if v.New != nil {
 		tabs = append(tabs, &v.New.Tab)
 	}
