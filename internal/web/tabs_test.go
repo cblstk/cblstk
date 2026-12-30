@@ -49,7 +49,7 @@ func TestTabs(t *testing.T) {
 		{"/content", "Mods", `data-testid="content-kinds"`, owner},
 		{"/backups", "Backups", `id="server-backups"`, operator},
 		{"/properties", "Settings", `data-testid="server-parts"`, owner},
-		{"/settings", "Settings", `data-testid="server-edit"`, owner},
+		{"/settings", "Settings", `data-testid="server-name"`, owner},
 		{"/access", "Settings", `data-testid="access"`, owner},
 		{"/delete", "Settings", `data-testid="server-delete"`, admin},
 	}
@@ -182,10 +182,10 @@ func TestFormsAnswerWithTheirTab(t *testing.T) {
 		{name: "schedule, refused", path: "settings", form: url.Values{"backup_every_h": {"x"}}, want: `data-testid="schedule-problem"`, tab: "Backups"},
 		{name: "sleep", path: "settings", form: url.Values{"sleep_after_min": {"6"}}, want: `data-testid="sleep-notice"`, tab: "Settings"},
 		{name: "sleep, refused", path: "settings", form: url.Values{"sleep_after_min": {"x"}}, want: `data-testid="sleep-problem"`, tab: "Settings"},
-		{name: "rename", path: "edit", form: url.Values{"name": {"x"}}, want: `data-testid="edit-notice"`, tab: "Settings"},
-		{name: "rename, refused", path: "edit", form: url.Values{"name": {"X"}}, break_: func(p *fakePanel) { p.editErr = refusal }, want: `data-testid="edit-problem"`, tab: "Settings"},
+		{name: "rename", path: "edit", form: url.Values{"name": {"x"}}, want: `data-testid="name-notice"`, tab: "Settings"},
+		{name: "rename, refused", path: "edit", form: url.Values{"name": {"X"}}, break_: func(p *fakePanel) { p.editErr = refusal }, want: `data-testid="name-problem"`, tab: "Settings"},
 		{name: "install", path: "install", want: `id="server-install"`, tab: "Settings"},
-		{name: "grant", path: "access/grant", form: url.Values{"username": {"dave"}, "role": {"viewer"}}, want: `data-testid="access-notice"`, tab: "Settings"},
+		{name: "grant", path: "access/grant", form: url.Values{"username": {"dave"}, "role": {"viewer"}}, want: `data-testid="grant-notice"`, tab: "Settings"},
 		{name: "delete, refused", path: "delete", break_: func(p *fakePanel) { p.deleteErr = panel.ErrNotConfirmed }, want: `data-testid="delete-error"`, tab: "Settings"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

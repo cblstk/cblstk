@@ -97,10 +97,10 @@ func settingValue(srv panel.Server, typed url.Values) func(field string) string 
 func settingsView(srv panel.Server, note settingsNote) templates.SettingsView {
 	value := settingValue(srv, note.typed)
 	return templates.SettingsView{
-		URL:    serverURL(srv.ID) + "/settings",
-		Sleep:  templates.SettingField{Value: value(fieldSleepAfter), Min: "0", Max: strconv.Itoa(panel.MaxSleepAfterMin)},
-		Every:  templates.SettingField{Value: value(fieldBackupEvery), Min: "0", Max: strconv.Itoa(panel.MaxBackupEveryH)},
-		Keep:   templates.SettingField{Value: value(fieldBackupKeep), Min: strconv.Itoa(panel.MinBackupKeep), Max: strconv.Itoa(panel.MaxBackupKeep)},
-		Notice: note.notice, Problems: note.problems,
+		URL:   serverURL(srv.ID) + "/settings",
+		Sleep: templates.SettingField{Value: value(fieldSleepAfter), Min: "0", Max: strconv.Itoa(panel.MaxSleepAfterMin)},
+		Every: templates.SettingField{Value: value(fieldBackupEvery), Min: "0", Max: strconv.Itoa(panel.MaxBackupEveryH)},
+		Keep:  templates.SettingField{Value: value(fieldBackupKeep), Min: strconv.Itoa(panel.MinBackupKeep), Max: strconv.Itoa(panel.MaxBackupKeep)},
+		Note:  templates.Note{Notice: note.notice, Problems: note.problems},
 	}
 }

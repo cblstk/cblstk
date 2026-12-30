@@ -181,15 +181,25 @@ type DeleteView struct {
 // EditView is a server's own section, for owners and admins: its name, its
 // software, and the machine's values.
 type EditView struct {
-	URL            string // POST the fields to change
-	Name           string
-	Machine        *MachineView // nil unless the user is an admin
-	Install        *InstallView // nil for a jar of the server's own, as are the rest
+	URL      string // POST the fields to change
+	Name     string
+	NameNote Note
+
+	Machine     *MachineView // nil unless the user is an admin
+	MachineNote Note
+
+	Software       string       // what cblstk installed, "" for a jar of the server's own: then nothing below is set
+	Install        *InstallView // how that went
 	Upgrade        *UpgradeView // the open upgrade form, if asked for
 	UpgradeURL     string       // GET: the upgrade form
-	UpgradePageURL string       // GET: the server page with it, without JavaScript
-	Notice         string       // what the last change did
-	Problems       []string     // why the last change was refused
+	UpgradePageURL string       // GET: the page of the settings with it, without JavaScript
+	SoftwareNote   Note
+}
+
+// Note is what the last use of a form did, or why it was refused.
+type Note struct {
+	Notice   string
+	Problems []string
 }
 
 // MachineView is what only admins change of a server.
@@ -221,12 +231,12 @@ type InstallView struct {
 // SettingsView is a form with some of a server's settings, each value as it shows
 // it, with its bounds. Each form has only some of them.
 type SettingsView struct {
-	URL      string // POST the ones it has
-	Sleep    SettingField
-	Every    SettingField
-	Keep     SettingField
-	Notice   string   // what the last change did
-	Problems []string // why the last change was refused, one per setting
+	Note
+
+	URL   string // POST the ones it has
+	Sleep SettingField
+	Every SettingField
+	Keep  SettingField
 }
 
 // SettingField is one number of a form.
@@ -295,11 +305,12 @@ type StatsView struct {
 // AccessView is who has which role on a server, for its owners and admins.
 type AccessView struct {
 	Grants    []GrantRow
-	Roles     []string // the roles the user may grant, weakest first
-	GrantURL  string   // POST username and role
+	Revoked   Note     // what the last revoking did
 	RevokeURL string   // POST username
-	Notice    string   // what the last change did
-	Error     string   // why the last change failed
+	Granted   Note     // what the last granting did
+	Username  string   // as typed, if that was refused
+	Roles     []Option // the roles the user may grant, weakest first
+	GrantURL  string   // POST username and role
 }
 
 // GrantRow is one user's role on a server.

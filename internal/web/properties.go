@@ -46,7 +46,7 @@ func (p *pages) setProperties(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		p.renderProperties(w, r, http.StatusOK, srv, templates.PropertiesPage{Notice: "Saved."}, nil)
+		p.renderProperties(w, r, http.StatusOK, srv, templates.PropertiesPage{Note: templates.Note{Notice: "Saved."}}, nil)
 		return
 	}
 	var note templates.PropertiesPage

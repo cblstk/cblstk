@@ -240,7 +240,6 @@ func TestEditServer(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Errorf("status %d", rec.Code)
 			}
-			wantBody(t, rec.Body.String(), `data-testid="edit-notice"`)
 			if len(p.edits) != 1 || describeEdit(p.edits[0]) != describeEdit(tt.want) {
 				t.Errorf("edits = %v, want %s", p.edits, describeEdit(tt.want))
 			}
@@ -277,7 +276,7 @@ func TestEditServer_Refused(t *testing.T) {
 		want     []string // nothing for a bare answer
 	}{
 		{name: "bad values", give: url.Values{"port": {"x"}, "memory": {"9"}}, err: problems, wantCode: http.StatusBadRequest,
-			want: []string{`data-testid="edit-problem">port must be so`, `name="name" value="demo"`}},
+			want: []string{`data-testid="name-problem">port must be so`, `name="name" value="demo"`}},
 		{name: "bad name", give: url.Values{"name": {"No"}}, err: problems, wantCode: http.StatusBadRequest, want: []string{`name="name" value="No"`}},
 		{name: "running", err: panel.ErrNotStopped, wantCode: http.StatusConflict, want: []string{"Stop the server first."}},
 		{name: "busy", err: nodeapi.ErrBusy, wantCode: http.StatusConflict, want: []string{"busy"}},

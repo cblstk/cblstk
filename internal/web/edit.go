@@ -17,8 +17,9 @@ import (
 type editNote struct {
 	notice   string
 	problems []string
-	typed    url.Values
-	install  string // why installing again was refused
+	form     url.Values // of the change
+	typed    url.Values // form, if it was refused
+	install  string     // why installing again was refused
 }
 
 // editServer changes what the form has a field for of the server in the
@@ -34,7 +35,7 @@ func (p *pages) editServer(w http.ResponseWriter, r *http.Request) {
 	if !readForm(w, r) {
 		return
 	}
-	status, note := http.StatusOK, editNote{notice: "Saved."}
+	status, note := http.StatusOK, editNote{notice: "Saved.", form: r.PostForm}
 	if err := p.panel.Edit(r.Context(), actor(r), id, parseEdit(r.PostForm)); err != nil {
 		var problems []string
 		if status, problems = serverError(err); status == 0 {
@@ -42,7 +43,7 @@ func (p *pages) editServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.log.Warn("edit a server", "server_id", id, "err", err)
-		note = editNote{problems: problems, typed: r.PostForm}
+		note = editNote{problems: problems, form: r.PostForm, typed: r.PostForm}
 	}
 	if srv, ok := p.server(w, r); ok {
 		p.renderSettings(w, r, status, srv, note, settingsNote{})
@@ -88,18 +89,30 @@ func (p *pages) editView(r *http.Request, srv panel.Server, note editNote) templ
 		}
 		return stored.Get(field)
 	}
-	v := templates.EditView{URL: base + "/edit", Name: value(fieldName), Notice: note.notice, Problems: note.problems}
+	v := templates.EditView{URL: base + "/edit", Name: value(fieldName)}
 	if actor(r).Admin {
 		machine := machineView(value)
 		v.Machine = &machine
 	}
-	if srv.Software.Loader == "" {
-		return v
+	if srv.Software.Loader != "" {
+		install := p.install(r, srv, note.install)
+		v.Software, v.Install = softwareLabel(srv.Software), &install
+		v.UpgradeURL, v.UpgradePageURL = base+"/upgrades", upgradePageURL(srv.ID)
 	}
-	install := p.install(r, srv, note.install)
-	v.Install = &install
-	v.UpgradeURL, v.UpgradePageURL = base+"/upgrades", upgradePageURL(srv.ID)
+	*noteOf(&v, note.form) = templates.Note{Notice: note.notice, Problems: note.problems}
 	return v
+}
+
+// noteOf is what v says of a change made with form, in the box that has that form.
+// A form that this user has no box for is spoken of in the first one, never nowhere.
+func noteOf(v *templates.EditView, form url.Values) *templates.Note {
+	switch {
+	case v.Install != nil && form.Has(fieldVersion):
+		return &v.SoftwareNote
+	case v.Machine != nil && (form.Has(fieldMemory) || form.Has(fieldPort) || form.Has(fieldJava)):
+		return &v.MachineNote
+	}
+	return &v.NameNote
 }
 
 // upgradePageURL is the page of server id's settings with the form of an upgrade

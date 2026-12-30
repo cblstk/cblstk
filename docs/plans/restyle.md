@@ -237,7 +237,7 @@ script changed.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 11:
+Commits 1 to 12:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -269,3 +269,6 @@ Commits 1 to 11:
   change did is said in the box it was made in; a backup or restore that began is said once, by the line about the task.
   Every button in the list has an id, so a refresh gives it the focus back. The question before a restore takes the focus,
   as the list can be long
+- **Settings** has a box for each thing that is changed on its own: Server has Name, Sleep, Software (what is installed, with
+  Install again and Upgrade) and, for admins, Machine. Each box says what its own form did. A role that couldn't be given
+  comes back as typed. The fields of Game are beside each other where there is room

@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
+	"golang.org/x/net/html"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
 
@@ -131,4 +136,98 @@ func TestSettingsChanges_Refused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// boxes are the titles of the boxes in body.
+func boxes(t *testing.T, body io.Reader) []string {
+	t.Helper()
+	var titles []string
+	for _, box := range find(parse(t, body), func(n *html.Node) bool { return hasClass(n, "box") }) {
+		titles = append(titles, spoken(find(box, func(n *html.Node) bool { return n.Data == "h2" })[0]))
+	}
+	return titles
+}
+
+// TestSettingsBoxes checks that each part of the settings has a box for each thing that
+// is changed on its own.
+func TestSettingsBoxes(t *testing.T) {
+	ownJar := func(p *fakePanel) { p.servers[0].Software = loaders.Pinned{} }
+	for _, tt := range []struct {
+		name, token, path string
+		change            func(*fakePanel)
+		want              []string
+	}{
+		{name: "game", token: bobToken, path: "properties", want: []string{"Game"}},
+		{name: "server, as owner", token: bobToken, path: "settings", want: []string{"Name", "Sleep", "Software"}},
+		{name: "server, as admin", token: goodToken, path: "settings", want: []string{"Name", "Sleep", "Software", "Machine"}},
+		{name: "a jar of its own", token: goodToken, path: "settings", change: ownJar, want: []string{"Name", "Sleep", "Machine"}},
+		{name: "access", token: bobToken, path: "access", want: []string{"Access", "Give a role"}},
+		{name: "delete", token: goodToken, path: "delete", want: []string{"Delete"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := fabricPanel(panel.RoleOwner)
+			if tt.change != nil {
+				tt.change(p)
+			}
+			rec, _ := serveAs(tt.token, p, http.MethodGet, "/servers/1/"+tt.path, false)
+			if got := boxes(t, rec.Body); !slices.Equal(got, tt.want) {
+				t.Errorf("boxes %q, want %q", got, tt.want)
+			}
+		})
+	}
+	rec, _ := serve(fabricPanel(""), http.MethodGet, "/servers/1/settings", false)
+	wantBody(t, rec.Body.String(), `data-testid="software">Fabric 26.3 (build 0.19.5+1.1.1)</p>`)
+}
+
+// TestSettingsBoxes_SayWhatTheyDid checks that what a change did, or why it was refused,
+// is said once and in the box that has its form.
+func TestSettingsBoxes_SayWhatTheyDid(t *testing.T) {
+	refusal := &panel.ProblemsError{What: panel.ErrInvalidServer, Problems: []string{"no"}}
+	for _, tt := range []struct {
+		path string
+		form url.Values
+		box  string
+	}{
+		{"edit", url.Values{"name": {"x"}}, "Name"},
+		{"edit", url.Values{"version": {"26.4"}}, "Software"},
+		{"edit", url.Values{"memory": {"4096"}, "port": {"25570"}, "java": {"java"}, "java_args": {""}}, "Machine"},
+		{"settings", url.Values{"sleep_after_min": {"6"}}, "Sleep"},
+		{"access/grant", url.Values{"username": {"dave"}, "role": {"viewer"}}, "Give a role"},
+		{"access/revoke", url.Values{"username": {"dave"}}, "Access"},
+	} {
+		for _, refused := range []bool{false, true} {
+			p, a := fabricPanel(""), &fakeAccounts{}
+			p.servers[0].Settings.BackupKeep = 1
+			if refused {
+				p.editErr, a.roleErr = refusal, panel.ErrUserNotFound
+				if tt.path == "settings" {
+					tt.form = url.Values{"sleep_after_min": {"x"}}
+				}
+			}
+			h := func(log *slog.Logger) http.Handler { return NewHandler(Site{Port: "8080"}, p, a, log) }
+			rec, _ := request(h, http.MethodPost, "/servers/1/"+tt.path, goodToken, tt.form, nil)
+			role := map[bool]string{false: "status", true: "alert"}[refused]
+			said := func(n *html.Node) bool { return attr(n, "role") == role && !hasClass(n, "console-status") }
+			var got []string
+			for _, box := range find(parse(t, rec.Body), func(n *html.Node) bool { return hasClass(n, "box") }) {
+				for range find(box, said) {
+					got = append(got, spoken(find(box, func(n *html.Node) bool { return n.Data == "h2" })[0]))
+				}
+			}
+			if !slices.Equal(got, []string{tt.box}) {
+				t.Errorf("%s %v, refused %t: status %d, said in %q; want %q", tt.path, tt.form, refused, rec.Code, got, tt.box)
+			}
+		}
+	}
+}
+
+// TestGrant_Refused checks that a role that could not be given comes back as typed.
+func TestGrant_Refused(t *testing.T) {
+	a := &fakeAccounts{roleErr: panel.ErrUserNotFound}
+	form := url.Values{"username": {"dvae"}, "role": {"operator"}}
+	rec, _ := request(accessHandler("", a), http.MethodPost, "/servers/1/access/grant", goodToken, form, nil)
+	wantBody(t, rec.Body.String(), `name="username" value="dvae"`, `<option value="operator" selected>operator</option>`)
+	a.roleErr = nil
+	rec, _ = request(accessHandler("", a), http.MethodPost, "/servers/1/access/grant", goodToken, form, nil)
+	wantBody(t, rec.Body.String(), `name="username" value=""`, `<option value="operator">operator</option>`)
 }

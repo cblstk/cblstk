@@ -336,6 +336,23 @@ ul.error {
 	max-width: 40rem;
 }
 
+/* A form that takes the width of two, with its fields beside each other */
+.settings.wide {
+	max-width: 81.5rem;
+}
+
+.settings form.columns {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+	gap: 0.875rem 1.5rem;
+	align-items: end;
+}
+
+.settings form.columns > button {
+	grid-column: 1 / -1;
+	justify-self: start;
+}
+
 .settings h2:not(:first-child) {
 	margin-top: 2rem;
 }

@@ -243,8 +243,16 @@ templ BackupsTab(page BackupsPage) {
 templ ServerSettings(page ServerSettingsPage) {
 	@serverLayout("Settings of "+page.Server.Label, page.Server) {
 		@settingsParts(page.Parts)
-		@edit(page.Edit)
-		@sleep(page.Sleep)
+		<div class="boxes">
+			@serverName(page.Edit)
+			@sleep(page.Sleep)
+			if page.Edit.Install != nil {
+				@software(page.Edit)
+			}
+			if page.Edit.Machine != nil {
+				@machine(page.Edit)
+			}
+		</div>
 	}
 }
 
@@ -253,6 +261,9 @@ templ Access(page AccessPage) {
 	@serverLayout("Access to "+page.Server.Label, page.Server) {
 		@settingsParts(page.Parts)
 		@access(page.Access)
+		<div class="boxes">
+			@giveRole(page.Access)
+		</div>
 	}
 }
 
@@ -264,8 +275,8 @@ templ Delete(page DeletePage) {
 	}
 }
 
-// settingsNotes says what the last change of name did, or why it was refused.
-templ settingsNotes(name string, v SettingsView) {
+// note says what the last use of the form called name did, or why it was refused.
+templ note(name string, v Note) {
 	if v.Notice != "" {
 		<p class="notice" role="status" data-testid={ name + "-notice" }>{ v.Notice }</p>
 	}
@@ -282,7 +293,7 @@ templ settingsNotes(name string, v SettingsView) {
 templ sleep(v SettingsView) {
 	<section class="settings box" data-testid="sleep-settings">
 		<h2>Sleep</h2>
-		@settingsNotes("sleep", v)
+		@note("sleep", v.Note)
 		<form method="post" action={ templ.URL(v.URL) }>
 			<label>
 				Sleep after <span class="hint">(minutes with nobody on; 0 never)</span>
@@ -297,7 +308,7 @@ templ sleep(v SettingsView) {
 templ schedule(v SettingsView) {
 	<section class="settings box" data-testid="backup-schedule">
 		<h2>Schedule</h2>
-		@settingsNotes("schedule", v)
+		@note("schedule", v.Note)
 		<form method="post" action={ templ.URL(v.URL) }>
 			<label>
 				Back up every <span class="hint">(hours; 0 never)</span>
@@ -341,17 +352,12 @@ templ settingInput(name string, f SettingField) {
 	<input type="number" name={ name } min={ f.Min } max={ f.Max } value={ f.Value } required/>
 }
 
-// access lists who has which role on the server, with a form to grant a
-// role and a button to revoke each one the user may revoke.
+// access lists who has which role on the server, with a button to take away each one
+// that the user may.
 templ access(a AccessView) {
-	<section class="settings box" data-testid="access">
+	<section class="box" data-testid="access">
 		<h2>Access</h2>
-		if a.Notice != "" {
-			<p class="notice" role="status" data-testid="access-notice">{ a.Notice }</p>
-		}
-		if a.Error != "" {
-			<p class="error" role="alert" data-testid="access-error">{ a.Error }</p>
-		}
+		@note("revoke", a.Revoked)
 		if len(a.Grants) == 0 {
 			<p data-testid="no-grants">Nobody has a role here yet. Admins see every server.</p>
 		} else {
@@ -379,17 +385,23 @@ templ access(a AccessView) {
 				</tbody>
 			</table>
 		}
+	</section>
+}
+
+// giveRole is the form that gives someone a role on the server.
+templ giveRole(a AccessView) {
+	<section class="settings box" data-testid="access-grant">
+		<h2>Give a role</h2>
+		@note("grant", a.Granted)
 		<form method="post" action={ templ.URL(a.GrantURL) }>
 			<label>
 				Username <span class="hint">(of someone who has an account here)</span>
-				<input name="username" autocomplete="off" maxlength="32" required/>
+				<input name="username" value={ a.Username } autocomplete="off" maxlength="32" required/>
 			</label>
 			<label>
 				Role <span class="hint">(replaces any role they have)</span>
 				<select name="role">
-					for _, r := range a.Roles {
-						<option value={ r }>{ r }</option>
-					}
+					@selectOptions(a.Roles)
 				</select>
 			</label>
 			<button type="submit" class="main">

@@ -74,8 +74,7 @@ type PropertiesPage struct {
 	Fields   []PropertyField
 	New      bool // the server has not written its file yet
 	Running  bool // the server has a process: say what that means
-	Notice   string
-	Problems []string // why the last change was refused
+	Note
 }
 
 // PropertyField is one setting. It is a list with Options, a number with

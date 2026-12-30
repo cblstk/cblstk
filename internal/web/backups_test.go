@@ -256,11 +256,7 @@ func TestBackupsTab(t *testing.T) {
 			p := fabricPanel(tt.role)
 			p.copies.On = tt.storage
 			rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/backups", false)
-			var got []string
-			for _, box := range find(parse(t, rec.Body), func(n *html.Node) bool { return hasClass(n, "box") }) {
-				got = append(got, spoken(find(box, func(n *html.Node) bool { return n.Data == "h2" })[0]))
-			}
-			if !slices.Equal(got, tt.want) {
+			if got := boxes(t, rec.Body); !slices.Equal(got, tt.want) {
 				t.Errorf("boxes %q, want %q", got, tt.want)
 			}
 		})

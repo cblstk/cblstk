@@ -1,50 +1,50 @@
 package templates
 
-// edit is a server's own section: its name, its software, and for admins the
-// machine's values. Each form changes only what it has a field for.
-templ edit(v EditView) {
-	<section class="settings box" data-testid="server-edit">
-		<h2>Server</h2>
-		if v.Notice != "" {
-			<p class="notice" role="status" data-testid="edit-notice">{ v.Notice }</p>
-		}
-		if len(v.Problems) > 0 {
-			<ul class="error" role="alert">
-				for _, problem := range v.Problems {
-					<li data-testid="edit-problem">{ problem }</li>
-				}
-			</ul>
-		}
-		if v.Install != nil {
-			@Install(*v.Install)
-			if v.Upgrade != nil {
-				@Upgrade(*v.Upgrade)
-			} else {
-				<p id="server-upgrade">
-					<a href={ templ.URL(v.UpgradePageURL) } hx-get={ templ.URL(v.UpgradeURL) } hx-target="#server-upgrade" hx-swap="outerHTML">Upgrade...</a>
-				</p>
-			}
-		}
+// serverName is the form that renames a server.
+templ serverName(v EditView) {
+	<section class="settings box" data-testid="server-name">
+		<h2>Name</h2>
+		@note("name", v.NameNote)
 		<form method="post" action={ templ.URL(v.URL) }>
 			<label>
 				Name <span class="hint">(1 to 32 of a-z, 0-9 and -)</span>
 				<input name="name" value={ v.Name } maxlength="32" pattern="[a-z0-9\-]+" autocomplete="off" required/>
 			</label>
-			<button type="submit">
+			<button type="submit" class="main">
 				@icon(IconRename)
 				Rename
 			</button>
 		</form>
-		if v.Machine != nil {
-			<form method="post" action={ templ.URL(v.URL) } data-testid="server-machine">
-				@machineFields(*v.Machine)
-				<p class="hint">The server must be stopped to change these.</p>
-				<button type="submit" class="main">
-					@icon(IconSave)
-					Save
-				</button>
-			</form>
+	</section>
+}
+
+// software is what cblstk installed for a server, to install again or upgrade.
+templ software(v EditView) {
+	<section class="settings box" data-testid="server-software">
+		<h2>Software</h2>
+		@note("software", v.SoftwareNote)
+		<p data-testid="software">{ v.Software }</p>
+		@Install(*v.Install)
+		if v.Upgrade != nil {
+			@Upgrade(*v.Upgrade)
+		} else {
+			<p id="server-upgrade">
+				<a href={ templ.URL(v.UpgradePageURL) } hx-get={ templ.URL(v.UpgradeURL) } hx-target="#server-upgrade" hx-swap="outerHTML">Upgrade...</a>
+			</p>
 		}
+	</section>
+}
+
+// machine is the form for a server's values on its machine.
+templ machine(v EditView) {
+	<section class="settings box" data-testid="server-machine">
+		<h2>Machine</h2>
+		@note("machine", v.MachineNote)
+		<form method="post" action={ templ.URL(v.URL) }>
+			@machineFields(*v.Machine)
+			<p class="hint">The server must be stopped to change these.</p>
+			@saveButton()
+		</form>
 	</section>
 }
 
@@ -93,7 +93,7 @@ templ Install(v InstallView) {
 		}
 		if v.Retry != "" {
 			<form method="post" action={ templ.URL(v.URL) } hx-post={ templ.URL(v.URL) } hx-target="#server-install" hx-swap="outerHTML">
-				<button type="submit" data-testid="install-again">
+				<button type="submit" id="install-again" data-testid="install-again">
 					@icon(IconAgain)
 					{ v.Retry }
 				</button>
