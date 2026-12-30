@@ -262,6 +262,8 @@ type BackupRow struct {
 	Offsite        string // if it is copied
 	RestoreCopyURL string // as RestoreURL
 	DeleteCopyURL  string // POST
+	DeleteAsk      string // what is asked before each of the two
+	DeleteCopyAsk  string
 }
 
 // RestoreConfirm asks whether to replace the world with a backup.
@@ -363,6 +365,14 @@ type UserRow struct {
 	NoPassword bool   // only a login provider logs them in
 	Self       bool   // the viewer: no disable or admin removal offered
 	ActionURL  string // the user's actions are POSTed to ActionURL/<action>
+}
+
+// resetQuestion says what a new password for u changes.
+func (u UserRow) resetQuestion() string {
+	if u.NoPassword {
+		return "Give " + u.Username + " a password? They are logged out, and can log in with it as well as with their linked account."
+	}
+	return "Give " + u.Username + " a new password? The old one stops working, their passkeys and linked accounts are removed, and they are logged out."
 }
 
 // ProvidersPage is where admins set up login providers.

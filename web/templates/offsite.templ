@@ -188,12 +188,11 @@ templ offsiteTarget(t OffsiteTarget) {
 		<p class={ templ.KV("error", t.Failed) }>{ t.Last }</p>
 		<p data-testid="offsite-total">{ t.Total }</p>
 		<p><a href="/admin/offsite/older">Older copies</a>: of servers that are gone, or from a machine that was lost.</p>
-		<form method="post" action="/admin/offsite/remove">
-			<button type="submit" class="danger">
-				@icon(IconDelete)
-				Remove
-			</button>
-		</form>
+		@ask("Remove", IconDelete, "Copy backups there no more? The copies that are there stay, but nothing here can restore them until the storage is set up again.") {
+			<form method="post" action="/admin/offsite/remove">
+				@yes("Remove the storage", IconDelete)
+			</form>
+		}
 	</div>
 }
 
@@ -266,7 +265,9 @@ templ olderList(copies []OlderCopyRow, total string) {
 							<td data-label="Size">{ c.Size }</td>
 							<td class="actions">
 								@olderButton("/admin/offsite/older/restore", c.Copy, "Restore", IconRestore)
-								@olderButton("/admin/offsite/older/delete", c.Copy, "Delete", IconDelete)
+								@ask("Delete", IconDelete, "Delete this copy for good? No server here has the backup it was made of.") {
+									@olderButton("/admin/offsite/older/delete", c.Copy, "Delete the copy", IconDelete)
+								}
 							</td>
 						</tr>
 					}

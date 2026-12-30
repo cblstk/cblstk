@@ -352,13 +352,12 @@ templ access(a AccessView) {
 							<td data-label="Role">{ g.Role }</td>
 							<td class="actions">
 								if g.CanRevoke {
-									<form method="post" action={ templ.URL(a.RevokeURL) }>
-										<input type="hidden" name="username" value={ g.Username }/>
-										<button type="submit" class="danger">
-											@icon(IconDelete)
-											Revoke
-										</button>
-									</form>
+									@ask("Revoke", IconDelete, "Take the role of "+g.Username+" on this server away?") {
+										<form method="post" action={ templ.URL(a.RevokeURL) }>
+											<input type="hidden" name="username" value={ g.Username }/>
+											@yes("Revoke the role", IconDelete)
+										</form>
+									}
 								}
 							</td>
 						</tr>
@@ -470,13 +469,17 @@ templ Backups(v BackupsView) {
 										if b.CanRestore {
 											@backupButton(b.RestoreURL, "backup-restore", "Restore", IconRestore)
 										}
-										@backupButton(b.DeleteURL, "backup-delete", "Delete", IconDelete)
+										@ask("Delete", IconDelete, b.DeleteAsk) {
+											@backupButton(b.DeleteURL, "backup-delete", "Delete the backup", IconDelete)
+										}
 									}
 									if b.DeleteCopyURL != "" {
 										if b.CanRestore {
 											@backupButton(b.RestoreCopyURL, "copy-restore", "Restore copy", IconRestore)
 										}
-										@backupButton(b.DeleteCopyURL, "copy-delete", "Delete copy", IconDelete)
+										@ask("Delete copy", IconDelete, b.DeleteCopyAsk) {
+											@backupButton(b.DeleteCopyURL, "copy-delete", "Delete the copy", IconDelete)
+										}
 									}
 								</td>
 							}

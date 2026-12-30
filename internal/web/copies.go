@@ -46,6 +46,7 @@ func backupRows(srv panel.Server, b nodeapi.Backups, copies panel.Copies) []temp
 			url := copyURL(srv.ID, backup.Name)
 			row.RestoreCopyURL, row.DeleteCopyURL = url+"/restore", url+"/delete"
 		}
+		row.DeleteAsk, row.DeleteCopyAsk = deleteAsks(here[backup.Name], there[backup.Name])
 		if copies.On {
 			row.Offsite = copyState(here[backup.Name], there[backup.Name], slices.Contains(copies.Waiting, backup.Name))
 		}
@@ -56,6 +57,19 @@ func backupRows(srv panel.Server, b nodeapi.Backups, copies panel.Copies) []temp
 
 func copyURL(id int64, name nodeapi.BackupName) string {
 	return serverURL(id) + "/copies/" + name.String()
+}
+
+// deleteAsks are the questions before a backup or its off-site copy is deleted: what
+// is left of it then.
+func deleteAsks(here, there bool) (backup, offsiteCopy string) {
+	backup, offsiteCopy = "Delete this backup for good?", "Delete this off-site copy for good? The backup on this machine is gone already."
+	if there {
+		backup = "Delete this backup from this machine? Its off-site copy stays."
+	}
+	if here {
+		offsiteCopy = "Delete the off-site copy? The backup on this machine stays, and isn't copied again."
+	}
+	return backup, offsiteCopy
 }
 
 // copyState says of a backup if it is off-site too.

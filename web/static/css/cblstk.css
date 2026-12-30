@@ -423,6 +423,37 @@ summary:hover {
 	color: var(--c, var(--ember));
 }
 
+/* A button that asks first. Open, it says how to close it again. */
+.ask {
+	display: inline-block;
+	max-width: 100%;
+}
+
+.ask > summary {
+	list-style: none;
+}
+
+.ask > summary::-webkit-details-marker {
+	display: none;
+}
+
+.ask[open] > summary > .ask-open,
+.ask:not([open]) > summary > .ask-close {
+	display: none;
+}
+
+.question {
+	max-width: 40rem;
+	margin: 0.25rem 0 0.75rem;
+	padding: 0.5rem 0.75rem;
+	border-left: 3px solid var(--love);
+	background: var(--surface);
+}
+
+.question p {
+	margin: 0 0 0.5rem;
+}
+
 .login details label,
 .settings details label {
 	margin-top: 0.5rem;
@@ -454,11 +485,17 @@ summary:hover {
 	padding-right: 0;
 }
 
-/* What the buttons of a row are in: a form each, or links in a <div> */
-.list td.actions form,
+/* What the buttons of a row are in: a form each, a question, or links in a <div>. A
+ * question that is open takes a line of its own. */
+.list td.actions > form,
+.list td.actions > .ask:not([open]),
 .list td.actions a:not(:last-child) {
 	display: inline-block;
 	margin: 0 0.75rem 0 0;
+}
+
+.list td.actions > .ask[open] {
+	display: block;
 }
 
 @container (max-width: 40rem) {

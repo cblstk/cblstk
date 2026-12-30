@@ -33,6 +33,9 @@ func (f *fakeAccounts) Users(_ context.Context, by panel.Actor) ([]panel.User, e
 	if !by.Admin {
 		return nil, panel.ErrForbidden
 	}
+	if f.users != nil {
+		return f.users, nil
+	}
 	return []panel.User{alice, bob, carol, dave}, nil
 }
 

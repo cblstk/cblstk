@@ -113,12 +113,11 @@ templ cleanUp(v CleanUpView) {
 				<li data-testid="leftover">{ name }</li>
 			}
 		</ul>
-		<form method="post" action={ templ.URL(v.URL) }>
-			<button type="submit" class="danger">
-				@icon(IconDelete)
-				Delete these
-			</button>
-		</form>
+		@ask("Delete these", IconDelete, "Delete all of these for good?") {
+			<form method="post" action={ templ.URL(v.URL) }>
+				@yes("Delete them", IconDelete)
+			</form>
+		}
 	</section>
 }
 

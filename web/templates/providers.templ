@@ -54,19 +54,11 @@ templ provider(p ProviderRow) {
 				Save
 			</button>
 		</form>
-		<details>
-			<summary>Remove</summary>
-			<p>
-				This removes everyone's link to it and logs them out. Whoever has no password here can't log in
-				any more, until you give them one with "Reset password" on the Users page.
-			</p>
+		@ask("Remove", IconDelete, "Remove "+p.Name+"? This removes everyone's link to it and logs them out. Whoever has no password here can't log in any more, until you give them one with \"Reset password\" on the Users page.") {
 			<form method="post" action={ templ.URL(p.URL + "/remove") }>
-				<button type="submit" class="danger">
-					@icon(IconDelete)
-					Remove this provider
-				</button>
+				@yes("Remove this provider", IconDelete)
 			</form>
-		</details>
+		}
 	</div>
 }
 

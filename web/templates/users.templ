@@ -69,16 +69,16 @@ templ userRow(u UserRow) {
 			if u.Disabled {
 				@userButton(u.ActionURL, "enable", "Enable", IconConfirm)
 			} else if !u.Self {
-				@userButton(u.ActionURL, "disable", "Disable", IconRefuse)
+				@userAsk(u, "disable", "Disable", IconRefuse, "Disable "+u.Username+"? They are logged out, and can't log in until you enable them again.")
 			}
-			@userButton(u.ActionURL, "reset-password", "Reset password", IconPassword)
+			@userAsk(u, "reset-password", "Reset password", IconPassword, u.resetQuestion())
 			if u.TOTP {
-				@userButton(u.ActionURL, "reset-totp", "Reset two-factor", IconTwoFactor)
+				@userAsk(u, "reset-totp", "Reset two-factor", IconTwoFactor, "Turn two-factor login off for "+u.Username+"? They are logged out, and log in with only their password until they turn it on again.")
 			}
 			if !u.Admin {
 				@userButton(u.ActionURL, "make-admin", "Make admin", IconAdmin)
 			} else if !u.Self {
-				@userButton(u.ActionURL, "remove-admin", "Remove admin", IconRefuse)
+				@userAsk(u, "remove-admin", "Remove admin", IconRefuse, "Make "+u.Username+" no admin any more? They are logged out, and see only the servers they have a role on.")
 			}
 		</td>
 	</tr>
@@ -92,4 +92,13 @@ templ userButton(base, action, label string, glyph Icon) {
 			{ label }
 		</button>
 	</form>
+}
+
+// userAsk is userButton for an action that takes something away from a user.
+templ userAsk(u UserRow, action, label string, glyph Icon, question string) {
+	@ask(label, glyph, question) {
+		<form method="post" action={ templ.URL(u.ActionURL + "/" + action) }>
+			@yes(label, glyph)
+		</form>
+	}
 }

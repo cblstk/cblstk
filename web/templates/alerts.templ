@@ -129,12 +129,11 @@ templ alertTarget(t AlertRow) {
 				</button>
 			</form>
 		}
-		<form method="post" action={ templ.URL(t.URL + "/remove") }>
-			<button type="submit" class="danger">
-				@icon(IconDelete)
-				Remove
-			</button>
-		</form>
+		@ask("Remove", IconDelete, "Send no more alerts to "+t.Name+"?") {
+			<form method="post" action={ templ.URL(t.URL + "/remove") }>
+				@yes("Remove it", IconDelete)
+			</form>
+		}
 	</div>
 }
 

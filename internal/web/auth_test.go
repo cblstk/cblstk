@@ -60,9 +60,10 @@ type fakeAccounts struct {
 	links        []panel.ProviderLink
 	providersErr error // returned by the lists of login providers when set
 	grants       []panel.Grant
-	grantsErr    error       // returned by Roles when set
-	roleErr      error       // returned by GrantRole and RevokeRole when set
-	ended        atomic.Bool // every session has ended, as after a logout
+	users        []panel.User // what Users returns; nil for alice, bob, carol and dave
+	grantsErr    error        // returned by Roles when set
+	roleErr      error        // returned by GrantRole and RevokeRole when set
+	ended        atomic.Bool  // every session has ended, as after a logout
 
 	mu      sync.Mutex
 	logins  []string // username|code|clientIP of every attempt
