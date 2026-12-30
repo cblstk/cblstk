@@ -4,7 +4,7 @@
 - Product: cblstk [cobblestack], written lowercase; full name "Cobblestack" in titles/meta
 - Binary: cblstk; domain: cblstk.dev
 - Hero: `cblstk [cobblestack]`, IPA /ˈkɒb.əl.stæk/ below in smaller, dimmer text
-- "stk" is always rendered in ember, but for the word on an ember ground, as in the panel's status line: there it has one color
+- "stk" is always rendered in ember
 
 ## Typography
 - JetBrains Mono everywhere (self-hosted woff2, no Google Fonts at runtime)
@@ -52,7 +52,8 @@ These pass AA (4.5) as small text on all three backgrounds, in both themes:
 In the style of Neovim (decided on 2026-12-30):
 - A tree on the left, as in neo-tree: servers, admin and account are folders, with thin lines to what is in them. A
 	server has the mark of its state and its tabs have ember icons; admin and account are iris
-- A status line at the bottom, on `--surface`: "cblstk" on ember, the current server on `--overlay`, with slanted ends
+- A status line at the bottom, as on cblstk.dev: on `--base`, without parts in other colors. It has the mark, the current server
+	in ember with its state, and the rest in grey at the right
 - The server list, as in Telescope: a box with an ember border and its title in it, `>` before the row that Enter opens, and
 	the filter at the bottom
 - The list of keys is the same kind of box, in the middle of the window, with each key on `--overlay`

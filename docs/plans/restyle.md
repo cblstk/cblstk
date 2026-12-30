@@ -24,7 +24,8 @@ JavaScript, and AGENTS.md is corrected.
 ## Decisions (by the maintainer)
 **Navigation.** Decided anew on 2026-12-30, after commit 12, in the style of Neovim: a tree as in neo-tree, a status line, and
 a server list as in Telescope. Before, it was a sidebar that folded to 80 pixels, with a bar on top on a phone; commits
-5 to 12 were built with that. "The navigation" below has the details
+5 to 12 were built with that. "The navigation" below has the details. More keys, vim's keys in the file editor and another
+look of the line were decided later that day, after commit 12g: "More keys" below
 
 1. **The tree** on the left has every server with its state, "new server", the admin pages, and the account with the theme and
    logging out. Servers, admin and account are folders; a server's folder has its tabs, and the current one is unfolded
@@ -132,6 +133,10 @@ typed, no JavaScript.
 - **The tree** is 13rem wide and scrolls as a whole, with the current row in sight. A click on a server's name opens its
   Overview; the arrow beside it, a `<details>`, only unfolds it. The current server is unfolded, and so are admin and
   account on their pages; nothing else is remembered. About 17 characters of a name fit, the whole one is in `title`
+- **The line, from 12i on, looks as the one on cblstk.dev:** 2.5rem high (2.75 on a phone or a touch screen), on `--base` like the
+  page, without coloured parts, slanted ends or a border. First the mark of three blocks, which is the link to the start
+  page and is called "cblstk" for screen readers; then the current server in ember with its state; "hide tree"; at the
+  right, in grey, how many run and the user. What it has and does stays as in the next point, which describes 12b
 - **The line** is 30 pixels high, and 44 on a phone or a touch screen. "cblstk" is a link to the start page, and underlined there;
   the user's name is a link to the account. Without a current server it says "Servers", without a state. On a phone the
   user's name is beside "account" in the tree instead
@@ -164,6 +169,65 @@ typed, no JavaScript.
 - The first key of two is forgotten after a second. On a keyboard layout without Latin letters the key's position counts
 - "Keys" in the account folder turns all of them off, `Ctrl+K` too, per browser. The arrows, Enter and Escape in the server
   list stay. "Shortcuts" beside it opens the same window as `?`, which is made from the keys that the page has
+
+**More keys.** Decided on 2026-12-30, after 12g. They follow the rules above: written on what they press where there is
+something to press, none in a field, nothing with the keys off, and all of them in the Shortcuts window.
+
+*Windows*, with the letters that Neovim has after `Ctrl+W`. They start with `Space w`, as in LazyVim, because `Ctrl+W` closes
+the tab and a page can't stop that. `Ctrl+W` is listened for too, for the case that the panel is installed as an app and the
+browser passes it on there. That is not known yet: if it doesn't work, it goes again. The windows are the tree, the page,
+the small console on Overview, and the status line. There are no splits, and none are planned
+
+| After `Space w` | What it does |
+|---|---|
+| `h` `j` `k` `l` | to the window on that side |
+| `w` `W`, `p`, `t` `b` | to the next and the previous one, the one before, the first and the last |
+| `<` `>`, `+` `-`, `=` | the tree's width, the small console's height, both back to normal |
+| `c` or `q` | hides the tree, if it has the focus |
+| `o` | shows the focused window alone, and a second time all of them again |
+| `H` `L`, `J` `K` | the tree on the left or right, the small console below or above the boxes |
+
+- Sizes and sides are kept per browser, and set by `theme.js` before the first paint, as the hidden tree is. On a phone only
+  going to a window does something. `o` isn't remembered
+- A window that got the focus by a key has a thin ember edge. A window that isn't there, such as a hidden tree, is passed over
+
+*On the page*
+
+| Key | What it does |
+|---|---|
+| `j` `k` | in a list: the row below and above. Without a list, or past its end: scroll |
+| `l` or Enter, `h` | open the row; go to what the page is in, such as the folder above |
+| `Ctrl+D` `Ctrl+U`, `g g` `G` | half a screen down and up, the top and the end |
+| `i`, Escape | into the console's line for commands, and out of it |
+| `/` | the search field of the page, or the server list if it has none |
+| `Space s`, `Space x`, `Space b` | start, stop, back up the server that the page is about |
+
+- The first `j` on a page with a list goes to the first row that is in sight. A row can have the focus itself, and Tab goes on
+  to its buttons. It has an id, so that the focus stays when a list refreshes itself
+- `Space x` asks first, in a window like the other ones, and Enter confirms: a key is easily hit by mistake. The button Stop
+  works at once, as before. The three keys are there only for who may do that, and post what the buttons post
+- In the server list Escape leaves the filter: then `j` and `k` move, `i` or `/` goes back, and a second Escape closes. With the
+  keys off the first Escape closes, as before. In the Shortcuts window `j` and `k` scroll
+
+*The keys pressed* are shown for two seconds in a small box at the bottom right, above the line, as plugins like showkeys do.
+Only keys that do something, or that begin or could begin one of several: never what is typed in a field, so no password
+and no command. In the file editor it is what is typed in normal mode. Hidden from screen readers
+
+*Vim in the file editor* (14a), as plain JavaScript over the textarea, without a dependency: CodeMirror with its vim mode would
+be a large file and a build step of its own
+- **Off at first**, with a button "Vim" above the editor that is kept per browser, as others who edit files here may not know vim,
+  and would be stuck in normal mode. Turning "Keys" off turns it off too. Without JavaScript it is the field of today
+- **Modes** normal, insert, visual and visual line. The status line shows which. In normal mode the cursor is a block
+- **Moving:** `h j k l`, `w b e W B E`, `0 ^ $`, `g g`, `G`, `{ }`, `%`, `f F t T ; ,`, `Ctrl+D Ctrl+U`, `/ ? n N *`, each with a count
+- **Changing:** `d c y > <` with a movement or with `i` or `a` and a word, quotes or brackets, `dd cc yy D C Y x X s S r J ~`,
+  `i a I A o O`, `p P`, `u`, `Ctrl+R`, `.`, with a count
+- **Commands:** `:w`, `:q`, `:q!`, `:wq`, `:x`, a line number, and `:s` with `%` and `g`. `:w` sends the form, as Save does. `:q` goes to the
+  folder, and doesn't with unsaved changes
+- **Not in it:** registers, macros, marks, block mode, and other commands. What isn't there does nothing. Copying uses a register
+  of its own, as the browser gives the clipboard only to pages with https
+- Tab leaves the field, as today, so that nobody is caught in it. `Ctrl+W` in insert mode closes the tab, as in every web page:
+  commit 14's warning about unsaved changes has to be there first
+- What it does to a text is one pure function of text, cursor and keys, apart from the field
 
 **The head of a server's page** is today's state block with players and memory, still fetched every 2 s. Its buttons get
 ids: without them, htmx drops the keyboard focus at every refresh.
@@ -225,12 +289,24 @@ compares them with the list the subset was made from.
 12f. `feat(web)`: the `g` keys, and `j k h l` in the tree\
 12g. `feat(web)`: the window with the list of keys
 
-**Stop here** too: show it in both themes, on a desktop and on a phone, and wait for the maintainer's OK.
+**Stop here** too: show it in both themes, on a desktop and on a phone, and wait for the maintainer's OK. Given on 2026-12-30,
+with a tree whose rows line up and more keys:
+
+12h. `style(web)`: the tree's rows line up\
+12i. `style(web)`: the status line as on cblstk.dev\
+12j. `feat(web)`: going to another window, `Space w` with `h j k l w W p t b`\
+12k. `feat(web)`: sizes and sides of the windows, hiding, and one alone\
+12l. `feat(web)`: the keys on a page, in the console, the server list and the Shortcuts window\
+12m. `feat(web)`: starting, stopping and backing up by key\
+12n. `feat(web)`: the keys pressed are shown
+
+**Stop here** once more and show it.
 
 **The other pages, continued**
 
 13. `feat(web)`: Mods, project pages, updates and Modpack; selecting all
-14. `feat(web)`: Files, and the editor with its warning
+14. `feat(web)`: Files, and the editor with its warning\
+14a. `feat(web)`: vim's keys in the editor, in two or three commits if it gets long
 15. `feat(web)`: New server, also from a modpack
 16. `feat(web)`: Users, Login providers and Alerts
 17. `feat(web)`: Off-site backups, one form at a time, and Older copies
@@ -244,7 +320,7 @@ compares them with the list the subset was made from.
 22. `style(web)`: what no page uses any more goes from the stylesheet
 23. `docs`: README with screenshots, the roadmap, CHANGELOG.md, design.md; then the checks; **v0.10.0**
 
-Good places to start a new session: after 1, 7, 12, 12d, 12g, 18 and 21.
+Good places to start a new session: after 1, 7, 12, 12d, 12h, 12k, 12n, 14, 14a, 18 and 21.
 
 ## Tests
 - **Tabs:** each address as admin, owner, operator, viewer and without a role: 200, 403 or 404, and the tabs that are linked.
@@ -255,6 +331,7 @@ Good places to start a new session: after 1, 7, 12, 12d, 12g, 18 and 21.
   for others; 0, 1, 9 and 30 servers; names of 32 characters; a failed lookup; one current page at most, though every
   server's tabs are in the tree
 - **Keys:** each role has those of its own tabs, and the window lists exactly the keys that the page has
+- **Keys for the server:** `Space s`, `x` and `b` for each role, only those that the role may use; the question before stopping
 - **Asking first:** each action in decision 14 has its question in the page
 - **Errors:** a page for a browser, text for htmx, `fetch` and images; the same answer for a missing server and one without a
   role; no cause in it
@@ -263,7 +340,7 @@ Good places to start a new session: after 1, 7, 12, 12d, 12g, 18 and 21.
   the text on ember; no hex value and no `style` with a color in a template; every icon beside text and hidden
 - **The CSP** is byte for byte today's
 
-**In a browser** (Chromium, driven by a script outside the repository), after commits 7, 12g, 18 and 21: every page, dark and
+**In a browser** (Chromium, driven by a script outside the repository), after commits 7, 12g, 12n, 18 and 21: every page, dark and
 light, at 320, 768, 1280 and 2560 pixels, as admin and as viewer, and the server pages as operator and owner too:
 - nothing scrolls sideways; no error in the browser's console; no request to another host
 - a server name of 32 characters, 500 files, 30 servers, an empty panel
@@ -272,6 +349,10 @@ light, at 320, 768, 1280 and 2560 pixels, as admin and as viewer, and the server
 - the navigation also at 390 pixels, with storage blocked, and when a phone is turned while Menu is open; no focused field
   behind the line
 - the keys: none in a field, the editor or the console; off after a reload; a Cyrillic layout
+- the box with the keys pressed: empty while a password, a command or text in insert mode is typed
+- vim's keys: the same keys on the same text here and in `nvim --clean --headless`, for a list of cases and for random ones, give the
+  same text and cursor
+- `Ctrl+W` with the panel installed as an app: by the maintainer, as a script can't press a key of the browser itself
 - reduced motion; the panel stopped while a page is open; a session that has ended
 - Firefox for the pages that use popovers and `<details>`, which the navigation does on every page
 
@@ -290,13 +371,14 @@ the server list's filter with the phone's keyboard open.
 - **Several mods at once** (v0.10.1): ticking mods in the search, which stay ticked while searching on, then one list with
   what they need and what conflicts, then installing all. It needs a method in internal/panel. Real progress, such as "3 of
   12 files", also needs a change to the node API, which that plan proposes. Until then a page says only that it is downloading
+- Splits, with two pages beside each other
 - A theme per user, a Restart button, a filter for files, other languages
 - Several storages at once: the page only says more clearly that there is one
 - Redirects after a form was sent: reloading such a page still asks to send it again, as today
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12g. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 12h. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
