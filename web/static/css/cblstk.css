@@ -499,6 +499,25 @@ summary:hover {
 		content: attr(data-label) ": ";
 		color: var(--secondary);
 	}
+
+	/* A long list of short values: as many on a line as fit, the buttons below */
+	.list.packed tr {
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: 1.25rem;
+	}
+
+	.list.packed td.main {
+		min-width: 50%;
+	}
+
+	.list.packed td.actions {
+		flex-basis: 100%;
+	}
+
+	.list.packed td:has(> .state)::before {
+		content: none;
+	}
 }
 
 /* Facts: a name and a value on each line */
@@ -955,8 +974,9 @@ main {
 	mask: radial-gradient(circle at 80% 25%, transparent 45%, currentColor 48%);
 }
 
-/* What is above every page of a server: its name, its tabs, and its state with the buttons */
-.server-head {
+/* The title of a page and what is beside it. For a server that is its tabs, and its
+ * state with the buttons. */
+.page-head {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
@@ -992,13 +1012,37 @@ main {
 	font-weight: 400;
 }
 
-.server-state form {
+.state-buttons form {
 	margin: 0;
 }
 
 .server-state .error {
 	flex-basis: 100%;
 	margin: 0;
+}
+
+/* The start page: a card for each server, unless there are many. A long name is cut,
+ * or it would grow over the border that it is set into. */
+.cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+	gap: 1.5rem;
+	margin: 1.5rem 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.cards .box {
+	height: 100%;
+	margin: 0;
+}
+
+.cards h2 a {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-decoration-thickness: 1px;
 }
 
 /* Overview: what the server is beside its stats, where there is room */

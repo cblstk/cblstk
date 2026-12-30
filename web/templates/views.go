@@ -5,6 +5,8 @@ package templates
 
 // StateView is a server's state block: its badge and the actions it allows.
 type StateView struct {
+	Name     string // what the ids of its buttons start with
+	Target   string // what an action replaces, as a selector
 	Label    string // the state's name, always shown as text
 	Class    string // CSS class for the state's colour
 	StateURL string // polled for a fresh StateView
@@ -21,11 +23,29 @@ type StateView struct {
 
 // ServerListPage is the start page.
 type ServerListPage struct {
-	Rows       []ServerRow
+	List       ServersView
 	CanCreate  bool            // the user may create servers: link to the form
 	NewRelease *NewReleaseView // nil unless there is one and the user may know
 
 	ReleaseCheck *SwitchView // nil unless there is a check and the user may turn it on and off
+}
+
+// ServersView are the servers on the start page: few as cards, many as rows.
+type ServersView struct {
+	URL     string // polled for a fresh ServersView
+	Rows    bool
+	Servers []ServerItem
+	Control bool   // the user may start and stop one of them
+	Empty   string // what to say if there are none
+}
+
+// ServerItem is a server on the start page. Link leads to its first page.
+type ServerItem struct {
+	Link
+	State   StateView
+	Players string
+	Memory  string // what it uses, or may use
+	Port    int
 }
 
 // SwitchView is a button that turns something, such as the check for new releases, on or
@@ -84,16 +104,6 @@ type SoftwareView struct {
 type Option struct {
 	Value, Label string
 	Selected     bool
-}
-
-// ServerRow is one line of the server list.
-type ServerRow struct {
-	Name       string
-	URL        string
-	StateLabel string
-	StateClass string
-	MemMB      int
-	Port       int
 }
 
 // ServerHead is what is above every page of a server: its name, its state and its

@@ -90,7 +90,7 @@ func TestHandler(t *testing.T) {
 				`<link rel="stylesheet" href="/static/css/cblstk.css">`,
 				`src="/static/logo.svg"`,
 				`cbl<span class="ember">stk</span>`,
-				"<title>Cobblestack</title>",
+				"<title>Servers - Cobblestack</title>",
 			},
 		},
 		{

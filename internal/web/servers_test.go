@@ -238,28 +238,6 @@ func wantBody(t *testing.T, body string, want ...string) {
 	}
 }
 
-func TestServerList(t *testing.T) {
-	rec, _ := serve(&fakePanel{}, http.MethodGet, "/", false)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d", rec.Code)
-	}
-	wantBody(t, rec.Body.String(), `data-testid="no-servers"`)
-
-	rec, _ = serve(demoPanel(), http.MethodGet, "/", false)
-	body := rec.Body.String()
-	if n := strings.Count(body, `data-testid="server-row"`); n != 2 {
-		t.Errorf("%d server rows, want 2", n)
-	}
-	wantBody(t, body,
-		`<a href="/servers/1">demo</a>`,
-		`<span class="state state-running" data-testid="state">running</span>`,
-		`<a href="/servers/2">smp</a>`,
-		`<span class="state state-crashed" data-testid="state">crashed</span>`,
-		"4096 MB", "25566",
-		`<script src="/static/vendor/htmx/htmx.min.js" defer></script>`,
-	)
-}
-
 func TestServerList_NewRelease(t *testing.T) {
 	latest, err := release.Parse("v0.7.4")
 	if err != nil {

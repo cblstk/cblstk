@@ -126,6 +126,7 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", p.serverList)
 	mux.HandleFunc("POST "+releaseCheckURL, p.setReleaseCheck)
 	mux.HandleFunc("GET /servers/states", p.serverStates)
+	mux.HandleFunc("GET "+listURL, p.serverListBlock)
 	mux.HandleFunc("GET /servers/new", p.newServer)
 	mux.HandleFunc("GET /servers/new/versions", p.newServerVersions)
 	mux.HandleFunc("GET "+packsURL, p.serverContent)
@@ -185,29 +186,6 @@ func (p *pages) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /servers/{id}/content/updates", p.updateEverything)
 	mux.HandleFunc("POST /servers/{id}/content/switch", p.switchContent)
 	mux.HandleFunc("POST /servers/{id}/content/remove", p.removeContent)
-}
-
-func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
-	list, err := p.panel.Servers(r.Context(), actor(r))
-	if err != nil {
-		fail(w, r, p.log, err)
-		return
-	}
-	rows := make([]templates.ServerRow, 0, len(list))
-	for _, s := range list {
-		rows = append(rows, templates.ServerRow{
-			Name: s.Name, URL: serverURL(s.ID), StateLabel: string(s.State),
-			StateClass: stateClass(s.State), MemMB: s.MemLimitMB, Port: s.Port,
-		})
-	}
-	page := templates.ServerListPage{Rows: rows, CanCreate: actor(r).Admin}
-	if n, ok := p.panel.NewRelease(actor(r)); ok {
-		page.NewRelease = newReleaseView(n)
-	}
-	if on, ok := p.panel.ChecksReleases(actor(r)); ok {
-		page.ReleaseCheck = releaseCheckView(on)
-	}
-	p.frame.page(w, r, http.StatusOK, templates.ServerList(page))
 }
 
 func newReleaseView(n panel.NewRelease) *templates.NewReleaseView {
@@ -300,9 +278,9 @@ func (p *pages) serverState(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// action runs act on the server in the path. htmx gets the new state block,
-// with the failure if act failed, and fires stateEvent; a plain form post
-// is redirected back to the server page.
+// action runs act on the server in the path. htmx gets the new state block, or
+// the list if that is where it was asked for, with the failure if act failed, and
+// fires stateEvent; a plain form post is redirected back to the page.
 func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(r)
@@ -321,7 +299,16 @@ func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64
 			message = actionError(by, verb, err)
 		}
 		if r.Header.Get("HX-Request") != "true" {
-			http.Redirect(w, r, serverURL(id), http.StatusSeeOther)
+			back := serverURL(id)
+			if fromList(r) {
+				back = "/"
+			}
+			http.Redirect(w, r, back, http.StatusSeeOther)
+			return
+		}
+		w.Header().Set("HX-Trigger", stateEvent)
+		if fromList(r) {
+			p.listAfter(w, r, id, message)
 			return
 		}
 		srv, err := p.panel.Server(r.Context(), by, id)
@@ -329,7 +316,6 @@ func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64
 			fail(w, r, p.log, err)
 			return
 		}
-		w.Header().Set("HX-Trigger", stateEvent)
 		p.render(w, r, templates.State(p.state(r, srv, message)))
 	}
 }
@@ -474,6 +460,7 @@ func stateView(by panel.Actor, srv panel.Server, errMessage string) templates.St
 	_, startErr := nodeapi.Transition(srv.State, nodeapi.EventStart)
 	_, stopErr := nodeapi.Transition(srv.State, nodeapi.EventStop)
 	return templates.StateView{
+		Name: "server", Target: "#server-state",
 		Label: string(srv.State), Class: stateClass(srv.State),
 		StateURL: base + "/state?" + url.Values{"shown": {string(srv.State)}}.Encode(), StartURL: base + "/start", StopURL: base + "/stop",
 		Active:   srv.State.Active(),

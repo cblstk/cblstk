@@ -237,7 +237,7 @@ script changed.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 8:
+Commits 1 to 9:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -259,3 +259,6 @@ Commits 1 to 8:
 - **A stopped server's console** says "Not running.", by the state on its bar, and connects by itself once the server starts
 - **The console's sixteen colors** come from fewer tokens: green and blue are both foam, cyan is ember. A color that a server
   picks itself is made lighter if it couldn't be read
+- **The start page** asks for its list every 5 s at `GET /servers/list`. Start and Stop are both there, one of them dimmed, as
+  on a server's page: with one button that changes, a second press would stop what the first one started. They post to
+  `/servers/{id}/start?on=list`, which answers with the list. Why an action failed is said above the list until the next one

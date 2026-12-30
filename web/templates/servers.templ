@@ -2,42 +2,124 @@ package templates
 
 import "strconv"
 
-// ServerList is the start page: the hero and every server.
+// ServerList is the start page: every server, and what there is to know of cblstk
+// itself.
 templ ServerList(page ServerListPage) {
-	@Layout("Cobblestack", nil) {
-		<section class="hero">
-			<h1>cbl<span class="ember">stk</span> <span class="pronunciation">[cobblestack]</span></h1>
-			<p class="ipa">[ˈkɒb.əl.stæk]</p>
-		</section>
+	@Layout("Servers - Cobblestack", nil) {
+		<div class="page-head">
+			<h1>Servers</h1>
+			if page.CanCreate {
+				<a class="button main" href="/servers/new" data-testid="new-server-link">
+					@icon(IconNewServer)
+					New server
+				</a>
+			}
+		</div>
 		if page.NewRelease != nil {
 			@newRelease(*page.NewRelease)
 		}
-		if page.CanCreate {
-			<p><a href="/servers/new" data-testid="new-server-link">New server</a></p>
-		}
-		if len(page.Rows) == 0 {
-			<p data-testid="no-servers">No servers yet.</p>
-		} else {
-			<table class="list" data-testid="server-list">
-				<thead>
-					<tr><th>Server</th><th>State</th><th>Memory</th><th>Port</th></tr>
-				</thead>
-				<tbody>
-					for _, row := range page.Rows {
-						<tr data-testid="server-row">
-							<td class="main"><a href={ templ.URL(row.URL) }>{ row.Name }</a></td>
-							<td data-label="State">@badge(row.StateLabel, row.StateClass)</td>
-							<td data-label="Memory">{ strconv.Itoa(row.MemMB) } MB</td>
-							<td data-label="Port">{ strconv.Itoa(row.Port) }</td>
-						</tr>
-					}
-				</tbody>
-			</table>
-		}
+		@listError("", nil)
+		@Servers(page.List)
 		if page.ReleaseCheck != nil {
 			@releaseCheck(*page.ReleaseCheck)
 		}
 	}
+}
+
+// Servers is the list on the start page. It replaces itself with a fresh copy every
+// 5 s, as often as the sidebar does, and after every action.
+templ Servers(v ServersView) {
+	<div id="server-list" data-testid="server-list" hx-get={ templ.URL(v.URL) } hx-trigger="every 5s" hx-swap="outerHTML">
+		if len(v.Servers) == 0 {
+			<p data-testid="no-servers">{ v.Empty }</p>
+		} else if v.Rows {
+			@serverRows(v)
+		} else {
+			<ul class="cards">
+				for _, s := range v.Servers {
+					<li>
+						@serverCard(s)
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+// ServersAfter is the list after an action, and why that failed, "" if it did not.
+// That has a place of its own, where it stays when the list is replaced.
+templ ServersAfter(v ServersView, failure string) {
+	@Servers(v)
+	@listError(failure, templ.Attributes{"hx-swap-oob": "true"})
+}
+
+templ listError(failure string, more templ.Attributes) {
+	<div id="list-error" role="alert" data-testid="list-error" { more... }>
+		if failure != "" {
+			<p class="error">{ failure }</p>
+		}
+	</div>
+}
+
+templ serverCard(s ServerItem) {
+	<section class="box" data-testid="server-card">
+		<h2>
+			@serverLink(s)
+		</h2>
+		@badge(s.State.Label, s.State.Class)
+		<dl class="details">
+			<dt>Players</dt>
+			<dd data-testid="list-players">{ s.Players }</dd>
+			<dt>Memory</dt>
+			<dd data-testid="list-memory">{ s.Memory }</dd>
+			<dt>Port</dt>
+			<dd>{ strconv.Itoa(s.Port) }</dd>
+		</dl>
+		@stateButtons(s.State)
+	</section>
+}
+
+templ serverRows(v ServersView) {
+	<table class="list packed">
+		<thead>
+			<tr>
+				<th>Server</th>
+				<th>State</th>
+				<th>Players</th>
+				<th>Memory</th>
+				<th>Port</th>
+				if v.Control {
+					<th>Actions</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			for _, s := range v.Servers {
+				<tr data-testid="server-row">
+					<td class="main">
+						@serverLink(s)
+					</td>
+					<td data-label="State">
+						@badge(s.State.Label, s.State.Class)
+					</td>
+					<td data-label="Players" data-testid="list-players">{ s.Players }</td>
+					<td data-label="Memory" data-testid="list-memory">{ s.Memory }</td>
+					<td data-label="Port">{ strconv.Itoa(s.Port) }</td>
+					if v.Control {
+						<td class="actions">
+							@stateButtons(s.State)
+						</td>
+					}
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+// serverLink leads to a server. By its id htmx gives the focus back to it when the
+// list is replaced.
+templ serverLink(s ServerItem) {
+	<a id={ s.State.Name + "-link" } href={ templ.URL(s.URL) } title={ s.Label }>{ s.Label }</a>
 }
 
 // releaseCheck says if cblstk looks for new releases, and changes it.
@@ -82,7 +164,7 @@ templ consoleLayout(title string, s ServerHead) {
 // before what is beside the name, so that they are at the same place on every page.
 templ serverFrame(title string, s ServerHead, head, beside templ.Component) {
 	@Layout(title+" - Cobblestack", head) {
-		<div class="server-head" data-testid="server-head">
+		<div class="page-head" data-testid="server-head">
 			<h1 data-testid="server-name">{ s.Label }</h1>
 			<nav class="tabs server-tabs" aria-label="Pages of this server" data-testid="server-tabs">
 				for _, t := range s.Tabs {
@@ -474,30 +556,35 @@ templ State(s StateView) {
 		if s.Memory != "" {
 			<span class="fact" data-testid="head-memory">Memory <strong>{ s.Memory }</strong></span>
 		}
-		if s.Control {
-			<div class="state-buttons">
-				@stateButton(s.StartURL, "start", "Start", IconStart, s.CanStart)
-				@stateButton(s.StopURL, "stop", "Stop", IconStop, s.CanStop)
-			</div>
-		}
+		@stateButtons(s)
 		if s.Error != "" {
 			<p class="error" role="alert" data-testid="action-error">{ s.Error }</p>
 		}
 	</div>
 }
 
-// stateButton starts or stops a server. The head it is in is replaced every 2 s, and
-// htmx gives the focus back to an element with the same id, unless it is disabled:
+// stateButtons start and stop a server, for who may.
+templ stateButtons(s StateView) {
+	if s.Control {
+		<div class="state-buttons">
+			@stateButton(s, s.StartURL, "start", "Start", IconStart, s.CanStart)
+			@stateButton(s, s.StopURL, "stop", "Stop", IconStop, s.CanStop)
+		</div>
+	}
+}
+
+// stateButton starts or stops a server. What it is in is replaced every few seconds,
+// and htmx gives the focus back to an element with the same id, unless it is disabled:
 // so a button that can't be used only says so, and sends nothing.
-templ stateButton(url, name, label string, glyph Icon, can bool) {
-	<form method="post" action={ templ.URL(url) } hx-post={ templ.URL(url) } hx-target="#server-state" hx-swap="outerHTML">
+templ stateButton(s StateView, url, name, label string, glyph Icon, can bool) {
+	<form method="post" action={ templ.URL(url) } hx-post={ templ.URL(url) } hx-target={ s.Target } hx-swap="outerHTML">
 		if can {
-			<button type="submit" id={ "server-" + name } class="main" data-testid={ name }>
+			<button type="submit" id={ s.Name + "-" + name } class="main" data-testid={ name }>
 				@icon(glyph)
 				{ label }
 			</button>
 		} else {
-			<button type="button" id={ "server-" + name } aria-disabled="true" data-testid={ name }>
+			<button type="button" id={ s.Name + "-" + name } aria-disabled="true" data-testid={ name }>
 				@icon(glyph)
 				{ label }
 			</button>
