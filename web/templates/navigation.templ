@@ -8,6 +8,7 @@ templ navigation(s Navigation) {
 	@statusLine(s)
 	@picker(s)
 	@shortcuts(s.Keys)
+	<div id="pressed" class="pressed" aria-hidden="true" data-testid="pressed"></div>
 	if s.Actions != nil {
 		@actions(*s.Actions)
 	}

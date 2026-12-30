@@ -47,6 +47,42 @@
 		return held ? held + key.toUpperCase() : key;
 	};
 
+	// The last three keys, or several that belong together, that did something here or began
+	// it. They are in their box for two seconds, also on the page that they led to. Nothing
+	// that is typed in a field gets here.
+	const pressed = document.getElementById("pressed");
+	const kept = "keys-pressed"; // in the session's storage, from one page to the next
+	let latest = [];
+	let until = 0;
+	let hiding = 0; // the timer
+	const draw = () => {
+		clearTimeout(hiding);
+		const left = until - Date.now();
+		if (left > 0) {
+			hiding = setTimeout(draw, left);
+		} else {
+			latest = [];
+		}
+		pressed.replaceChildren(...latest.map((keys) => Object.assign(document.createElement("kbd"), { textContent: keys })));
+	};
+	const show = (keys) => {
+		const goesOn = latest.length > 0 && keys.startsWith(latest.at(-1) + " ");
+		latest = [...(goesOn ? latest.slice(0, -1) : latest), keys].slice(-3);
+		until = Date.now() + 2000;
+		draw();
+	};
+	try {
+		const before = JSON.parse(sessionStorage.getItem(kept));
+		sessionStorage.removeItem(kept);
+		if (before) {
+			({ latest, until } = before);
+			draw();
+		}
+		addEventListener("pagehide", () => latest.length && sessionStorage.setItem(kept, JSON.stringify({ latest, until })));
+	} catch {
+		// The storage is blocked: they are gone with the page.
+	}
+
 	// The keys of the page are those in the data-press of its buttons, links and fields, such
 	// as "Space f, Ctrl+K". So there are none for what this user or this page doesn't have. Of
 	// several with the same one, the last that is shown counts: the page's own comes after
@@ -56,6 +92,9 @@
 	const press = (keys) => {
 		const all = buttons().filter((button) => keysOf(button).includes(keys));
 		const button = all.findLast((one) => one.checkVisibility()) ?? all.at(-1);
+		if (button?.ariaDisabled === "true") {
+			return false; // such as Start while the server runs
+		}
 		if (button?.matches("input")) {
 			if (tree.matches(":popover-open")) {
 				tree.hidePopover(); // on a phone it is over the page
@@ -329,6 +368,7 @@
 		const typing = target.closest(fields) !== null;
 		if (key === "Escape" && target.matches(entered)) {
 			enter(windowOf(target));
+			show(key);
 			event.preventDefault();
 			return;
 		}
@@ -345,6 +385,7 @@
 		first = { key: "", at: 0 };
 		const both = before && timeStamp - at < 1000 ? `${before} ${key}` : "";
 		if (both && (press(both) || goByKeys(both, target) || act(both, target))) {
+			show(both);
 			event.preventDefault();
 			if (both === "Space e" && tree.checkVisibility()) {
 				toTree();
@@ -359,7 +400,9 @@
 			return true;
 		};
 		const alone = () => (tree.contains(target) && walk(key, target)) || press(key) || (!typing && act(key, target));
-		if (begins(both) || alone() || begins(key)) {
+		const did = begins(both) ? both : alone() || begins(key) ? key : "";
+		if (did) {
+			show(did);
 			event.preventDefault(); // Space would scroll the page, too
 		}
 	}, true);
@@ -431,8 +474,12 @@
 		const back = () => filter.focus();
 		const own = target === filter ? { Escape: toList } : { j: to(1), k: to(-1), i: back, "/": back };
 		const keys = keysAreOff() ? {} : { "Ctrl+J": to(1), "Ctrl+K": to(-1), ...own };
-		const does = { ...both, ...keys }[nameOf(event)];
+		const name = nameOf(event);
+		const does = { ...both, ...keys }[name];
 		if (does) {
+			if (!keysAreOff()) {
+				show({ ArrowDown: "\u2193", ArrowUp: "\u2191" }[name] ?? name);
+			}
 			event.preventDefault();
 			does();
 		}

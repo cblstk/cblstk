@@ -415,3 +415,18 @@ func TestKeys_ByState(t *testing.T) {
 		}
 	}
 }
+
+// TestKeysPressed checks the box that navigation.js shows the pressed keys in: every page of
+// a logged-in user has an empty one, which screen readers don't hear, and no page before that.
+func TestKeysPressed(t *testing.T) {
+	for _, path := range everyPage {
+		box := byTestID(open(t, wholePanel(), path), "pressed")
+		if len(box) != 1 || attr(box[0], "aria-hidden") != "true" || spoken(box[0]) != "" {
+			t.Errorf("%s: %d boxes, or one that isn't empty and hidden from screen readers", path, len(box))
+		}
+	}
+	rec, _ := request(panelHandler(wholePanel()), http.MethodGet, "/login", "", nil, nil)
+	if doc := parse(t, rec.Body); rec.Code != http.StatusOK || len(byTestID(doc, "pressed")) != 0 {
+		t.Errorf("the login page: status %d, or it has the box", rec.Code)
+	}
+}

@@ -696,6 +696,8 @@ templ stopByKey(can bool) {
 		data-press={ KeyStop }
 		if can {
 			popovertarget="stop"
+		} else {
+			aria-disabled="true"
 		}
 	>
 		@icon(IconStop)
