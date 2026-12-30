@@ -1,4 +1,4 @@
-# Restyle - the look of cblstk.dev, a sidebar, and tabs on a server's page
+# Restyle - the look of cblstk.dev, a tree of servers, and tabs on a server's page
 
 Approved by the maintainer on 2026-12-29, who also made the decisions below.
 One branch (`restyle`) and one release, **v0.10.0**.
@@ -22,12 +22,18 @@ from elsewhere is an icon font. AGENTS.md names Alpine.js, but the panel has nev
 JavaScript, and AGENTS.md is corrected.
 
 ## Decisions (by the maintainer)
-**Navigation**
-1. **The sidebar** has all servers with their state, "New server", the admin pages, the account, logging out and the
-   theme button. The open server unfolds and shows its tabs
-2. **On a desktop it collapses** to about 80 pixels, with small text below the icons. Remembered per browser
-3. **On a phone** a menu button opens it over the page. The tabs are also above the page there
-4. **More than 8 servers:** its list scrolls and gets a filter, and the start page has rows instead of cards
+**Navigation.** Decided anew on 2026-12-30, after commit 12, in the style of Neovim: a tree as in neo-tree, a status line, and
+a server list as in Telescope. Before, it was a sidebar that folded to 80 pixels, with a bar on top on a phone; commits
+5 to 12 were built with that. "The navigation" below has the details
+
+1. **The tree** on the left has every server with its state, "new server", the admin pages, and the account with the theme and
+   logging out. Servers, admin and account are folders; a server's folder has its tabs, and the current one is unfolded
+2. **The status line** at the bottom has cblstk, the current server, "hide tree", how many servers run, and the user.
+   With the tree hidden, the tabs are above the page. Remembered per browser
+3. **On a phone** the line has cblstk, the current server and Menu, which opens the tree over the page. There is no bar on
+   top, and the tabs are always above the page
+4. **The server list** opens above the line, from the current server's name or by a key, and has a filter. With more than
+   8 servers the start page has rows instead of cards
 
 **A server's page**
 
@@ -45,7 +51,7 @@ JavaScript, and AGENTS.md is corrected.
 11. **Theme:** auto, light or dark, auto at first. Kept per browser, as "per user" would need the database. The console is
     always dark
 12. **Login** is a box in the middle, below the name and its pronunciation, which leave the start page. **Error pages** stand
-    alone, without the sidebar, with a way back
+    alone, without the navigation, with a way back
 13. **brand.md follows the landing page** where they differ: its light colors, its greys for text, `/ˈkɒb.əl.stæk/`
 
 **Fixes that come along**
@@ -81,8 +87,8 @@ role on the server), as decided in internal/panel.
 | Other page | Address | Change |
 |---|---|---|
 | Servers | `/` | cards or rows, with players, memory and Start or Stop; the notice of a new release and its switch stay |
-| New server, from a modpack | `/servers/new`, its modpack pages | boxes; "New server" is current in the sidebar |
-| Users | `/admin/users` | the three links to other admin pages move to the sidebar |
+| New server, from a modpack | `/servers/new`, its modpack pages | boxes; "new server" is current in the tree |
+| Users | `/admin/users` | the three links to other admin pages move to the tree |
 | Login providers, Alerts | `/admin/providers`, `/admin/alerts` | one box for each that is set up, then the forms to add one |
 | Off-site backups | `/admin/offsite` | `?storage=s3`, `sftp` or `webdav` picks the one form shown; says that a new storage replaces the old |
 | Older copies | `/admin/offsite/older` | below Off-site backups |
@@ -117,16 +123,47 @@ typed, no JavaScript.
 - **Large screens:** the page is at most about 110rem wide, forms about 40rem. The console and lists take the width there is
 
 ## How it works
-**Layout and sidebar**
-- `Layout` gets a view of the sidebar, built in Go for whole pages only: no query for blocks, images or downloads. It uses
-  `panel.Servers`, so it lists exactly the servers that the user has a role on. If that fails, the page still shows and
-  the sidebar says so
-- The states in it are fetched every 5 s from a new `GET /servers/states`, which answers with one small element for each
-  server
-- The menu on a phone is the same `<nav>`, opened as a popover: that works without JavaScript, closes with Escape and gives the
-  focus back
-- `theme.js` is loaded in the head without `defer`, and sets the theme and the collapsed sidebar before the first paint. With
+**The navigation**
+- `Layout` gets one view for the tree, the line and the server list, built in Go for whole pages only: no query for blocks,
+  images or downloads. It uses `panel.Servers`, so it has exactly the servers that the user has a role on. If that fails,
+  the page still shows, the tree and the list say so, and the line has no count
+- **States:** one `GET /servers/states` every 5 s answers with small elements for the tree, the line, the list and the count.
+  The address names the current server, as the line shows that one
+- **The tree** is 13rem wide and scrolls as a whole, with the current row in sight. A click on a server's name opens its
+  Overview; the arrow beside it, a `<details>`, only unfolds it. The current server is unfolded, and so are admin and
+  account on their pages; nothing else is remembered. About 17 characters of a name fit, the whole one is in `title`
+- **The line** is 30 pixels high, and 44 on a phone or a touch screen. "cblstk" is a link to the start page, and underlined there;
+  the user's name is a link to the account. Without a current server it says "Servers", without a state. On a phone the
+  user's name is beside "account" in the tree instead
+- **It covers nothing:** the page ends above it, a focused field stops above it (`scroll-padding`), and the console's height
+  leaves room for it
+- **The server list** is 28rem wide, so that a name of 32 characters fits, and has each state in words. It scrolls, the filter
+  stays below it. The filter has the focus once it opens, but not on a touch screen, where that would bring up the
+  keyboard. Typing filters, the arrows move, Enter opens the row with `>`, Escape closes
+- **On a phone** the tree is the same `<nav>`, opened as a popover, as the server list is one everywhere: that works without
+  JavaScript, closes with Escape and gives the focus back
+- **Text on ember:** the line has `--base` on `--ember`, as `--accent` is too bright for that in light (4.46, 4.5 is needed)
+- `theme.js` is loaded in the head without `defer`, and sets the theme and the hidden tree before the first paint. With
   storage blocked, both work until the page is left
+- **Without JavaScript** the links, the folders, the server list and Menu work. Hiding the tree, the theme, the filter and the
+  keys aren't offered, and the states stay as they were when the page was loaded
+
+**Keys.** Decided on 2026-12-30:
+
+| Key | What it does |
+|---|---|
+| `Space f`, `Ctrl+K` (`Cmd+K` on a Mac) | opens the server list |
+| `Space e` | hides or shows the tree |
+| `g o`, `g c`, `g f`, `g m`, `g b`, `g s` | Overview, Console, Files, Mods (or Plugins, Data packs), Backups, Settings |
+| `j`, `k`, `h`, `l` | in the tree: down, up, fold, unfold |
+| `Ctrl+J`, `Ctrl+K`, arrows | in the server list: down, up |
+| `?` | opens the list of keys |
+
+- In a field, the editor or the console only `Ctrl+K` does something. Space still presses a button that has the focus
+- A `g` key follows a link that is on the page, so it offers no more than the user's role does
+- The first key of two is forgotten after a second. On a keyboard layout without Latin letters the key's position counts
+- "Keys" in the account folder turns all of them off, `Ctrl+K` too, per browser. The arrows, Enter and Escape in the server
+  list stay. "Shortcuts" beside it opens the same window as `?`, which is made from the keys that the page has
 
 **The head of a server's page** is today's state block with players and memory, still fetched every 2 s. Its buttons get
 ids: without them, htmx drops the keyboard focus at every refresh.
@@ -177,6 +214,21 @@ compares them with the list the subset was made from.
 10. `feat(web)`: asking first, everywhere in decision 14
 11. `feat(web)`: Backups, with the schedule and copying
 12. `feat(web)`: the four parts of Settings
+
+**The new navigation** (decided on 2026-12-30; with letters, so that the later numbers stay)
+
+12a. `refactor(web)`: the sidebar's code is called navigation; nothing visible changes\
+12b. `feat(web)`: the status line, hiding the tree, Menu on a phone. The 80 pixels and the bar on top go\
+12c. `feat(web)`: the server list, with its filter\
+12d. `feat(web)`: the tree, with its folders\
+12e. `feat(web)`: `Space f`, `Ctrl+K` and `Space e`, and turning the keys off\
+12f. `feat(web)`: the `g` keys, and `j k h l` in the tree\
+12g. `feat(web)`: the window with the list of keys
+
+**Stop here** too: show it in both themes, on a desktop and on a phone, and wait for the maintainer's OK.
+
+**The other pages, continued**
+
 13. `feat(web)`: Mods, project pages, updates and Modpack; selecting all
 14. `feat(web)`: Files, and the editor with its warning
 15. `feat(web)`: New server, also from a modpack
@@ -192,35 +244,42 @@ compares them with the list the subset was made from.
 22. `style(web)`: what no page uses any more goes from the stylesheet
 23. `docs`: README with screenshots, the roadmap, CHANGELOG.md, design.md; then the checks; **v0.10.0**
 
-Good places to start a new session: after 1, 7, 12, 18 and 21.
+Good places to start a new session: after 1, 7, 12, 12d, 12g, 18 and 21.
 
 ## Tests
 - **Tabs:** each address as admin, owner, operator, viewer and without a role: 200, 403 or 404, and the tabs that are linked.
   Every form answers with its own tab, also when it is refused
 - **Old addresses:** the WebSocket and the page on `/console`, block and page on `/backups`, the redirect of `?upgrade=show`
 - **Settings:** the sleep form leaves the schedule alone and the other way round; a refused value comes back as typed
-- **Sidebar:** only the user's own servers; no admin links for others; 0, 1, 8 and 9 servers; a failed lookup
+- **Navigation:** in the tree, the line, the list and the answer with the states only the user's own servers; no admin links
+  for others; 0, 1, 9 and 30 servers; names of 32 characters; a failed lookup; one current page at most, though every
+  server's tabs are in the tree
+- **Keys:** each role has those of its own tabs, and the window lists exactly the keys that the page has
 - **Asking first:** each action in decision 14 has its question in the page
 - **Errors:** a page for a browser, text for htmx, `fetch` and images; the same answer for a missing server and one without a
   role; no cause in it
 - **Static files:** a year for fonts, 304 for an ETag that fits, new content after a change; the font's checksum
-- **Looks that can be tested:** the contrast of every pair of text and background token, computed from the stylesheet; no hex
-  value and no `style` with a color in a template; every icon beside text and hidden
+- **Looks that can be tested:** the contrast of every pair of text and background token, computed from the stylesheet, and of
+  the text on ember; no hex value and no `style` with a color in a template; every icon beside text and hidden
 - **The CSP** is byte for byte today's
 
-**In a browser** (Chromium, driven by a script outside the repository), after commits 7, 18 and 21: every page, dark and
+**In a browser** (Chromium, driven by a script outside the repository), after commits 7, 12g, 18 and 21: every page, dark and
 light, at 320, 768, 1280 and 2560 pixels, as admin and as viewer, and the server pages as operator and owner too:
 - nothing scrolls sideways; no error in the browser's console; no request to another host
 - a server name of 32 characters, 500 files, 30 servers, an empty panel
 - all of a daily round by keyboard alone, with visible focus that stays through the refreshes
 - without JavaScript: navigation, start and stop, backups, settings, asking first
+- the navigation also at 390 pixels, with storage blocked, and when a phone is turned while Menu is open; no focused field
+  behind the line
+- the keys: none in a field, the editor or the console; off after a reload; a Cyrillic layout
 - reduced motion; the panel stopped while a page is open; a session that has ended
-- Firefox for the pages that use popovers, `<details>` and the sidebar
+- Firefox for the pages that use popovers and `<details>`, which the navigation does on every page
 
 **Before asking to push:** `make check`, crapper and dryer on the changed Go files, mutator only if the maintainer says so,
 `/security-review` and `/insecure-defaults:audit` (the handlers' role checks and error answers change), `shellcheck` if a
 script changed.
-**On the Pi, by the maintainer**, pulled and compiled there: a daily round on a desktop and on a phone, behind the proxy.
+**On the Pi, by the maintainer**, pulled and compiled there: a daily round on a desktop and on a phone, behind the proxy;
+the server list's filter with the phone's keyboard open.
 
 ## With the release
 - README: screenshots of the start page, Overview, Mods and Backups, dark and light, with demo data only
@@ -237,7 +296,7 @@ script changed.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12:
+Commits 1 to 12. The navigation in them is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page

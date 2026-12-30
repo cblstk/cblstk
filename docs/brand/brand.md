@@ -4,7 +4,7 @@
 - Product: cblstk [cobblestack], written lowercase; full name "Cobblestack" in titles/meta
 - Binary: cblstk; domain: cblstk.dev
 - Hero: `cblstk [cobblestack]`, IPA /ˈkɒb.əl.stæk/ below in smaller, dimmer text
-- "stk" is always rendered in ember
+- "stk" is always rendered in ember, but for the word on an ember ground, as in the panel's status line: there it has one color
 
 ## Typography
 - JetBrains Mono everywhere (self-hosted woff2, no Google Fonts at runtime)
@@ -45,6 +45,17 @@ These pass AA (4.5) as small text on all three backgrounds, in both themes:
 ## Server states
 - running: foam. starting and stopping: gold. crashed: love. stopped and sleeping: the color of secondary text
 - State must also be shown as text and by the shape of its icon, never by color alone
+- The panel's tree and status line have no room for the text: there the shape and the color show it, with the name in the
+	tooltip and for screen readers. The server list, the start page and the server's own page have it as text
+
+## Navigation of the panel
+In the style of Neovim (decided on 2026-12-30):
+- A tree on the left, as in neo-tree: servers, admin and account are folders, with thin lines to what is in them. A
+	server has the mark of its state and its tabs have ember icons; admin and account are iris
+- A status line at the bottom, on `--surface`: "cblstk" on ember, the current server on `--overlay`, with slanted ends
+- The server list, as in Telescope: a box with an ember border and its title in it, `>` before the row that Enter opens, and
+	the filter at the bottom
+- Text on ember is `--base` on `--ember`, never on `--accent`, which is too bright for it in light
 
 ## Logo
 - Three stacked slabs, top slab in ember (the "awake" server)
