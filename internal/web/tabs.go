@@ -13,6 +13,7 @@ import (
 type serverTab struct {
 	label string
 	icon  templates.Icon
+	key   string
 	page  string   // its address, below the server's
 	parts []string // the first words of the addresses that belong to it
 	from  panel.Role
@@ -21,16 +22,17 @@ type serverTab struct {
 // serverTabList has every tab, in order. The label of the one for content is what
 // the server mainly takes.
 var serverTabList = []serverTab{
-	{label: "Overview", icon: templates.IconOverview, page: "", parts: []string{""}, from: panel.RoleViewer},
-	{label: "Console", icon: templates.IconConsole, page: "/console", parts: []string{"console"}, from: panel.RoleViewer},
-	{label: "Files", icon: templates.IconFiles, page: "/files", parts: []string{"files"}, from: panel.RoleOwner},
-	{label: "", icon: templates.IconMods, page: "/content", parts: []string{"content", "modpack"}, from: panel.RoleOwner},
-	{label: "Backups", icon: templates.IconBackups, page: "/backups", parts: []string{"backups"}, from: panel.RoleOperator},
-	{label: "Settings", icon: templates.IconSettings, page: "/properties", parts: []string{"properties", "settings", "edit", "install", "access", "delete"}, from: panel.RoleOwner},
+	{label: "Overview", icon: templates.IconOverview, key: "g o", page: "", parts: []string{""}, from: panel.RoleViewer},
+	{label: "Console", icon: templates.IconConsole, key: "g c", page: "/console", parts: []string{"console"}, from: panel.RoleViewer},
+	{label: "Files", icon: templates.IconFiles, key: "g f", page: "/files", parts: []string{"files"}, from: panel.RoleOwner},
+	{label: "", icon: templates.IconMods, key: "g m", page: "/content", parts: []string{"content", "modpack"}, from: panel.RoleOwner},
+	{label: "Backups", icon: templates.IconBackups, key: "g b", page: "/backups", parts: []string{"backups"}, from: panel.RoleOperator},
+	{label: "Settings", icon: templates.IconSettings, key: "g s", page: "/properties", parts: []string{"properties", "settings", "edit", "install", "access", "delete"}, from: panel.RoleOwner},
 }
 
 // serverTabs are the tabs of srv that by may open. If the page at path is srv's, it is
-// on one of them. A tab that is left out is only not offered: its page refuses by itself.
+// on one of them, and keys lead to all. A tab that is left out is only not offered: its
+// page refuses by itself.
 func serverTabs(by panel.Actor, srv panel.Server, path string) []templates.Place {
 	base := serverURL(srv.ID)
 	var list []templates.Place
@@ -42,7 +44,9 @@ func serverTabs(by panel.Actor, srv panel.Server, path string) []templates.Place
 			continue
 		}
 		p := place(base+t.page, t.label, t.icon)
-		p.Current = within(path, base) && slices.Contains(t.parts, partOf(path, base))
+		if within(path, base) {
+			p.Key, p.Current = t.key, slices.Contains(t.parts, partOf(path, base))
+		}
 		list = append(list, p)
 	}
 	return list

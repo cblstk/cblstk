@@ -1,11 +1,15 @@
 package web
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"golang.org/x/net/html"
+
+	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
 
 // keysOf are the keys that a page has, with what each presses: navigation.js reads the
@@ -55,5 +59,45 @@ func TestKeysButton(t *testing.T) {
 	}
 	if words := spoken(found[0]); !strings.Contains(words, "Keys: on") || !strings.Contains(words, "Keys: off") {
 		t.Errorf("it says %q, want both words, of which the stylesheet shows one", words)
+	}
+}
+
+// TestKeys_OfTheTabs checks that the g keys lead to the tabs of the server that the page is
+// about, and only to those that its user may open.
+func TestKeys_OfTheTabs(t *testing.T) {
+	viewer := []string{"g o /servers/1", "g c /servers/1/console"}
+	operator := append(slices.Clone(viewer), "g b /servers/1/backups")
+	owner := append(slices.Clone(operator), "g f /servers/1/files", "g m /servers/1/content", "g s /servers/1/properties")
+	for _, tt := range []struct {
+		name, token, path string
+		role              panel.Role
+		want              []string
+	}{
+		{"admin", goodToken, "/servers/1", "", owner},
+		{"owner", bobToken, "/servers/1/files", panel.RoleOwner, owner},
+		{"operator", bobToken, "/servers/1/console", panel.RoleOperator, operator},
+		{"viewer", bobToken, "/servers/1", panel.RoleViewer, viewer},
+		{"no server's page", goodToken, "/account", "", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := wholePanel()
+			p.servers[0].Role = tt.role
+			p.servers = append(p.servers, panel.Server{ID: 11, Name: "eleven", State: nodeapi.StateStopped, Role: panel.RoleOwner})
+			rec, _ := serveAs(tt.token, p, http.MethodGet, tt.path, false)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: status %d", tt.path, rec.Code)
+			}
+			var got []string
+			for key, on := range keysOf(t, parse(t, rec.Body)) {
+				if strings.HasPrefix(key, "g ") {
+					for _, link := range on {
+						got = append(got, key+" "+attr(link, "href"))
+					}
+				}
+			}
+			if slices.Sort(got); !slices.Equal(got, slices.Sorted(slices.Values(tt.want))) {
+				t.Errorf("keys lead to %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

@@ -46,6 +46,30 @@
 		button?.click();
 		return button !== undefined;
 	};
+	// In the tree, j and k go to the row below and above, h folds a folder and l unfolds it.
+	// A server is one row: its arrow, which only the Tab key gets to, counts as its name.
+	const treeRows = () => [...tree.querySelectorAll("a, button, summary:not(.servers *)")].filter((row) => row.checkVisibility());
+	const folderOf = (row) => (row.matches(".server") ? row.nextElementSibling : row.closest("details"));
+	const nameOfFolder = (folder) => folder.parentElement.querySelector(":scope > .server") ?? folder.firstElementChild;
+	const walk = (key, target) => {
+		const folder = folderOf(target);
+		const all = treeRows();
+		const at = all.indexOf(target.matches(".servers summary") ? nameOfFolder(folder) : target);
+		const fold = () => {
+			if (folder?.open) {
+				folder.open = false;
+				nameOfFolder(folder).focus();
+			}
+		};
+		const act = { j: () => all[at + 1]?.focus(), k: () => all[at - 1]?.focus(), h: fold, l: () => folder?.setAttribute("open", "") }[key];
+		act?.();
+		return act !== undefined;
+	};
+	const toTree = () => {
+		const all = treeRows();
+		(all.find((row) => row.hasAttribute("aria-current")) ?? all[0]).focus();
+	};
+
 	const isFirst = (key) => buttons().some((button) => keysOf(button).some((keys) => keys.startsWith(key + " ")));
 
 	// On a Mac, Ctrl+K deletes the rest of a line in a field.
@@ -66,7 +90,13 @@
 		}
 		const { key: before, at } = first;
 		first = { key: "", at: 0 };
-		if ((before && timeStamp - at < 1000 && press(`${before} ${key}`)) || press(key)) {
+		const both = before && timeStamp - at < 1000 ? `${before} ${key}` : "";
+		if (both && press(both)) {
+			event.preventDefault();
+			if (both === "Space e" && tree.checkVisibility()) {
+				toTree();
+			}
+		} else if (press(key) || (tree.contains(target) && walk(key, target))) {
 			event.preventDefault();
 		} else if (isFirst(key)) {
 			first = { key, at: timeStamp };

@@ -156,7 +156,13 @@ templ stateMark(id, testID string, s NavState, more templ.Attributes) {
 }
 
 templ place(p Place) {
-	<a href={ templ.URL(p.URL) } { current(p.Tab)... }>
+	<a
+		href={ templ.URL(p.URL) }
+		if p.Key != "" {
+			data-press={ p.Key }
+		}
+		{ current(p.Tab)... }
+	>
 		@icon(p.Icon)
 		<span>{ p.Label }</span>
 	</a>

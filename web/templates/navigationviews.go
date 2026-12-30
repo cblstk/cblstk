@@ -24,6 +24,7 @@ func current(t Tab) templ.Attributes {
 type Place struct {
 	Tab
 	Icon Icon
+	Key  string // what opens it, such as "g o", if anything does
 }
 
 // Navigation is what is around every page of a logged-in user: where they can go.
