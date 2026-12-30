@@ -309,6 +309,9 @@ Commits 1 to 12g. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
 - **The tree** calls the off-site page "Off-site", as 13rem have no room for more. Theme and "Log out" have their icons too.
   "Servers" is no longer in it: "cblstk" in the line leads to the start page. The arrow of a server is a button beside the
   link, called "Pages of" and the server's name for screen readers
+- **The tree's rows** have three columns since 2026-12-30: the arrow, the mark or icon, and the name. So all names on the top level
+  start at the same place, also those of admin and account, which have an icon too. What is in a folder is 10 pixels
+  further in, the lines come from the middle of the arrow, and there is a little space around "new server" and the folders
 - **The server list** starts at the current server, or at the first one. Typing moves `>` to the first server that fits, and
   the arrows go round at the ends. Its filter has the focus all the time: a screen reader hears the rows as its options.
   What it does is in `navigation.js`, which the keys will join; `theme.js` only sets the theme and the hidden tree

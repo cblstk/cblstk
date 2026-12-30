@@ -30,12 +30,18 @@ templ navigation(s Navigation) {
 		}
 		if len(s.Admin) > 0 {
 			<details class="admin" open?={ s.AdminOpen }>
-				<summary>admin</summary>
+				<summary>
+					@icon(IconAdmin)
+					admin
+				</summary>
 				@branch("Admin", s.Admin)
 			</details>
 		}
 		<details class="admin" open?={ s.Account.Current } data-testid="account">
-			<summary>account <span class="username">{ s.Username }</span></summary>
+			<summary>
+				@icon(IconAccount)
+				account <span class="username">{ s.Username }</span>
+			</summary>
 			<ul class="branch" aria-label="Account">
 				<li>
 					@place(s.Account)
