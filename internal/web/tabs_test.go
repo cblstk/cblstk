@@ -173,11 +173,11 @@ func TestFormsAnswerWithTheirTab(t *testing.T) {
 		want       string // on the page
 		tab        string
 	}{
-		{name: "back up", path: "backups", want: `data-testid="backup-notice"`, tab: "Backups"},
+		{name: "back up", path: "backups", want: `data-testid="backup-now"`, tab: "Backups"},
 		{name: "back up, refused", path: "backups", break_: func(p *fakePanel) { p.backupErr = nodeapi.ErrBusy }, want: `data-testid="backup-error"`, tab: "Backups"},
 		{name: "restore", path: "backups/" + backup + "/restore", want: `data-testid="restore-confirm"`, tab: "Backups"},
 		{name: "delete a copy", path: "copies/" + backup + "/delete", want: `data-testid="backup-notice"`, tab: "Backups"},
-		{name: "copying", path: "offsite", form: url.Values{"on": {"true"}}, want: `data-testid="schedule-notice"`, tab: "Backups"},
+		{name: "copying", path: "offsite", form: url.Values{"on": {"true"}}, want: `data-testid="copying-notice"`, tab: "Backups"},
 		{name: "schedule", path: "settings", form: url.Values{"backup_every_h": {"6"}, "backup_keep": {"3"}}, want: `data-testid="schedule-notice"`, tab: "Backups"},
 		{name: "schedule, refused", path: "settings", form: url.Values{"backup_every_h": {"x"}}, want: `data-testid="schedule-problem"`, tab: "Backups"},
 		{name: "sleep", path: "settings", form: url.Values{"sleep_after_min": {"6"}}, want: `data-testid="sleep-notice"`, tab: "Settings"},

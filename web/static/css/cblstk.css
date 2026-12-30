@@ -274,6 +274,19 @@ button:is(:disabled, [aria-disabled="true"]) {
 	margin-bottom: 0;
 }
 
+/* Boxes beside each other, where there is room */
+.boxes {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+	gap: 1.5rem;
+	max-width: 81.5rem;
+	margin-top: 1.5rem;
+}
+
+.boxes > .box {
+	margin: 0;
+}
+
 /* Notices: what was done, what to watch out for, what failed */
 .notice,
 .error {

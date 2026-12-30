@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
 	"time"
+
+	"golang.org/x/net/html"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
@@ -235,6 +239,104 @@ func backupRequest(p *fakePanel, token, method, path string, form url.Values, ht
 	return rec.Result(), rec.Body.String(), logs
 }
 
+// TestBackupsTab checks which boxes each kind of user has on the tab.
+func TestBackupsTab(t *testing.T) {
+	list, schedule, copying := "Backups", "Schedule", "Off-site copies"
+	for _, tt := range []struct {
+		name    string
+		role    panel.Role
+		storage bool
+		want    []string
+	}{
+		{"operator", panel.RoleOperator, true, []string{list}},
+		{"owner", panel.RoleOwner, true, []string{list, schedule, copying}},
+		{"owner without a storage", panel.RoleOwner, false, []string{list, schedule}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := fabricPanel(tt.role)
+			p.copies.On = tt.storage
+			rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/backups", false)
+			var got []string
+			for _, box := range find(parse(t, rec.Body), func(n *html.Node) bool { return hasClass(n, "box") }) {
+				got = append(got, spoken(find(box, func(n *html.Node) bool { return n.Data == "h2" })[0]))
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("boxes %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestBackupsTab_Notices checks that what a change did is said once, in its own box: a
+// task that was started is said by the line about it.
+func TestBackupsTab_Notices(t *testing.T) {
+	for _, tt := range []struct {
+		path string
+		form url.Values
+		want map[string]string // each notice there is
+	}{
+		{"backups", nil, map[string]string{"backup-task": "Backing up..."}},
+		{"backups/" + manualName.String() + "/restore", url.Values{"confirm": {"yes"}}, map[string]string{"backup-task": "Backing up..."}},
+		{"offsite", url.Values{"on": {"false"}}, map[string]string{"backup-task": "Backing up...", "copying-notice": "Backups of this server are no longer copied off-site. The copies that are there stay."}},
+		{"settings", url.Values{"backup_every_h": {"6"}, "backup_keep": {"3"}}, map[string]string{"backup-task": "Backing up...", "schedule-notice": "Saved."}},
+	} {
+		p := fabricPanel("")
+		p.copies.On, p.backups = true, twoBackups()
+		p.backups.Task = nodeapi.TaskBackup // as the node says at once
+		rec, _ := request(panelHandler(p), http.MethodPost, "/servers/1/"+tt.path, goodToken, tt.form, nil)
+		got := map[string]string{}
+		for _, n := range find(parse(t, rec.Body), func(n *html.Node) bool { return attr(n, "role") == "status" }) {
+			got[attr(n, "data-testid")] = spoken(n)
+		}
+		if !maps.Equal(got, tt.want) {
+			t.Errorf("%s: says %q, want %q", tt.path, got, tt.want)
+		}
+	}
+}
+
+// TestBackups_KeepFocus checks that what can have the keyboard's focus in the block has
+// an id of its own, by which htmx gives it back after a refresh, and that a button that
+// can't be used right now is not disabled, which would lose it.
+func TestBackups_KeepFocus(t *testing.T) {
+	for _, task := range []nodeapi.Task{nodeapi.TaskNone, nodeapi.TaskBackup} {
+		p := copiedPanel()
+		p.servers[1].State, p.backups.Task = nodeapi.StateStopped, task
+		rec, _ := serve(p, http.MethodGet, "/servers/2/backups", true)
+		body := rec.Body.String()
+		ids := map[string]bool{}
+		for _, n := range find(parse(t, strings.NewReader(body)), func(n *html.Node) bool { return slices.Contains([]string{"a", "button", "summary"}, n.Data) }) {
+			if id := attr(n, "id"); id == "" || ids[id] {
+				t.Errorf("%q has the id %q, which is none or not its own", spoken(n), id)
+			}
+			ids[attr(n, "id")] = true
+			if slices.ContainsFunc(n.Attr, func(a html.Attribute) bool { return a.Key == "disabled" }) {
+				t.Errorf("%q is disabled", spoken(n))
+			}
+		}
+		wantButtons(t, body, map[bool]string{true: "Back up now", false: "Back up now (off)"}[task == nodeapi.TaskNone])
+	}
+}
+
+// TestRestoreConfirm_InSight checks that the question before a restore takes the focus:
+// it is above a list that can be long. The focus isn't on the button.
+func TestRestoreConfirm_InSight(t *testing.T) {
+	for _, htmx := range []bool{true, false} {
+		p := fabricPanel("")
+		p.backups = twoBackups()
+		_, body, _ := backupRequest(p, goodToken, http.MethodPost, "/servers/1/backups/"+manualName.String()+"/restore", nil, htmx)
+		asks := byTestID(parse(t, strings.NewReader(body)), "restore-confirm")
+		if len(asks) != 1 {
+			t.Fatalf("%d questions", len(asks))
+		}
+		first := find(asks[0], func(n *html.Node) bool {
+			return slices.ContainsFunc(n.Attr, func(a html.Attribute) bool { return a.Key == "autofocus" })
+		})
+		if len(first) != 1 || first[0].Data != "p" || attr(first[0], "tabindex") != "-1" || !strings.Contains(spoken(first[0]), "?") {
+			t.Errorf("htmx %t: %d elements take the focus, want the question", htmx, len(first))
+		}
+	}
+}
+
 func TestBackupActions(t *testing.T) {
 	confirm := url.Values{"confirm": {"yes"}}
 	tests := []struct {
@@ -245,15 +347,15 @@ func TestBackupActions(t *testing.T) {
 		wantTasks string
 		wantBody  []string
 	}{
-		{name: "back up", path: "/servers/1/backups", htmx: true, wantTasks: "[backup 1]", wantBody: []string{`id="server-backups"`, `data-testid="backup-notice">Backing up.</p>`}},
-		{name: "back up without JavaScript", path: "/servers/1/backups", wantTasks: "[backup 1]", wantBody: []string{"<html", `data-testid="backup-notice">Backing up.</p>`}},
+		{name: "back up", path: "/servers/1/backups", htmx: true, wantTasks: "[backup 1]", wantBody: []string{`id="server-backups"`}},
+		{name: "back up without JavaScript", path: "/servers/1/backups", wantTasks: "[backup 1]", wantBody: []string{"<html", `id="server-backups"`}},
 		{
 			name: "restore asks first", path: "/servers/2/backups/20261215T103000Z-manual/restore", htmx: true, wantTasks: "[]",
 			wantBody: []string{`data-testid="restore-confirm"`, `name="confirm" value="yes"`, `action="/servers/2/backups/20261215T103000Z-manual/restore"`},
 		},
 		{
 			name: "restore, confirmed", path: "/servers/2/backups/20261215T103000Z-manual/restore", form: confirm, htmx: true,
-			wantTasks: "[restore 2 20261215T103000Z-manual]", wantBody: []string{`data-testid="backup-notice">Restoring the backup of 2026-12-15 10:30:00 UTC.</p>`},
+			wantTasks: "[restore 2 20261215T103000Z-manual]", wantBody: []string{`id="server-backups"`},
 		},
 		{
 			name: "delete", path: "/servers/1/backups/20261214T030000Z-auto/delete", htmx: true,

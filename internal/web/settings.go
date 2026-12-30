@@ -77,7 +77,7 @@ func (p *pages) changeSettings(w http.ResponseWriter, r *http.Request) {
 		p.renderSettings(w, r, status, srv, editNote{}, note)
 		return
 	}
-	p.renderBackups(w, r, status, srv, backupNote{}, note)
+	p.renderBackups(w, r, status, srv, backupsNotes{schedule: note})
 }
 
 // settingValue gives each of srv's settings: as typed, or as it is stored.

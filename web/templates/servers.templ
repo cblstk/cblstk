@@ -223,12 +223,18 @@ templ Console(page ConsolePage) {
 	}
 }
 
-// BackupsTab is the tab with the backups, and for owners when they are made.
+// BackupsTab is the tab with the backups, and for owners when they are made and if
+// they are copied.
 templ BackupsTab(page BackupsPage) {
 	@serverLayout("Backups of "+page.Server.Label, page.Server) {
 		@Backups(page.Backups)
 		if page.Schedule != nil {
-			@schedule(*page.Schedule, page.Copying)
+			<div class="boxes">
+				@schedule(*page.Schedule)
+				if page.Copying != nil {
+					@copying(*page.Copying, page.CopyingNotice)
+				}
+			</div>
 		}
 	}
 }
@@ -287,9 +293,8 @@ templ sleep(v SettingsView) {
 	</section>
 }
 
-// schedule is the form for when a server is backed up, and the button that turns
-// copying the backups off-site on and off.
-templ schedule(v SettingsView, copying *SwitchView) {
+// schedule is the form for when a server is backed up.
+templ schedule(v SettingsView) {
 	<section class="settings box" data-testid="backup-schedule">
 		<h2>Schedule</h2>
 		@settingsNotes("schedule", v)
@@ -304,15 +309,24 @@ templ schedule(v SettingsView, copying *SwitchView) {
 			</label>
 			@saveButton()
 		</form>
-		if copying != nil {
-			<form method="post" action={ templ.URL(copying.URL) } data-testid="copying">
-				<p class="hint">{ copying.Text }</p>
-				<button type="submit" name={ copying.Field } value={ copying.Value }>
-					@icon(copying.Icon)
-					{ copying.Button }
-				</button>
-			</form>
+	</section>
+}
+
+// copying turns copying a server's backups off-site on and off.
+templ copying(v SwitchView, notice string) {
+	<section class="settings box" data-testid="copying">
+		<h2>Off-site copies</h2>
+		if notice != "" {
+			<p class="notice" role="status" data-testid="copying-notice">{ notice }</p>
+		} else {
+			<p>{ v.Text }</p>
 		}
+		<form method="post" action={ templ.URL(v.URL) }>
+			<button type="submit" name={ v.Field } value={ v.Value }>
+				@icon(v.Icon)
+				{ v.Button }
+			</button>
+		</form>
 	</section>
 }
 
@@ -352,7 +366,7 @@ templ access(a AccessView) {
 							<td data-label="Role">{ g.Role }</td>
 							<td class="actions">
 								if g.CanRevoke {
-									@ask("Revoke", IconDelete, "Take the role of "+g.Username+" on this server away?") {
+									@ask("", "Revoke", IconDelete, "Take the role of "+g.Username+" on this server away?") {
 										<form method="post" action={ templ.URL(a.RevokeURL) }>
 											<input type="hidden" name="username" value={ g.Username }/>
 											@yes("Revoke the role", IconDelete)
@@ -393,7 +407,7 @@ templ access(a AccessView) {
 templ Backups(v BackupsView) {
 	<section
 		id="server-backups"
-		class="settings box"
+		class="box"
 		data-testid="backups"
 		hx-get={ templ.URL(v.URL) }
 		hx-trigger={ v.Refresh }
@@ -417,84 +431,115 @@ templ Backups(v BackupsView) {
 			}
 		}
 		if v.Confirm != nil {
-			<form method="post" action={ templ.URL(v.Confirm.URL) } hx-post={ templ.URL(v.Confirm.URL) } hx-target="#server-backups" hx-swap="outerHTML" data-testid="restore-confirm">
-				<p>Replace the world with the { v.Confirm.What }? Everything saved since then is lost.</p>
-				<input type="hidden" name="confirm" value="yes"/>
-				if v.Confirm.AskPassphrase {
-					@copyPassphrase()
-				}
-				<button type="submit" class="danger">
-					@icon(IconRestore)
-					Restore
-				</button>
-				<a href={ templ.URL(v.URL) } hx-get={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">Cancel</a>
-			</form>
+			@restoreConfirm(*v.Confirm, v.URL)
 		}
-		<form method="post" action={ templ.URL(v.URL) } hx-post={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">
-			<button type="submit" class="main" data-testid="backup-now" disabled?={ !v.CanBackUp }>
-				@icon(IconBackups)
-				Back up now
-			</button>
-		</form>
+		@backUpNow(v)
 		if len(v.Rows) == 0 {
 			<p data-testid="no-backups">No backups yet.</p>
 		} else {
-			<table class="list" data-testid="backup-list">
-				<thead>
-					<tr>
-						<th>Made</th>
-						<th>Kind</th>
-						<th>Size</th>
-						if v.Offsite {
-							<th>Off-site</th>
-						}
-						if v.Owner {
-							<th>Actions</th>
-						}
-					</tr>
-				</thead>
-				<tbody>
-					for _, b := range v.Rows {
-						<tr data-testid="backup-row">
-							<td class="main">{ b.Label }</td>
-							<td data-label="Kind">{ b.Kind }</td>
-							<td data-label="Size">{ b.Size }</td>
-							if v.Offsite {
-								<td data-label="Off-site" data-testid="backup-offsite">{ b.Offsite }</td>
-							}
-							if v.Owner {
-								<td class="actions">
-									if b.DownloadURL != "" {
-										<a href={ templ.URL(b.DownloadURL) } download data-testid="backup-download">Download</a>
-										if b.CanRestore {
-											@backupButton(b.RestoreURL, "backup-restore", "Restore", IconRestore)
-										}
-										@ask("Delete", IconDelete, b.DeleteAsk) {
-											@backupButton(b.DeleteURL, "backup-delete", "Delete the backup", IconDelete)
-										}
-									}
-									if b.DeleteCopyURL != "" {
-										if b.CanRestore {
-											@backupButton(b.RestoreCopyURL, "copy-restore", "Restore copy", IconRestore)
-										}
-										@ask("Delete copy", IconDelete, b.DeleteCopyAsk) {
-											@backupButton(b.DeleteCopyURL, "copy-delete", "Delete the copy", IconDelete)
-										}
-									}
-								</td>
-							}
-						</tr>
-					}
-				</tbody>
-			</table>
+			@backupList(v)
 		}
 	</section>
 }
 
+// restoreConfirm asks before a restore. The question takes the focus, as the list
+// that it was asked for from can be long. Cancel gets the list at url.
+templ restoreConfirm(c RestoreConfirm, url string) {
+	<div class="question settings" data-question>
+		<form method="post" action={ templ.URL(c.URL) } hx-post={ templ.URL(c.URL) } hx-target="#server-backups" hx-swap="outerHTML" data-testid="restore-confirm">
+			<p tabindex="-1" autofocus>Replace the world with the { c.What }? Everything saved since then is lost.</p>
+			<input type="hidden" name="confirm" value="yes"/>
+			if c.AskPassphrase {
+				@copyPassphrase()
+			}
+			<div class="buttons">
+				@yes("Restore", IconRestore)
+				<a class="button" href={ templ.URL(url) } hx-get={ templ.URL(url) } hx-target="#server-backups" hx-swap="outerHTML">
+					@icon(IconRefuse)
+					Cancel
+				</a>
+			</div>
+		</form>
+	</div>
+}
+
+// backUpNow makes a backup. As with a stateButton, one that can't be used only says so.
+templ backUpNow(v BackupsView) {
+	<form method="post" action={ templ.URL(v.URL) } hx-post={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">
+		if v.CanBackUp {
+			<button type="submit" id="backup-now" class="main" data-testid="backup-now">
+				@icon(IconBackups)
+				Back up now
+			</button>
+		} else {
+			<button type="button" id="backup-now" aria-disabled="true" data-testid="backup-now">
+				@icon(IconBackups)
+				Back up now
+			</button>
+		}
+	</form>
+}
+
+templ backupList(v BackupsView) {
+	<table class="list packed" data-testid="backup-list">
+		<thead>
+			<tr>
+				<th>Made</th>
+				<th>Kind</th>
+				<th>Size</th>
+				if v.Offsite {
+					<th>Off-site</th>
+				}
+				if v.Owner {
+					<th>Actions</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			for _, b := range v.Rows {
+				<tr data-testid="backup-row">
+					<td class="main">{ b.Label }</td>
+					<td class="nowrap" data-label="Kind">{ b.Kind }</td>
+					<td class="nowrap" data-label="Size">{ b.Size }</td>
+					if v.Offsite {
+						<td class="nowrap" data-label="Off-site" data-testid="backup-offsite">{ b.Offsite }</td>
+					}
+					if v.Owner {
+						<td class="actions">
+							@backupActions(b)
+						</td>
+					}
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+// backupActions are what an owner can do with a backup and with its copy.
+templ backupActions(b BackupRow) {
+	if b.DownloadURL != "" {
+		<a id={ "download-" + b.ID } href={ templ.URL(b.DownloadURL) } download data-testid="backup-download">Download</a>
+		if b.CanRestore {
+			@backupButton(b, b.RestoreURL, "backup-restore", "Restore", IconRestore)
+		}
+		@ask("delete-"+b.ID, "Delete", IconDelete, b.DeleteAsk) {
+			@backupButton(b, b.DeleteURL, "backup-delete", "Delete the backup", IconDelete)
+		}
+	}
+	if b.DeleteCopyURL != "" {
+		if b.CanRestore {
+			@backupButton(b, b.RestoreCopyURL, "copy-restore", "Restore copy", IconRestore)
+		}
+		@ask("delete-copy-"+b.ID, "Delete copy", IconDelete, b.DeleteCopyAsk) {
+			@backupButton(b, b.DeleteCopyURL, "copy-delete", "Delete the copy", IconDelete)
+		}
+	}
+}
+
 // backupButton posts one action on a backup or its copy.
-templ backupButton(url, testID, label string, glyph Icon) {
+templ backupButton(b BackupRow, url, testID, label string, glyph Icon) {
 	<form method="post" action={ templ.URL(url) } hx-post={ templ.URL(url) } hx-target="#server-backups" hx-swap="outerHTML">
-		<button type="submit" class={ templ.KV("danger", glyph == IconDelete) } data-testid={ testID }>
+		<button type="submit" id={ testID + "-" + b.ID } class={ templ.KV("danger", glyph == IconDelete) } data-testid={ testID }>
 			@icon(glyph)
 			{ label }
 		</button>

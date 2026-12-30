@@ -535,7 +535,7 @@ func cleanUp(v CleanUpView) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = ask("Delete these", IconDelete, "Delete all of these for good?").Render(templ.WithChildren(ctx, templ_7745c5c3_Var24), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = ask("", "Delete these", IconDelete, "Delete all of these for good?").Render(templ.WithChildren(ctx, templ_7745c5c3_Var24), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

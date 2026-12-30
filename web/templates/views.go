@@ -145,6 +145,8 @@ type BackupsPage struct {
 	Backups  BackupsView
 	Schedule *SettingsView // nil unless the user may change it
 	Copying  *SwitchView   // nil unless they may, and there is a storage for copies
+
+	CopyingNotice string // what the last use of Copying did
 }
 
 // ServerSettingsPage is a server's own settings, for its owners and admins.
@@ -252,6 +254,7 @@ type BackupsView struct {
 // BackupRow is one backup in the list, or the off-site copy that is left of it.
 // The addresses of what it doesn't have are "".
 type BackupRow struct {
+	ID             string // its own among them, for the ids of its buttons
 	Label          string // when it was made
 	Kind           string // manual or scheduled
 	Size           string

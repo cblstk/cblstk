@@ -3,10 +3,16 @@ package templates
 // ask is a button that takes something away: it only opens a question. The button
 // that does it is in the children, with its form. That needs no JavaScript, and
 // panel.js keeps a block that replaces itself from closing the question. One question
-// is open at a time, and the button that opened it closes it.
-templ ask(label string, glyph Icon, question string) {
+// is open at a time, and the button that opened it closes it. id is for that button,
+// where it is in such a block: by it htmx gives it the focus back.
+templ ask(id, label string, glyph Icon, question string) {
 	<details class="ask" name="ask" data-testid="ask">
-		<summary class="button danger">
+		<summary
+			class="button danger"
+			if id != "" {
+				id={ id }
+			}
+		>
 			<span class="ask-open">
 				@icon(glyph)
 				{ label }

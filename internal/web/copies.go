@@ -35,7 +35,7 @@ func backupRows(srv panel.Server, b nodeapi.Backups, copies panel.Copies) []temp
 	var rows []templates.BackupRow
 	for _, backup := range list {
 		row := templates.BackupRow{
-			Label: backup.Name.At().Format(backupLabel), Kind: kindLabel(backup.Name.Kind()), Size: formatBytes(backup.Size),
+			ID: backup.Name.String(), Label: backup.Name.At().Format(backupLabel), Kind: kindLabel(backup.Name.Kind()), Size: formatBytes(backup.Size),
 			CanRestore: b.Task == nodeapi.TaskNone && srv.State.CanRestore(),
 		}
 		if here[backup.Name] {
@@ -97,7 +97,7 @@ func restoreCopy(ctx context.Context, p Panel, by panel.Actor, id int64, name no
 		ask.passphrase = true
 		return backupNote{confirm: &ask, err: "The copy was made with another passphrase. Type that one."}, nil
 	}
-	return backupNote{notice: "Restoring the off-site copy of " + name.At().Format(backupLabel) + "."}, err
+	return backupNote{}, err
 }
 
 func deleteCopy(ctx context.Context, p Panel, by panel.Actor, id int64, name nodeapi.BackupName, _ url.Values) (backupNote, error) {
@@ -143,5 +143,5 @@ func (p *pages) switchCopying(w http.ResponseWriter, r *http.Request) {
 	if on {
 		notice = "Backups of this server are copied off-site now."
 	}
-	p.renderBackups(w, r, http.StatusOK, srv, backupNote{}, settingsNote{notice: notice})
+	p.renderBackups(w, r, http.StatusOK, srv, backupsNotes{copying: notice})
 }

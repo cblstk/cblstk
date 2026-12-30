@@ -299,7 +299,7 @@ func provider(p ProviderRow) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = ask("Remove", IconDelete, "Remove "+p.Name+"? This removes everyone's link to it and logs them out. Whoever has no password here can't log in any more, until you give them one with \"Reset password\" on the Users page.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var13), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = ask("", "Remove", IconDelete, "Remove "+p.Name+"? This removes everyone's link to it and logs them out. Whoever has no password here can't log in any more, until you give them one with \"Reset password\" on the Users page.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var13), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

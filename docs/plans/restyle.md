@@ -237,7 +237,7 @@ script changed.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 10:
+Commits 1 to 11:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -265,3 +265,7 @@ Commits 1 to 10:
 - **Asking first:** the button that opened a question says "Cancel" while it is open, and one question is open at a time.
   Removing a login provider and deleting one of the older copies ask the same way. `panel.js` holds a block back while a
   question in it is open, and lets it catch up afterwards
+- **Backups:** the list takes the width there is, with Schedule and Off-site copies in boxes of their own below it. What a
+  change did is said in the box it was made in; a backup or restore that began is said once, by the line about the task.
+  Every button in the list has an id, so a refresh gives it the focus back. The question before a restore takes the focus,
+  as the list can be long

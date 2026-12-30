@@ -96,7 +96,7 @@ templ userButton(base, action, label string, glyph Icon) {
 
 // userAsk is userButton for an action that takes something away from a user.
 templ userAsk(u UserRow, action, label string, glyph Icon, question string) {
-	@ask(label, glyph, question) {
+	@ask("", label, glyph, question) {
 		<form method="post" action={ templ.URL(u.ActionURL + "/" + action) }>
 			@yes(label, glyph)
 		</form>

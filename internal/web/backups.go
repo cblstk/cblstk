@@ -17,6 +17,14 @@ import (
 // backupLabel is how a backup is named on the page: when it was made.
 const backupLabel = "2006-01-02 15:04:05 UTC"
 
+// backupsNotes is what the page of the backups says of the last change, in the box that
+// it was made in.
+type backupsNotes struct {
+	list     backupNote
+	schedule settingsNote
+	copying  string
+}
+
 // backupNote is what the last backup action did, or why it failed, and the
 // restore it asks the user to confirm, if any.
 type backupNote struct {
@@ -45,18 +53,18 @@ func (a restoreAsk) view(id int64) *templates.RestoreConfirm {
 func (p *pages) serverBackups(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Vary", "HX-Request")
 	if srv, ok := p.server(w, r); ok {
-		p.renderBackups(w, r, http.StatusOK, srv, backupNote{}, settingsNote{})
+		p.renderBackups(w, r, http.StatusOK, srv, backupsNotes{})
 	}
 }
 
 // renderBackups writes srv's backups with status and what the notes say: the whole
 // page, or for htmx their block.
-func (p *pages) renderBackups(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, note backupNote, schedule settingsNote) {
+func (p *pages) renderBackups(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, notes backupsNotes) {
 	b, err := p.panel.Backups(r.Context(), actor(r), srv.ID)
 	if refused(w, r, err) {
 		return
 	}
-	v := p.backupsOf(r, srv, b, err, note)
+	v := p.backupsOf(r, srv, b, err, notes.list)
 	if r.Header.Get("HX-Request") == "true" {
 		p.render(w, r, templates.Backups(v))
 		return
@@ -64,9 +72,9 @@ func (p *pages) renderBackups(w http.ResponseWriter, r *http.Request, status int
 	r = shownAt(r, serverURL(srv.ID)+"/backups") // the schedule's form posts to the settings
 	page := templates.BackupsPage{Server: p.head(r, srv), Backups: v}
 	if panel.Can(actor(r), srv.Role, panel.RoleOwner) {
-		page.Schedule = new(settingsView(srv, schedule))
+		page.Schedule = new(settingsView(srv, notes.schedule))
 		if v.Offsite {
-			page.Copying = copyingView(srv)
+			page.Copying, page.CopyingNotice = copyingView(srv), notes.copying
 		}
 	}
 	p.frame.page(w, r, status, templates.BackupsTab(page))
@@ -105,7 +113,7 @@ func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, copies pan
 	switch {
 	case !idle:
 		v.Refresh = "every 2s, " + v.Refresh
-	case len(copies.Waiting) > 0 && note.confirm == nil: // which would lose what is typed
+	case len(copies.Waiting) > 0:
 		v.Refresh = "every 30s, " + v.Refresh
 	}
 	v.CanBackUp = idle && srv.State.CanBackUp()
@@ -158,11 +166,12 @@ func kindLabel(k nodeapi.BackupKind) string {
 }
 
 // backupAct does one backup action on server id, named in the path where
-// it takes one, and says what it did.
+// it takes one, and says what it did. A task that it started needs no words: the page
+// says how it goes.
 type backupAct func(ctx context.Context, p Panel, by panel.Actor, id int64, name nodeapi.BackupName, form url.Values) (backupNote, error)
 
 func backUp(ctx context.Context, p Panel, by panel.Actor, id int64, _ nodeapi.BackupName, _ url.Values) (backupNote, error) {
-	return backupNote{notice: "Backing up."}, p.BackUp(ctx, by, id)
+	return backupNote{}, p.BackUp(ctx, by, id)
 }
 
 // restoreBackup asks the user to confirm, unless the form says yes: a
@@ -171,7 +180,7 @@ func restoreBackup(ctx context.Context, p Panel, by panel.Actor, id int64, name 
 	if form.Get("confirm") != "yes" {
 		return backupNote{confirm: &restoreAsk{name: name}}, nil
 	}
-	return backupNote{notice: "Restoring the backup of " + name.At().Format(backupLabel) + "."}, p.Restore(ctx, by, id, name)
+	return backupNote{}, p.Restore(ctx, by, id, name)
 }
 
 func deleteBackup(ctx context.Context, p Panel, by panel.Actor, id int64, name nodeapi.BackupName, _ url.Values) (backupNote, error) {
@@ -219,7 +228,7 @@ func (p *pages) afterBackupAction(w http.ResponseWriter, r *http.Request, note b
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	p.renderBackups(w, r, http.StatusOK, srv, note, settingsNote{})
+	p.renderBackups(w, r, http.StatusOK, srv, backupsNotes{list: note})
 }
 
 // pathBackup reads the backup name in the path, if the route has one: ok

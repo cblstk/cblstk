@@ -738,7 +738,7 @@ func offsiteTarget(t OffsiteTarget) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = ask("Remove", IconDelete, "Copy backups there no more? The copies that are there stay, but nothing here can restore them until the storage is set up again.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var35), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = ask("", "Remove", IconDelete, "Copy backups there no more? The copies that are there stay, but nothing here can restore them until the storage is set up again.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var35), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1116,7 +1116,7 @@ func olderList(copies []OlderCopyRow, total string) templ.Component {
 					}
 					return nil
 				})
-				templ_7745c5c3_Err = ask("Delete", IconDelete, "Delete this copy for good? No server here has the backup it was made of.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var52), templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = ask("", "Delete", IconDelete, "Delete this copy for good? No server here has the backup it was made of.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var52), templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

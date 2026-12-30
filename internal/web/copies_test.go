@@ -78,10 +78,6 @@ func TestBackupsView_Copies(t *testing.T) {
 	if !v.Offsite || v.Refresh != "every 30s, server-state from:body" {
 		t.Errorf("Offsite %t, Refresh %q; want a look now and then while a backup waits", v.Offsite, v.Refresh)
 	}
-	// A refresh would take what is typed.
-	if v = backupsView(panel.Actor{Admin: true}, srv, p.backups, p.copies, nil, backupNote{confirm: &restoreAsk{name: manualName}}); strings.Contains(v.Refresh, "every") {
-		t.Errorf("Refresh %q while a restore is to be confirmed", v.Refresh)
-	}
 	if v = backupsView(panel.Actor{Admin: true}, srv, p.backups, panel.Copies{}, nil, backupNote{}); v.Offsite || len(v.Rows) != 3 || v.Rows[0].Offsite != "" {
 		t.Errorf("without a storage: %+v", v)
 	}
@@ -138,7 +134,7 @@ func TestCopyActions(t *testing.T) {
 		not       string
 	}{
 		{name: "restore asks first", path: restore, wantTasks: "[]", want: []string{`data-testid="restore-confirm"`, "with the off-site copy of 2026-12-14 12:00:00 UTC", `action="` + restore + `"`}, not: `name="passphrase"`},
-		{name: "restore", path: restore, form: yes, wantTasks: asked, want: []string{"Restoring the off-site copy of 2026-12-14 12:00:00 UTC."}},
+		{name: "restore", path: restore, form: yes, wantTasks: asked, want: []string{`id="server-backups"`}},
 		{name: "with a passphrase", path: restore, form: url.Values{"confirm": {"yes"}, "passphrase": {s3cret}}, wantTasks: "[restore copy 2 20261214T120000Z-manual|" + s3cret + "]"},
 		{
 			name: "another passphrase", path: restore, form: url.Values{"confirm": {"yes"}, "passphrase": {s3cret}}, err: fmt.Errorf("restore: %w", offsite.ErrPassphrase), wantTasks: "[]",

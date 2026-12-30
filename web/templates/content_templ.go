@@ -1099,7 +1099,7 @@ func contentTable(v ContentListView) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = ask("Remove the chosen", IconDelete, "Remove the chosen from the server? Their files are deleted.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var49), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = ask("", "Remove the chosen", IconDelete, "Remove the chosen from the server? Their files are deleted.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var49), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

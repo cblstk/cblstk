@@ -221,7 +221,7 @@ templ contentTable(v ContentListView) {
 					Switch on the chosen
 				</button>
 			}
-			@ask("Remove the chosen", IconDelete, "Remove the chosen from the server? Their files are deleted.") {
+			@ask("", "Remove the chosen", IconDelete, "Remove the chosen from the server? Their files are deleted.") {
 				<button type="submit" class="danger" formaction={ templ.URL(v.RemoveURL) } data-testid="remove-chosen">
 					@icon(IconDelete)
 					Remove them
