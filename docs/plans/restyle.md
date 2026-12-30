@@ -251,6 +251,8 @@ Commits 1 to 8:
   after a `>` and without a border of its own: the whole box has an ember border while one types in it. A sent command is
   shown in the log, only to who sent it and until the page is left. The time of each line is dimmed, and the line that says
   the server is up is foam
+- **On a phone** the tabs come right below the server's name, and the state below them where it isn't on a console's bar: so
+  the tabs are at the same place on every tab. Decided on 2026-12-30
 - **Memory** is on Overview twice: what the server may use, and what it uses, which is also in the head
 - **An install on Overview** is asked for at `/servers/{id}/install?on=overview`, and is hidden unless it runs or failed. The
   button to install again without a reason stays in the settings

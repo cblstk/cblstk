@@ -100,6 +100,23 @@ func TestTabs(t *testing.T) {
 	}
 }
 
+// TestTabs_AboveTheState checks that a server's name and tabs come first on each of its
+// pages: on a phone the tabs are then at the same place on all of them, with the
+// state below, whether that is on a console's bar or not.
+func TestTabs_AboveTheState(t *testing.T) {
+	for _, path := range []string{"", "/console", "/files", "/content", "/backups", "/properties"} {
+		var got []string
+		for _, n := range find(open(t, fabricPanel(""), "/servers/1"+path), func(n *html.Node) bool {
+			return slices.Contains([]string{"server-name", "server-tabs", "server-state"}, attr(n, "data-testid"))
+		}) {
+			got = append(got, attr(n, "data-testid"))
+		}
+		if want := []string{"server-name", "server-tabs", "server-state"}; !slices.Equal(got, want) {
+			t.Errorf("%q has %q, want %q", path, got, want)
+		}
+	}
+}
+
 // TestTabs_PagesBelow checks the tab of the pages that have none of their own, and
 // that a page about no server shows none.
 func TestTabs_PagesBelow(t *testing.T) {

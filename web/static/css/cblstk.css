@@ -955,13 +955,19 @@ main {
 	mask: radial-gradient(circle at 80% 25%, transparent 45%, currentColor 48%);
 }
 
-/* What is above every page of a server: its name, and its state with the buttons */
+/* What is above every page of a server: its name, its tabs, and its state with the buttons */
 .server-head {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 0.25rem 1.5rem;
 	margin-bottom: 1rem;
+}
+
+/* On a phone: a line of their own, below the name and above the state */
+.server-tabs {
+	flex-basis: 100%;
+	margin: 0.25rem 0 0.5rem;
 }
 
 .server-state {
@@ -1117,11 +1123,6 @@ main:has(> .console:not(.small)) {
 	display: flex;
 	flex-direction: column;
 	padding-bottom: 1rem;
-}
-
-/* Margins don't collapse here: the tabs stay where the other pages have them. */
-main:has(> .console:not(.small)) > .server-tabs {
-	margin-top: 0;
 }
 
 main > .console:not(.small) {

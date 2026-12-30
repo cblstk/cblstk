@@ -78,18 +78,19 @@ templ consoleLayout(title string, s ServerHead) {
 }
 
 // serverFrame is what every page of a server has. On a phone the tabs are
-// above the page too: the sidebar, which has them, is closed there.
+// above the page too: the sidebar, which has them, is closed there. They come
+// before what is beside the name, so that they are at the same place on every page.
 templ serverFrame(title string, s ServerHead, head, beside templ.Component) {
 	@Layout(title+" - Cobblestack", head) {
 		<div class="server-head" data-testid="server-head">
 			<h1 data-testid="server-name">{ s.Label }</h1>
+			<nav class="tabs server-tabs" aria-label="Pages of this server" data-testid="server-tabs">
+				for _, t := range s.Tabs {
+					<a href={ templ.URL(t.URL) } { current(t.Tab)... }>{ t.Label }</a>
+				}
+			</nav>
 			@beside
 		</div>
-		<nav class="tabs server-tabs" aria-label="Pages of this server" data-testid="server-tabs">
-			for _, t := range s.Tabs {
-				<a href={ templ.URL(t.URL) } { current(t.Tab)... }>{ t.Label }</a>
-			}
-		</nav>
 		{ children... }
 	}
 }

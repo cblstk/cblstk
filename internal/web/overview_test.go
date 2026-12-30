@@ -27,7 +27,7 @@ func TestOverview_Console(t *testing.T) {
 }
 
 // TestConsoleBar checks that the state with its buttons is once on every page of a
-// server: on top of the console where there is one, above the tabs elsewhere.
+// server: on top of the console where there is one, beside the name or below the tabs elsewhere.
 func TestConsoleBar(t *testing.T) {
 	for path, place := range map[string]string{"": "console-bar", "/console": "console-bar", "/backups": "server-head", "/settings": "server-head"} {
 		for role, buttons := range map[panel.Role]int{panel.RoleViewer: 0, panel.RoleOwner: 1} {
