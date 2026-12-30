@@ -61,7 +61,10 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 	v.Line = statusLine(list, open)
 	v.StatesURL = statesURL(open)
 	v.HomeUp = onTab(tabs, overviewKey)
-	v.Keys = keyGroups(tabs, len(list) > 0, open != nil && canCommand(s.Actor(), *open))
+	if open != nil && canOperate(s.Actor(), *open) {
+		v.Actions = actionsOf(*open)
+	}
+	v.Keys = keyGroups(tabs, len(list) > 0, v.Actions != nil)
 	if s.Actor().Admin {
 		v.New = new(place(newServerURL, "new server", templates.IconAdd))
 		v.Admin = []templates.Place{
@@ -75,6 +78,12 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 	markCurrent(r.URL.Path, navTabs(&v))
 	v.AdminOpen = slices.ContainsFunc(v.Admin, func(p templates.Place) bool { return p.Current })
 	return v
+}
+
+// actionsOf is what the keys do with srv.
+func actionsOf(srv panel.Server) *templates.Actions {
+	base := serverURL(srv.ID)
+	return &templates.Actions{Server: srv.Name, StopURL: base + "/stop", BackUpURL: base + "/backups" + belowHead}
 }
 
 func place(url, label string, icon templates.Icon) templates.Place {

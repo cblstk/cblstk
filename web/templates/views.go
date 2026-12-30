@@ -16,6 +16,7 @@ type StateView struct {
 	Control  bool // the user may start and stop the server: show the buttons
 	CanStart bool
 	CanStop  bool
+	Keys     bool   // the page is about this server: keys start and stop it
 	Players  string // how many are on, "" while there is no process or it isn't known
 	Memory   string // how much it uses, as Players
 	Error    string // the last action's failure, if any

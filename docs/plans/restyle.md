@@ -377,7 +377,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12l. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 12m. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -425,6 +425,12 @@ Commits 1 to 12l. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
   the keys off too: before 12l the terminal kept it
 - **`/`** is written on the search field and on the button of the server list. Of several places with one key the last in the page
   counts, so a page's own come before those around it. Escape leaves the search field, too, and its text stays
+- **`Space s`** is written on Start, and does nothing where that is dimmed. `Space x` presses a hidden button beside Stop, which opens
+  the question while the server can be stopped. While it is open there are no other keys. The question is outside of the page's
+  own part, so that the state's refresh doesn't close it, and it is seen with the tree alone, too. Its text names the server
+- **`Space b`** stays on the page: what the backup does is said below the server's name, "Backing up..." and then when it was made or
+  why it wasn't, until the page is left. The answer to `POST /servers/{id}/backups?on=head` is that alone, for htmx. On Backups it
+  presses "Back up now", and the box there says it as before
 - **In the server list** none of the page's keys work. On a touch screen the list has the focus once it opens, so a keyboard
   that is connected moves in it at once. In the Shortcuts window `Ctrl+D`, `Ctrl+U`, `g g` and `G` scroll as well
 - **The window with the keys** is called Shortcuts, as its button is, and is in the middle. It is built in Go, from the same

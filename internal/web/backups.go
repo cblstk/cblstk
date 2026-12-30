@@ -57,15 +57,27 @@ func (p *pages) serverBackups(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// belowHead is on the address of a backup that is asked for by key on any of a server's
+// pages: there htmx gets only how it goes, for below the head.
+const belowHead = "?on=head"
+
 // renderBackups writes srv's backups with status and what the notes say: the whole
-// page, or for htmx their block.
+// page, or for htmx their block or what is below the head of another.
 func (p *pages) renderBackups(w http.ResponseWriter, r *http.Request, status int, srv panel.Server, notes backupsNotes) {
 	b, err := p.panel.Backups(r.Context(), actor(r), srv.ID)
 	if refused(w, r, err) {
 		return
 	}
+	htmx := r.Header.Get("HX-Request") == "true"
+	if htmx && r.URL.Query().Get("on") == "head" {
+		if err != nil {
+			p.log.Warn("news of a backup", "server_id", srv.ID, "err", err)
+		}
+		p.render(w, r, templates.BackupNews(backupNews(actor(r), srv, b, err, notes.list)))
+		return
+	}
 	v := p.backupsOf(r, srv, b, err, notes.list)
-	if r.Header.Get("HX-Request") == "true" {
+	if htmx {
 		p.render(w, r, templates.Backups(v))
 		return
 	}
@@ -121,6 +133,21 @@ func backupsView(by panel.Actor, srv panel.Server, b nodeapi.Backups, copies pan
 	v.Offsite, v.Rows = copies.On, backupRows(srv, b, copies)
 	if note.confirm != nil {
 		v.Confirm = note.confirm.view(srv.ID)
+	}
+	return v
+}
+
+// backupNews is what a backup asked for by key says of itself. It is asked for again only
+// while a task runs, and how the last one ended is only said after that: before, that was
+// another one.
+func backupNews(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error, note backupNote) templates.BackupsView {
+	v := backupsView(by, srv, b, panel.Copies{}, err, note)
+	v.URL, v.Refresh = v.URL+belowHead, ""
+	if v.Task != "" {
+		v.Refresh = "every 2s"
+	}
+	if v.Task != "" || v.Error != "" {
+		v.Last = ""
 	}
 	return v
 }

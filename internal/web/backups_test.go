@@ -512,3 +512,62 @@ func TestBackupDownloadCutShortIsLogged(t *testing.T) {
 		t.Errorf("logs %q, want the cut download and why", logs)
 	}
 }
+
+// TestBackupNews checks what a backup made by key says on any tab: that it runs, how it
+// ended and why it couldn't be made, and nothing about what was before.
+func TestBackupNews(t *testing.T) {
+	const address = "/servers/1/backups?on=head"
+	last := nodeapi.LastTask{Task: nodeapi.TaskBackup, Backup: manualName, At: time.Date(2026, 12, 15, 11, 2, 0, 0, time.UTC)}
+	failed := last
+	failed.Failed = true
+	for _, tt := range []struct {
+		name, method string
+		give         nodeapi.Backups
+		err          error // of the action
+		readErr      error // of reading how it goes
+		want         map[string]string
+		polls        bool
+	}{
+		{"begun", http.MethodPost, nodeapi.Backups{Task: nodeapi.TaskBackup, Last: last}, nil, nil, map[string]string{"backup-task": "Backing up..."}, true},
+		{"goes on", http.MethodGet, nodeapi.Backups{Task: nodeapi.TaskBackup}, nil, nil, map[string]string{"backup-task": "Backing up..."}, true},
+		{"done", http.MethodGet, nodeapi.Backups{Last: last}, nil, nil, map[string]string{"backup-done": "Backed up at 2026-12-15 11:02 UTC."}, false},
+		{"failed", http.MethodGet, nodeapi.Backups{Last: failed}, nil, nil, map[string]string{"backup-failed": "The last backup failed, at 2026-12-15 11:02 UTC."}, false},
+		{"refused", http.MethodPost, nodeapi.Backups{Last: last}, nodeapi.ErrBusy, nil, map[string]string{"backup-error": "Could not back up: the server is busy: try again in a minute."}, false},
+		{"refused, as one runs", http.MethodPost, nodeapi.Backups{Task: nodeapi.TaskBackup}, nodeapi.ErrBusy, nil,
+			map[string]string{"backup-error": "Could not back up: the server is busy: try again in a minute.", "backup-task": "Backing up..."}, true},
+		{"node down", http.MethodGet, nodeapi.Backups{}, nil, errors.New("read /secret"), map[string]string{"backup-error": "Backups are not available right now."}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := fabricPanel(panel.RoleOperator)
+			p.backups, p.backupErr, p.backupsErr = tt.give, tt.err, tt.readErr
+			p.copiesErr = errors.New("the storage is not what this is about")
+			res, body, _ := backupRequest(p, bobToken, tt.method, address, url.Values{}, true)
+			if res.StatusCode != http.StatusOK || strings.Contains(body, "<html") || strings.Contains(body, "/secret") {
+				t.Fatalf("status %d, body %q; want only the news, without a cause", res.StatusCode, body)
+			}
+			doc := parse(t, strings.NewReader(body))
+			news := byTestID(doc, "backup-news")
+			if len(news) != 1 || attr(news[0], "id") != "backup-news" {
+				t.Fatalf("%d places for the news, want the one that it replaces: %q", len(news), body)
+			}
+			got := map[string]string{}
+			for _, n := range find(news[0], func(n *html.Node) bool { return strings.HasPrefix(attr(n, "data-testid"), "backup-") && n != news[0] }) {
+				got[attr(n, "data-testid")] = spoken(n)
+			}
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("says %q, want %q", got, tt.want)
+			}
+			if polls := attr(news[0], "hx-get") == address && attr(news[0], "hx-trigger") == "every 2s"; polls != tt.polls {
+				t.Errorf("asks how it goes: %t, want %t", polls, tt.polls)
+			}
+		})
+	}
+	p := fabricPanel(panel.RoleViewer)
+	p.backupErr = panel.ErrForbidden
+	if res, _, _ := backupRequest(p, bobToken, http.MethodPost, address, url.Values{}, true); res.StatusCode != http.StatusForbidden {
+		t.Errorf("a viewer: status %d, want 403", res.StatusCode)
+	}
+	if _, body, _ := backupRequest(fabricPanel(panel.RoleOperator), bobToken, http.MethodPost, address, url.Values{}, false); !strings.Contains(body, "<html") {
+		t.Error("without htmx: no whole page")
+	}
+}

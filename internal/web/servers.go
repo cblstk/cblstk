@@ -464,7 +464,7 @@ func stateView(by panel.Actor, srv panel.Server, errMessage string) templates.St
 		Label: string(srv.State), Class: stateClass(srv.State),
 		StateURL: base + "/state?" + url.Values{"shown": {string(srv.State)}}.Encode(), StartURL: base + "/start", StopURL: base + "/stop",
 		Active:   srv.State.Active(),
-		Control:  panel.Can(by, srv.Role, panel.RoleOperator),
-		CanStart: startErr == nil, CanStop: stopErr == nil, Error: errMessage,
+		Control:  canOperate(by, srv),
+		CanStart: startErr == nil, CanStop: stopErr == nil, Keys: true, Error: errMessage,
 	}
 }

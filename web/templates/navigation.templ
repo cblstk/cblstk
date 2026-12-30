@@ -8,6 +8,9 @@ templ navigation(s Navigation) {
 	@statusLine(s)
 	@picker(s)
 	@shortcuts(s.Keys)
+	if s.Actions != nil {
+		@actions(*s.Actions)
+	}
 	<nav id="navigation" class="navigation" popover="auto" aria-label="Pages">
 		if s.Problem != "" {
 			<p class="warning" data-testid="nav-problem">{ s.Problem }</p>
@@ -66,6 +69,33 @@ templ navigation(s Navigation) {
 			</ul>
 		</details>
 	</nav>
+}
+
+// actions is what the keys for a server need besides its buttons. The question before it
+// stops is a window like the others, outside of the page: there it would be replaced with
+// the state, or hidden with the page. Enter answers it, and navigation.js closes it then.
+// The form for a backup is only for its key; the one on the Backups tab comes after it.
+templ actions(a Actions) {
+	<div id="stop" class="window stop" popover="auto" role="dialog" aria-labelledby="stop-title" aria-describedby="stop-text" data-testid="stop-question">
+		<h2 id="stop-title">Stop</h2>
+		<p id="stop-text">Stop { a.Server }? Everyone who plays on it is disconnected.</p>
+		<form class="buttons" method="post" action={ templ.URL(a.StopURL) } hx-post={ templ.URL(a.StopURL) } hx-target="#server-state" hx-swap="outerHTML">
+			<button type="submit" class="main" autofocus>
+				@icon(IconStop)
+				Stop the server
+			</button>
+			<button type="button" popovertarget="stop" popovertargetaction="hide">
+				@icon(IconRefuse)
+				Cancel
+			</button>
+		</form>
+	</div>
+	<form hidden method="post" action={ templ.URL(a.BackUpURL) } hx-post={ templ.URL(a.BackUpURL) } hx-target="#backup-news" hx-swap="outerHTML">
+		<button type="submit" data-press={ KeyBackUp }>
+			@icon(IconBackups)
+			Back up now
+		</button>
+	</form>
 }
 
 // navServer is a server's folder. Its name leads to its Overview, and the arrow before

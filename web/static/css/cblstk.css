@@ -158,6 +158,11 @@ a:active {
 	outline-offset: 2px;
 }
 
+/* Or a display below, such as that of buttons and forms, would show what is hidden. */
+[hidden] {
+	display: none !important;
+}
+
 /* The window that a key went to (navigation.js), and the page after its skip link */
 [data-here],
 main:focus-visible {
@@ -392,12 +397,6 @@ ul.error {
 .settings .fields + form,
 .settings .error + form {
 	margin-top: 1rem;
-}
-
-/* Or the display above would show what passkey.js or alerts.js has not. */
-.login form[hidden],
-.settings form[hidden] {
-	display: none;
 }
 
 .settings .fields p,
@@ -824,8 +823,8 @@ body:not(:has(> .navigation:popover-open)) .menu-close {
 	display: none;
 }
 
-/* The windows, with their title in the border: the server list above the line, and the
- * list of keys in the middle */
+/* The windows, with their title in the border: the server list above the line, and in the
+ * middle the list of keys and the question before a server stops */
 .window {
 	max-width: none;
 	max-height: calc(100dvh - var(--line) - 2.5rem);
@@ -968,11 +967,21 @@ body:not(:has(> .navigation:popover-open)) .menu-close {
 	border-color: var(--accent);
 }
 
-.shortcuts {
+/* In the middle */
+:is(.shortcuts, .stop) {
 	inset: 0 0.5rem var(--line);
 	width: fit-content;
 	height: fit-content;
 	margin: auto;
+}
+
+.stop {
+	max-width: 30rem;
+}
+
+.stop :is(p, .buttons) {
+	margin: 0.25rem 0.5rem;
+	overflow-wrap: anywhere;
 }
 
 /* It has the focus only to be scrolled. */
@@ -1313,7 +1322,7 @@ kbd {
 	}
 
 	:root[data-alone="page"] .console.small,
-	:root[data-alone="console"] main > :not(.console) {
+	:root[data-alone="console"] main > :not(.console, #backup-news) {
 		display: none;
 	}
 

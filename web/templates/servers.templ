@@ -173,6 +173,9 @@ templ serverFrame(title string, s ServerHead, head, beside templ.Component) {
 			</nav>
 			@beside
 		</div>
+		if s.State.Control {
+			<div id="backup-news"></div>
+		}
 		{ children... }
 	}
 }
@@ -429,19 +432,7 @@ templ Backups(v BackupsView) {
 		if v.Notice != "" {
 			<p class="notice" role="status" data-testid="backup-notice">{ v.Notice }</p>
 		}
-		if v.Error != "" {
-			<p class="error" role="alert" data-testid="backup-error">{ v.Error }</p>
-		}
-		if v.Task != "" {
-			<p class="notice" role="status" data-testid="backup-task">{ v.Task }</p>
-		}
-		if v.Last != "" {
-			if v.LastFailed {
-				<p class="error" data-testid="backup-failed">{ v.Last }</p>
-			} else {
-				<p class="notice" role="status" data-testid="backup-done">{ v.Last }</p>
-			}
-		}
+		@backupWent(v)
 		if v.Confirm != nil {
 			@restoreConfirm(*v.Confirm, v.URL)
 		}
@@ -452,6 +443,39 @@ templ Backups(v BackupsView) {
 			@backupList(v)
 		}
 	</section>
+}
+
+// backupWent says why nothing was done, what runs and how the last task ended.
+templ backupWent(v BackupsView) {
+	if v.Error != "" {
+		<p class="error" role="alert" data-testid="backup-error">{ v.Error }</p>
+	}
+	if v.Task != "" {
+		<p class="notice" role="status" data-testid="backup-task">{ v.Task }</p>
+	}
+	if v.Last != "" {
+		if v.LastFailed {
+			<p class="error" data-testid="backup-failed">{ v.Last }</p>
+		} else {
+			<p class="notice" role="status" data-testid="backup-done">{ v.Last }</p>
+		}
+	}
+}
+
+// BackupNews says below the head of any of a server's pages how a backup goes that was
+// asked for by key. Before that its place is empty, and asks for nothing.
+templ BackupNews(v BackupsView) {
+	<div
+		id="backup-news"
+		data-testid="backup-news"
+		if v.Refresh != "" {
+			hx-get={ templ.URL(v.URL) }
+			hx-trigger={ v.Refresh }
+			hx-swap="outerHTML"
+		}
+	>
+		@backupWent(v)
+	</div>
 }
 
 // restoreConfirm asks before a restore. The question takes the focus, as the list
@@ -479,12 +503,12 @@ templ restoreConfirm(c RestoreConfirm, url string) {
 templ backUpNow(v BackupsView) {
 	<form method="post" action={ templ.URL(v.URL) } hx-post={ templ.URL(v.URL) } hx-target="#server-backups" hx-swap="outerHTML">
 		if v.CanBackUp {
-			<button type="submit" id="backup-now" class="main" data-testid="backup-now">
+			<button type="submit" id="backup-now" class="main" data-press={ KeyBackUp } data-testid="backup-now">
 				@icon(IconBackups)
 				Back up now
 			</button>
 		} else {
-			<button type="button" id="backup-now" aria-disabled="true" data-testid="backup-now">
+			<button type="button" id="backup-now" aria-disabled="true" data-press={ KeyBackUp } data-testid="backup-now">
 				@icon(IconBackups)
 				Back up now
 			</button>
@@ -635,29 +659,48 @@ templ State(s StateView) {
 templ stateButtons(s StateView) {
 	if s.Control {
 		<div class="state-buttons">
-			@stateButton(s, s.StartURL, "start", "Start", IconStart, s.CanStart)
-			@stateButton(s, s.StopURL, "stop", "Stop", IconStop, s.CanStop)
+			@stateButton(s, s.StartURL, "start", "Start", IconStart, s.CanStart, startKey(s))
+			@stateButton(s, s.StopURL, "stop", "Stop", IconStop, s.CanStop, nil)
+			if s.Keys {
+				@stopByKey(s.CanStop)
+			}
 		</div>
 	}
 }
 
 // stateButton starts or stops a server. What it is in is replaced every few seconds,
 // and htmx gives the focus back to an element with the same id, unless it is disabled:
-// so a button that can't be used only says so, and sends nothing.
-templ stateButton(s StateView, url, name, label string, glyph Icon, can bool) {
+// so a button that can't be used only says so, and sends nothing. more is its key, if any.
+templ stateButton(s StateView, url, name, label string, glyph Icon, can bool, more templ.Attributes) {
 	<form method="post" action={ templ.URL(url) } hx-post={ templ.URL(url) } hx-target={ s.Target } hx-swap="outerHTML">
 		if can {
-			<button type="submit" id={ s.Name + "-" + name } class="main" data-testid={ name }>
+			<button type="submit" id={ s.Name + "-" + name } class="main" data-testid={ name } { more... }>
 				@icon(glyph)
 				{ label }
 			</button>
 		} else {
-			<button type="button" id={ s.Name + "-" + name } aria-disabled="true" data-testid={ name }>
+			<button type="button" id={ s.Name + "-" + name } aria-disabled="true" data-testid={ name } { more... }>
 				@icon(glyph)
 				{ label }
 			</button>
 		}
 	</form>
+}
+
+// stopByKey is what the key to stop a server presses: a key is easily hit by mistake, so
+// that opens a question (actions in navigation.templ), and Stop itself has no key.
+templ stopByKey(can bool) {
+	<button
+		type="button"
+		hidden
+		data-press={ KeyStop }
+		if can {
+			popovertarget="stop"
+		}
+	>
+		@icon(IconStop)
+		Stop, after a question
+	</button>
 }
 
 // Stats is a server's stats, and its memory and players over the last

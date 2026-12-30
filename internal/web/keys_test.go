@@ -302,3 +302,116 @@ func TestWindows(t *testing.T) {
 		}
 	}
 }
+
+// pressed is what key presses in doc: navigation.js takes the last one. nil without one.
+func pressed(t *testing.T, doc *html.Node, key string) *html.Node {
+	t.Helper()
+	on := keysOf(t, doc)[key]
+	if len(on) == 0 {
+		return nil
+	}
+	return on[len(on)-1]
+}
+
+// postsTo is where the form around the submit button n goes, "" if n sends none.
+func postsTo(n *html.Node) string {
+	if n == nil || attr(n, "type") != "submit" {
+		return ""
+	}
+	for up := n.Parent; up != nil; up = up.Parent {
+		if up.Data == "form" && attr(up, "method") == "post" && attr(up, "hx-post") == attr(up, "action") {
+			return attr(up, "action")
+		}
+	}
+	return ""
+}
+
+// TestKeys_ForTheServer checks the keys that start, stop and back up: on every tab of a
+// server, for who may do that, and only there.
+func TestKeys_ForTheServer(t *testing.T) {
+	keys := []string{"Space s", "Space x", "Space b"}
+	for _, tt := range []struct {
+		name, token string
+		role        panel.Role
+		paths       []string
+		want        bool
+	}{
+		{"admin", goodToken, "", slices.DeleteFunc(slices.Clone(everyPage), func(path string) bool { return !strings.HasPrefix(path, "/servers/1") }), true},
+		{"owner", bobToken, panel.RoleOwner, []string{"/servers/1", "/servers/1/files", "/servers/1/backups"}, true},
+		{"operator", bobToken, panel.RoleOperator, []string{"/servers/1", "/servers/1/console", "/servers/1/backups"}, true},
+		{"viewer", bobToken, panel.RoleViewer, []string{"/servers/1", "/servers/1/console"}, false},
+		{"no server's page", goodToken, "", []string{"/", "/account", "/servers/new"}, false},
+	} {
+		for _, path := range tt.paths {
+			t.Run(tt.name+" "+path, func(t *testing.T) {
+				p := wholePanel()
+				p.servers[0].Role = tt.role
+				rec, _ := serveAs(tt.token, p, http.MethodGet, path, false)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status %d", rec.Code)
+				}
+				doc := parse(t, rec.Body)
+				for _, key := range keys {
+					if there := pressed(t, doc, key) != nil; there != tt.want {
+						t.Errorf("%s is there: %t, want %t", key, there, tt.want)
+					}
+				}
+				question := byTestID(doc, "stop-question")
+				if !tt.want {
+					if len(question) != 0 {
+						t.Error("asks to stop, which this user can't do here")
+					}
+					return
+				}
+				// On its own tab the button for a backup is there to be seen.
+				backUp := "/servers/1/backups?on=head"
+				if path == "/servers/1/backups" {
+					backUp = "/servers/1/backups"
+				}
+				if got := postsTo(pressed(t, doc, "Space b")); got != backUp {
+					t.Errorf("Space b posts to %q, want %q", got, backUp)
+				}
+				if len(question) != 1 || attr(question[0], "popover") != "auto" {
+					t.Fatalf("%d questions before stopping, want one that Escape closes", len(question))
+				}
+				yes := find(question[0], func(n *html.Node) bool { return hasAttr(n, "autofocus") })
+				if len(yes) != 1 || postsTo(yes[0]) != "/servers/1/stop" || !strings.Contains(spoken(question[0]), "?") {
+					t.Errorf("Enter answers %q by a form to another address, or by none", spoken(question[0]))
+				}
+			})
+		}
+	}
+}
+
+// TestKeys_ByState checks that Space s and Space x do only what the state allows, also after
+// the state block was replaced, and that x never stops at once.
+func TestKeys_ByState(t *testing.T) {
+	for _, tt := range []struct {
+		state       nodeapi.State
+		start, stop bool
+	}{
+		{nodeapi.StateStopped, true, false},
+		{nodeapi.StateSleeping, true, true},
+		{nodeapi.StateStarting, false, true},
+		{nodeapi.StateRunning, false, true},
+		{nodeapi.StateStopping, false, false},
+	} {
+		for _, path := range []string{"/servers/1/settings", "/servers/1/console", "/servers/1/state"} {
+			p := wholePanel()
+			p.servers[0].State = tt.state
+			doc := open(t, p, path)
+			if got := postsTo(pressed(t, doc, "Space s")); (got == "/servers/1/start") != tt.start || (got == "") == tt.start {
+				t.Errorf("%s, %s: Space s posts to %q; want a start: %t", path, tt.state, got, tt.start)
+			}
+			stop := pressed(t, doc, "Space x")
+			if stop == nil || attr(stop, "type") != "button" || (attr(stop, "popovertarget") == "stop") != tt.stop {
+				t.Errorf("%s, %s: Space x presses %v; want it to ask: %t", path, tt.state, stop, tt.stop)
+			}
+		}
+	}
+	for _, key := range []string{"Space s", "Space x"} {
+		if pressed(t, open(t, wholePanel(), "/servers/list"), key) != nil {
+			t.Errorf("%s is for a server in the list, which one isn't said", key)
+		}
+	}
+}

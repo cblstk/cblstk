@@ -14,9 +14,10 @@ const (
 
 // keyGroups are the keys that a page has, for the window that lists them. tabs are those
 // of the server that the page is about, nil if it is about none; listed is whether the
-// server list has any servers, and commands whether the user may send that server any. The
-// keys that are on no button, link or field are in navigation.js.
-func keyGroups(tabs []templates.Place, listed, commands bool) []templates.KeyGroup {
+// server list has any servers, and operates whether the user may start, stop and back up
+// that server and send it commands. The keys that are on no button, link or field are in
+// navigation.js.
+func keyGroups(tabs []templates.Place, listed, operates bool) []templates.KeyGroup {
 	groups := []templates.KeyGroup{{Title: "Everywhere", Keys: []templates.Key{
 		key(templates.KeysPicker, "choose a server"),
 		key(templates.KeysPickerInField, "the same, also in a field"),
@@ -28,6 +29,13 @@ func keyGroups(tabs []templates.Place, listed, commands bool) []templates.KeyGro
 		for _, t := range tabs {
 			server.Keys = append(server.Keys, key(t.Key, t.Label))
 		}
+		if operates {
+			server.Keys = append(server.Keys,
+				key(templates.KeyStart, "start it"),
+				key(templates.KeyStop, "stop it, after a question"),
+				key(templates.KeyBackUp, "back it up now"),
+			)
+		}
 		groups = append(groups, server)
 	}
 	groups = append(groups, templates.KeyGroup{Title: "On the page", Keys: []templates.Key{
@@ -38,7 +46,7 @@ func keyGroups(tabs []templates.Place, listed, commands bool) []templates.KeyGro
 		key("g g, G", "to the top, the end"),
 		key(templates.KeySearch, "search here, or choose a server"),
 	}})
-	if commands && (onTab(tabs, overviewKey) || onTab(tabs, consoleKey)) {
+	if operates && (onTab(tabs, overviewKey) || onTab(tabs, consoleKey)) {
 		groups = append(groups, templates.KeyGroup{Title: "In the console", Keys: []templates.Key{
 			key(templates.KeyCommand, "type a command"),
 			key("Escape", "leave the line"),

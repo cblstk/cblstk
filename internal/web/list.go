@@ -66,6 +66,7 @@ func (p *pages) listView(r *http.Request, list []panel.Server) templates.Servers
 // listItem is srv in the list, with state from the head of its own page.
 func listItem(srv panel.Server, state templates.StateView) templates.ServerItem {
 	state.Name, state.Target = fmt.Sprintf("server-%d", srv.ID), "#server-list"
+	state.Keys = false // it is one of many
 	state.StartURL += onList
 	state.StopURL += onList
 	item := templates.ServerItem{

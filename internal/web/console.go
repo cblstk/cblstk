@@ -36,11 +36,12 @@ func (p *pages) serverConsole(w http.ResponseWriter, r *http.Request) {
 }
 
 func consoleView(by panel.Actor, srv panel.Server) templates.ConsoleView {
-	return templates.ConsoleView{URL: serverURL(srv.ID) + "/console", CanCommand: canCommand(by, srv)}
+	return templates.ConsoleView{URL: serverURL(srv.ID) + "/console", CanCommand: canOperate(by, srv)}
 }
 
-// canCommand says if by is offered the line for commands. The panel decides by itself.
-func canCommand(by panel.Actor, srv panel.Server) bool {
+// canOperate says if by is offered to start, stop and back up srv, and to send it
+// commands. The panel decides by itself.
+func canOperate(by panel.Actor, srv panel.Server) bool {
 	return panel.Can(by, srv.Role, panel.RoleOperator)
 }
 

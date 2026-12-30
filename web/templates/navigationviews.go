@@ -41,6 +41,15 @@ type Navigation struct {
 	New       *Place      // the form for a new server, nil unless the user may make one
 	Account   Place
 	Keys      []KeyGroup // the keys that this page has
+	Actions   *Actions   // of the server that the page is about, nil for who may not use them
+}
+
+// Actions is what keys do with a server for which the page has no button: asking before
+// it stops, and backing it up from any of its tabs.
+type Actions struct {
+	Server    string // its name
+	StopURL   string // POST
+	BackUpURL string // POST; answers with BackupNews
 }
 
 // The keys of the buttons that every page has, as they are in data-press.
@@ -57,6 +66,9 @@ const (
 	KeySearch  = "/"
 	KeyUp      = "h" // to what the page is in, such as the folder above
 	KeyCommand = "i"
+	KeyStart   = "Space s"
+	KeyStop    = "Space x" // asks first
+	KeyBackUp  = "Space b"
 )
 
 // row makes an element a row of a list, which j and k go to (navigation.js). id is only for
@@ -68,6 +80,14 @@ func row(id string) templ.Attributes {
 		attrs["id"] = id
 	}
 	return attrs
+}
+
+// startKey is the key of the button that starts the server of s, if it has one here.
+func startKey(s StateView) templ.Attributes {
+	if !s.Keys {
+		return nil
+	}
+	return templ.Attributes{"data-press": KeyStart}
 }
 
 // KeyGroup is a part of the list of keys.

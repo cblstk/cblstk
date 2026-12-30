@@ -26,6 +26,10 @@
 		}
 	});
 
+	// The question before a server stops: answering it closes it, and gives the focus back.
+	const stopping = document.getElementById("stop"); // only for who may stop it
+	stopping?.addEventListener("submit", () => stopping.hidePopover());
+
 	const filter = picker.querySelector("[data-server-filter]");
 
 	const keysAreOff = () => document.documentElement.dataset.keys === "off";
@@ -318,8 +322,8 @@
 		const { target, timeStamp } = event;
 		// Shift alone is no key: it is held for the one that comes.
 		const held = ["Shift", "Control", "Alt", "AltGraph", "Meta"].includes(event.key);
-		if (keysAreOff() || event.isComposing || held || picker.contains(target)) {
-			return;
+		if (keysAreOff() || event.isComposing || held || picker.contains(target) || stopping?.matches(":popover-open")) {
+			return; // a question has only the browser's own: Enter, Tab and Escape
 		}
 		const key = nameOf(event);
 		const typing = target.closest(fields) !== null;
