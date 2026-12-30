@@ -43,6 +43,9 @@ templ navigation(s Navigation) {
 					@themeButton()
 				</li>
 				<li>
+					@keysButton()
+				</li>
+				<li>
 					<form method="post" action="/logout">
 						<button type="submit">
 							@icon(IconLogOut)
@@ -89,14 +92,14 @@ templ statusLine(s Navigation) {
 		<a class="line-home" href={ templ.URL(s.Home.URL) } { current(s.Home)... }>
 			<span>cblstk</span>
 		</a>
-		<button type="button" class="line-server" popovertarget="picker" title="Choose a server" data-testid="line-server">
+		<button type="button" class="line-server" popovertarget="picker" data-press="Space f, Ctrl+K, Cmd+K" title="Choose a server" data-testid="line-server">
 			<span class="name" title={ s.Line.Server }>{ s.Line.Server }</span>
 			if s.Line.State != nil {
 				{ " " }
 				@stateMark("line-state", "line-state", *s.Line.State, nil)
 			}
 		</button>
-		<button type="button" class="line-menu" popovertarget="navigation" data-testid="menu">
+		<button type="button" class="line-menu" popovertarget="navigation" data-press="Space e" data-testid="menu">
 			<span class="menu-open">
 				@icon(IconMenu)
 				Menu
@@ -106,7 +109,7 @@ templ statusLine(s Navigation) {
 				Close
 			</span>
 		</button>
-		<button type="button" class="line-tree" data-tree-button>
+		<button type="button" class="line-tree" data-tree-button data-press="Space e">
 			<span class="tree-hide">
 				@icon(IconCollapse)
 				hide tree
@@ -125,6 +128,21 @@ templ statusLine(s Navigation) {
 			</a>
 		</div>
 	</header>
+}
+
+// keysButton turns the keys on and off: theme.js keeps which, navigation.js presses what
+// has data-press when its keys are typed, and the stylesheet shows the words that are true.
+templ keysButton() {
+	<button type="button" class="keys" data-keys-button data-testid="keys-button">
+		<span class="keys-on">
+			@icon(IconKeys)
+			Keys: on
+		</span>
+		<span class="keys-off">
+			@icon(IconKeysOff)
+			Keys: off
+		</span>
+	</button>
 }
 
 // running says how many servers run.

@@ -1,5 +1,6 @@
 // The tree of pages and the server list (navigation.templ, picker.templ): what they do
-// beyond opening and closing, which needs no script.
+// beyond opening and closing, which needs no script. And the keys, which press what is
+// on the page.
 "use strict";
 
 (() => {
@@ -18,6 +19,61 @@
 	matchMedia("(min-width: 48rem)").addEventListener("change", (wide) => wide.matches && tree.hidePopover());
 
 	const filter = picker.querySelector("[data-server-filter]");
+
+	const keysAreOff = () => document.documentElement.dataset.keys === "off";
+	// nameOf is the name of the key that event is about: "f", "Space", "Ctrl+K". A letter that
+	// isn't Latin has the name of the one that is at its place on an English keyboard.
+	const nameOf = ({ key, code, shiftKey, ctrlKey, metaKey, altKey }) => {
+		if (!shiftKey) {
+			const place = /^Key([A-Z])$/.exec(code);
+			if (place && !/^[\0-\x7f]|^\p{Script=Latin}/u.test(key)) {
+				key = place[1].toLowerCase();
+			} else if (key === " ") {
+				key = "Space";
+			}
+		}
+		const held = [ctrlKey && "Ctrl+", metaKey && "Cmd+", altKey && "Alt+"].filter(Boolean).join("");
+		return held ? held + key.toUpperCase() : key;
+	};
+
+	// The keys of the page are those in the data-press of its buttons and links, such as
+	// "Space f, Ctrl+K". So there are none for what this user or this page doesn't have.
+	const keysOf = (button) => button.dataset.press.split(", ");
+	const buttons = () => [...document.querySelectorAll("[data-press]")];
+	const press = (keys) => {
+		const all = buttons().filter((button) => keysOf(button).includes(keys));
+		const button = all.find((one) => one.checkVisibility()) ?? all[0];
+		button?.click();
+		return button !== undefined;
+	};
+	const isFirst = (key) => buttons().some((button) => keysOf(button).some((keys) => keys.startsWith(key + " ")));
+
+	// On a Mac, Ctrl+K deletes the rest of a line in a field.
+	const notHere = /^(Mac|iP)/.test(navigator.platform) ? "Ctrl+K" : "Cmd+K";
+	let first = { key: "", at: 0 }; // of two keys, forgotten after a second
+	// Before anything on the page gets it: the console keeps what is typed there to itself.
+	document.addEventListener("keydown", (event) => {
+		const { target, timeStamp } = event;
+		if (keysAreOff() || event.isComposing || target === filter) {
+			return;
+		}
+		const key = nameOf(event);
+		if (key === notHere || (target.closest("input, select, textarea") && !/^(Ctrl|Cmd)\+/.test(key))) {
+			return;
+		}
+		if (key === "Space" && target.closest("button, summary")) {
+			return; // it presses that
+		}
+		const { key: before, at } = first;
+		first = { key: "", at: 0 };
+		if ((before && timeStamp - at < 1000 && press(`${before} ${key}`)) || press(key)) {
+			event.preventDefault();
+		} else if (isFirst(key)) {
+			first = { key, at: timeStamp };
+			event.preventDefault(); // or Space would scroll the page
+		}
+	}, true);
+
 	if (!filter) {
 		return; // no servers
 	}
@@ -65,7 +121,10 @@
 		if (event.isComposing) {
 			return;
 		}
-		const act = { ArrowDown: () => move(1), ArrowUp: () => move(-1), Enter: () => picked?.link.click() }[event.key];
+		const down = () => move(1);
+		const up = () => move(-1);
+		const keys = keysAreOff() ? {} : { "Ctrl+J": down, "Ctrl+K": up };
+		const act = { ArrowDown: down, ArrowUp: up, Enter: () => picked?.link.click(), ...keys }[nameOf(event)];
 		if (act) {
 			event.preventDefault();
 			act();

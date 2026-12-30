@@ -25,7 +25,7 @@
 /* "block" hides an icon until its font is there, instead of an empty box. */
 @font-face {
 	font-family: "Symbols Nerd Font";
-	src: url("/static/fonts/SymbolsNerdFont-subset-916d6690.woff2") format("woff2");
+	src: url("/static/fonts/SymbolsNerdFont-subset-3733b201.woff2") format("woff2");
 	font-display: block;
 }
 
@@ -231,20 +231,24 @@ button:is(:disabled, [aria-disabled="true"]) {
 	cursor: default;
 }
 
-/* The theme button: theme.js makes it work, and shows one of its names. */
+/* The buttons for the theme and the keys: theme.js makes them work, and shows one of
+ * their names. */
 @media (scripting: none) {
-	.theme {
+	.theme,
+	.keys {
 		display: none;
 	}
 }
 
-.theme > span {
+:is(.theme, .keys) > span {
 	display: none;
 }
 
 :root[data-theme="auto"] .theme-auto,
 :root[data-theme="light"] .theme-light,
-:root[data-theme="dark"] .theme-dark {
+:root[data-theme="dark"] .theme-dark,
+:root[data-keys="on"] .keys-on,
+:root[data-keys="off"] .keys-off {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.625rem;
@@ -988,7 +992,7 @@ body:not(:has(> .navigation:popover-open)) .menu-close {
 	content: none;
 }
 
-.navigation .theme > span:not(.icon) {
+.navigation :is(.theme, .keys) > span:not(.icon) {
 	gap: 0.5rem;
 }
 
@@ -1107,7 +1111,7 @@ body:not(:has(> .navigation:popover-open)) .menu-close {
 
 @media (scripting: none) {
 	.picker-filter,
-	.navigation li:has(> .theme),
+	.navigation li:has(> :is(.theme, .keys)),
 	.line .line-tree {
 		display: none;
 	}

@@ -296,7 +296,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12d. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 12e. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -312,6 +312,9 @@ Commits 1 to 12d. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
 - **The server list** starts at the current server, or at the first one. Typing moves `>` to the first server that fits, and
   the arrows go round at the ends. Its filter has the focus all the time: a screen reader hears the rows as its options.
   What it does is in `navigation.js`, which the keys will join; `theme.js` only sets the theme and the hidden tree
+- **The keys** are written on what they press, in `data-press`: `navigation.js` looks for it there, so a page has no key for
+  what isn't on it. On a phone `Space e` opens and closes Menu. Space alone doesn't scroll any more while the keys are on.
+  On a Mac `Ctrl+K` stays the field's own, and moves up in the server list only
 - **The pulse** takes a second, as the state is replaced every 2 or 5 s and would start it over in the middle otherwise
 - **The console looks as on cblstk.dev.** Decided on 2026-12-30: one dark box, with a bar on top that has the server's name,
   its state, players, memory, Start and Stop. On Overview and Console these are only there, not beside the page's title, and

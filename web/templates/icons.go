@@ -56,6 +56,8 @@ const (
 	IconMenu     Icon = 0xF035C // nf-md-menu
 	IconCollapse Icon = 0xF013D // nf-md-chevron_double_left
 	IconExpand   Icon = 0xF013E // nf-md-chevron_double_right
+	IconKeys     Icon = 0xF030C // nf-md-keyboard
+	IconKeysOff  Icon = 0xF0310 // nf-md-keyboard_off
 
 	// The themes
 	IconThemeAuto  Icon = 0xF1396 // nf-md-circle_half_full
