@@ -26,6 +26,29 @@ func TestOverview_Console(t *testing.T) {
 	}
 }
 
+// TestConsoleBar checks that the state with its buttons is once on every page of a
+// server: on top of the console where there is one, above the tabs elsewhere.
+func TestConsoleBar(t *testing.T) {
+	for path, place := range map[string]string{"": "console-bar", "/console": "console-bar", "/backups": "server-head", "/settings": "server-head"} {
+		for role, buttons := range map[panel.Role]int{panel.RoleViewer: 0, panel.RoleOwner: 1} {
+			if role == panel.RoleViewer && place != "console-bar" {
+				continue // not a viewer's page
+			}
+			rec, _ := serveAs(bobToken, fabricPanel(role), http.MethodGet, "/servers/1"+path, false)
+			doc := parse(t, rec.Body)
+			holders := byTestID(doc, place)
+			if len(holders) != 1 || len(byTestID(doc, "server-state")) != 1 || len(byTestID(holders[0], "server-state")) != 1 {
+				t.Fatalf("%q as %s: status %d, %d times %s, %d states; want one state in it", path, role, rec.Code, len(holders), place, len(byTestID(doc, "server-state")))
+			}
+			for _, name := range []string{"start", "stop"} {
+				if got := len(byTestID(holders[0], name)); got != buttons {
+					t.Errorf("%q as %s: %d buttons to %s, want %d", path, role, got, name, buttons)
+				}
+			}
+		}
+	}
+}
+
 // installs are what a node can say of a server's installs.
 var (
 	installing    = nodeapi.Backups{Task: nodeapi.TaskInstall}

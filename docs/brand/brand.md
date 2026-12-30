@@ -39,6 +39,8 @@ These pass AA (4.5) as small text on all three backgrounds, in both themes:
 	and love #B4637A (`--error`). In dark these are the same as above
 - In the panel a color always has the meaning above. cblstk.dev uses the same colors for its sections
 - The console is dark in both themes: #13111C, its text #E0DEF4
+- It is a terminal in one box, as on cblstk.dev: a bar (#26233A) with the name, the state and the buttons, the log with dimmed
+	times, and an ember `>` before the line for commands
 
 ## Server states
 - running: foam. starting and stopping: gold. crashed: love. stopped and sleeping: the color of secondary text

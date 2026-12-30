@@ -27,6 +27,7 @@
 		disableStdin: true,
 		fontFamily: style.fontFamily,
 		fontSize: 14,
+		lineHeight: 1.2,
 		scrollback: 5000,
 		theme: {
 			background: style.backgroundColor,
@@ -41,6 +42,24 @@
 	fit.fit();
 	new ResizeObserver(() => fit.fit()).observe(screen);
 
+	// paint colours text with a colour of cblstk.css.
+	const paint = (name) => {
+		const probe = document.createElement("span");
+		probe.style.color = `var(--${name})`;
+		screen.append(probe);
+		const [r, g, b] = getComputedStyle(probe).color.match(/\d+/g);
+		probe.remove();
+		return (text) => `\x1b[38;2;${r};${g};${b}m${text}\x1b[39m`;
+	};
+	const dim = paint("secondary");
+	const good = paint("foam");
+	const prompt = paint("ember");
+
+	// highlight dims the time a line starts with, and marks that the server is up.
+	// Lines with colours of their own don't match, and stay as they are.
+	const highlight = (text) =>
+		text.replace(/^\[\d\d:\d\d:\d\d\]/gm, dim).replace(/Done \([\d.,]+s\)! For help, type "help".*/g, good);
+
 	const url = new URL(root.dataset.consoleUrl, location.href);
 	url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 
@@ -54,26 +73,33 @@
 	let socket = null;
 	let openedAt = null; // when the current connection opened
 	let first = false; // the next message is the connection's first
+	let decoder = null; // of the current connection: a letter may be split over two messages
 	let shown = null; // the output the screen shows, while it is only that
 
 	const same = (a, b) => b !== null && a.length === b.length && a.every((x, i) => x === b[i]);
 
 	// show puts a connection's first message on the screen: its recent
 	// output, the screen's whole content.
-	const show = (output) => {
+	const show = (output, text) => {
 		if (same(output, shown)) {
 			return;
 		}
 		term.reset();
-		term.write(output);
+		term.write(highlight(text));
 		shown = output;
+	};
+
+	// say tells how the connection is. A quiet message is only for screen readers.
+	const say = (text, quiet) => {
+		status.textContent = text;
+		status.classList.toggle("quiet", quiet);
 	};
 
 	const setConnected = (connected, text) => {
 		for (const control of controls) {
 			control.disabled = !connected;
 		}
-		status.textContent = text;
+		say(text, connected);
 	};
 
 	const connect = () => {
@@ -84,22 +110,24 @@
 		socket.addEventListener("open", () => {
 			openedAt = Date.now();
 			first = true;
+			decoder = new TextDecoder();
 			setConnected(true, "Connected.");
 		});
 		socket.addEventListener("message", (event) => {
 			if (typeof event.data === "string") {
 				// A notice from the panel, not server output.
-				status.textContent = event.data;
+				say(event.data, false);
 				return;
 			}
 			const output = new Uint8Array(event.data);
+			const text = decoder.decode(output, { stream: true });
 			if (first) {
 				first = false;
-				show(output);
+				show(output, text);
 				return;
 			}
 			shown = null; // the screen now holds more than that output
-			term.write(output);
+			term.write(highlight(text));
 		});
 		socket.addEventListener("close", (event) => {
 			if (event.code === 1008) {
@@ -123,6 +151,9 @@
 			return;
 		}
 		socket.send(command);
+		say("Connected.", true); // a notice was about an earlier command
+		shown = null;
+		term.writeln(`${prompt(">")} ${command}`);
 		input.value = "";
 	});
 

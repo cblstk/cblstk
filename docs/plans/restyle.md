@@ -245,6 +245,12 @@ Commits 1 to 7:
   has as little
 - **The menu** takes the sidebar's place below 48rem. Folded, the sidebar is 5.5rem wide
 - **The pulse** takes a second, as the state is replaced every 2 or 5 s and would start it over in the middle otherwise
+- **The console looks as on cblstk.dev.** Decided on 2026-12-30: one dark box, with a bar on top that has the server's name,
+  its state, players, memory, Start and Stop. On Overview and Console these are only there, not beside the page's title, and
+  on Overview the console comes first, so that they are seen without scrolling. The line for commands is the box's last one,
+  after a `>` and without a border of its own: the whole box has an ember border while one types in it. A sent command is
+  shown in the log, only to who sent it and until the page is left. The time of each line is dimmed, and the line that says
+  the server is up is foam
 - **Memory** is on Overview twice: what the server may use, and what it uses, which is also in the head
 - **An install on Overview** is asked for at `/servers/{id}/install?on=overview`, and is hidden unless it runs or failed. The
   button to install again without a reason stays in the settings

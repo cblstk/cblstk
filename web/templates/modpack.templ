@@ -4,7 +4,7 @@ package templates
 // also works without JavaScript. When a task ends, the page asks for what is
 // below its tabs again; hx-disinherit keeps that from applying to what is in it.
 templ Modpack(page ModpackPage) {
-	@serverLayout("Modpack of "+page.Server.Label, page.Server, nil) {
+	@serverLayout("Modpack of "+page.Server.Label, page.Server) {
 		<h2>Modpack</h2>
 		@contentTabs(page.Kinds)
 		<div

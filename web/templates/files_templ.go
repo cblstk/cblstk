@@ -226,7 +226,7 @@ func Files(page FilesPage) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = serverLayout("Files of "+page.Server.Label, page.Server, nil).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = serverLayout("Files of "+page.Server.Label, page.Server).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -739,7 +739,7 @@ func FileEdit(page FileEditPage) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = serverLayout(page.Path, page.Server, nil).Render(templ.WithChildren(ctx, templ_7745c5c3_Var26), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = serverLayout(page.Path, page.Server).Render(templ.WithChildren(ctx, templ_7745c5c3_Var26), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -916,7 +916,7 @@ func FileItem(page FileItemPage) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = serverLayout(page.Path, page.Server, nil).Render(templ.WithChildren(ctx, templ_7745c5c3_Var39), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = serverLayout(page.Path, page.Server).Render(templ.WithChildren(ctx, templ_7745c5c3_Var39), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

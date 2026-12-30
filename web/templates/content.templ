@@ -3,7 +3,7 @@ package templates
 // Content is a server's mods, plugins, data packs or resource pack. Every
 // form also works without JavaScript.
 templ Content(page ContentPage) {
-	@serverLayout(page.Title+" of "+page.Server.Label, page.Server, nil) {
+	@serverLayout(page.Title+" of "+page.Server.Label, page.Server) {
 		<h2>{ page.Title }</h2>
 		@contentTabs(page.Kinds)
 		if page.Notice != "" {
@@ -43,7 +43,7 @@ templ tabLinks(tabs []Tab) {
 // Updates is all that is newer for a server, of every kind, to install at
 // once.
 templ Updates(page UpdatesPage) {
-	@serverLayout("Updates of "+page.Server.Label, page.Server, nil) {
+	@serverLayout("Updates of "+page.Server.Label, page.Server) {
 		<p><a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
 		<h2>Update everything</h2>
 		if page.PackURL != "" {
@@ -406,7 +406,7 @@ templ Offer(page OfferPage) {
 			@offered(page)
 		}
 	} else {
-		@serverLayout(page.Project.Label, page.Server, nil) {
+		@serverLayout(page.Project.Label, page.Server) {
 			<p><a href={ templ.URL(page.Back.URL) }>{ page.Back.Label }</a></p>
 			<div class="project">
 				@projectIcon(page.Icon, "64")

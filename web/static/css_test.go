@@ -101,8 +101,8 @@ func TestConsoleIsDark(t *testing.T) {
 	if m == nil {
 		t.Fatal("no --console of one colour in the stylesheet")
 	}
-	if !regexp.MustCompile(`\.console-screen \{[^}]*color-scheme: dark;`).Match(css) {
-		t.Error("the console's screen follows the theme")
+	if !regexp.MustCompile(`(?m)^\.console \{[^}]*color-scheme: dark;`).Match(css) {
+		t.Error("the console follows the theme")
 	}
 	list := tokens(t, css)
 	for _, text := range textTokens {

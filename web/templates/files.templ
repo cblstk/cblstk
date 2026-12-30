@@ -3,7 +3,7 @@ package templates
 // Files is the page of one folder of a server. Every form also works
 // without JavaScript.
 templ Files(page FilesPage) {
-	@serverLayout("Files of "+page.Server.Label, page.Server, nil) {
+	@serverLayout("Files of "+page.Server.Label, page.Server) {
 		<h2>Files</h2>
 		@filesNotes(page.Notice, page.Error)
 		<nav class="trail" aria-label="Folder" data-testid="files-trail">
@@ -125,7 +125,7 @@ templ cleanUp(v CleanUpView) {
 // FileEdit is a text file in an editor. The line break before the content
 // is not part of it: a browser drops the first one in a textarea.
 templ FileEdit(page FileEditPage) {
-	@serverLayout(page.Path, page.Server, nil) {
+	@serverLayout(page.Path, page.Server) {
 		<p><a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
 		<h2 data-testid="file-name">{ page.Path }</h2>
 		if page.Error != "" {
@@ -154,7 +154,7 @@ templ FileEdit(page FileEditPage) {
 
 // FileItem renames and deletes one file or folder.
 templ FileItem(page FileItemPage) {
-	@serverLayout(page.Path, page.Server, nil) {
+	@serverLayout(page.Path, page.Server) {
 		<p><a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
 		<h2 data-testid="file-name">{ page.Path }</h2>
 		<section class="settings box">

@@ -1036,15 +1036,45 @@ main {
 	stroke: var(--foam);
 }
 
-/* Console: dark in both themes, so all colours in it are the dark ones.
- * console.js reads the screen's computed colours for xterm.js (background,
- * foreground, outline = cursor, border = selection). */
-.console-screen {
+/* Console: a terminal with a bar, as on cblstk.dev. It is dark in both themes, so all
+ * colours in it are the dark ones. console.js reads the screen's computed colours for
+ * xterm.js (background, foreground, outline = cursor, border = selection). */
+.console {
 	color-scheme: dark;
-	box-sizing: content-box; /* or the fit would count the border as room */
-	height: 28rem;
+	margin-bottom: 1.5rem;
 	border: 1px solid var(--overlay);
 	border-radius: 0.5rem;
+	background: var(--console);
+	color: var(--text);
+	font-size: var(--small);
+	overflow: hidden;
+}
+
+.console-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.25rem 1.5rem;
+	padding: 0.5rem 1rem;
+	background: var(--overlay);
+}
+
+.console-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The state is beside its buttons, at the end of the bar. */
+.console-bar .fact {
+	order: -1;
+}
+
+.console-screen {
+	height: 28rem;
+	border: 0 solid var(--overlay);
 	outline-color: var(--accent);
 	background: var(--console);
 	color: var(--text);
@@ -1054,7 +1084,7 @@ main {
 
 /* On the terminal, not around it: xterm's fit takes only its own padding off. */
 .console-screen .xterm {
-	padding: 0.5rem;
+	padding: 1rem 1rem 0;
 }
 
 /* xterm.css makes it black, and it shows around the text. */
@@ -1062,30 +1092,82 @@ main {
 	background-color: var(--console);
 }
 
-.console > h2 {
-	margin-bottom: 0.5rem;
-}
-
 .console.small .console-screen {
 	height: 16rem;
 }
 
+/* The line for commands is the terminal's last one. A click beside the text is in it too. */
 .console-input {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.5rem 0.75rem;
-	margin-top: 0.5rem;
+	gap: 0 1ch;
+	margin: 0;
+	padding: 0.25rem 1rem 0.5rem;
+}
+
+.console-input::before {
+	content: ">";
+	content: ">" / "";
+	color: var(--ember);
 }
 
 .console-input input {
-	flex: 1 1 10rem;
+	flex: 1 1 4rem;
 	min-width: 0;
+	padding-inline: 0;
+	border: 0;
+	background: none;
+	caret-color: var(--ember);
+}
+
+/* The whole terminal shows that one types in it, not a box around the line. */
+.console-input input:focus-visible {
+	outline: none;
+}
+
+.console:has(.console-input input:focus-visible) {
+	border-color: var(--accent);
 }
 
 .console-status {
+	margin: 0;
 	color: var(--secondary);
-	font-size: var(--small);
+}
+
+.console > .console-status {
+	padding: 0.25rem 1rem 0.5rem;
+}
+
+/* It keeps its place, so that nothing moves when it has something to say. */
+.console-status.quiet {
+	opacity: 0;
+}
+
+/* Where there is little room: the name with the state, then the rest */
+@container (max-width: 40rem) {
+	.console-bar {
+		justify-content: flex-start;
+		column-gap: 1rem;
+	}
+
+	.console-bar .server-state {
+		display: contents;
+	}
+
+	.console-name {
+		flex: 1 0 calc(100% - 8.5rem);
+		max-width: calc(100% - 8.5rem);
+	}
+
+	.console-bar .fact {
+		order: 0;
+	}
+
+	.console-input .console-status {
+		flex-basis: 100%;
+		order: 1;
+	}
 }
 
 .totp-qr {

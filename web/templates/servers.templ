@@ -62,13 +62,28 @@ templ newRelease(v NewReleaseView) {
 	</div>
 }
 
-// serverLayout is the frame of every page of a server. On a phone the tabs are
+// serverLayout is the frame of a server's page, with the server's state beside its name.
+templ serverLayout(title string, s ServerHead) {
+	@serverFrame(title, s, nil, State(s.State)) {
+		{ children... }
+	}
+}
+
+// consoleLayout is the frame of a server's page with a console: that has the state
+// on its bar.
+templ consoleLayout(title string, s ServerHead) {
+	@serverFrame(title, s, consoleAssets(), templ.NopComponent) {
+		{ children... }
+	}
+}
+
+// serverFrame is what every page of a server has. On a phone the tabs are
 // above the page too: the sidebar, which has them, is closed there.
-templ serverLayout(title string, s ServerHead, head templ.Component) {
+templ serverFrame(title string, s ServerHead, head, beside templ.Component) {
 	@Layout(title+" - Cobblestack", head) {
-		<div class="server-head">
+		<div class="server-head" data-testid="server-head">
 			<h1 data-testid="server-name">{ s.Label }</h1>
-			@State(s.State)
+			@beside
 		</div>
 		<nav class="tabs server-tabs" aria-label="Pages of this server" data-testid="server-tabs">
 			for _, t := range s.Tabs {
@@ -87,13 +102,14 @@ templ settingsParts(parts []Tab) {
 	</nav>
 }
 
-// Overview is the first page of a server: how an install goes, what the server is,
-// its stats and a small console.
+// Overview is the first page of a server: how an install goes, a small console, what
+// the server is and its stats.
 templ Overview(page OverviewPage) {
-	@serverLayout(page.Server.Label, page.Server, consoleAssets()) {
+	@consoleLayout(page.Server.Label, page.Server) {
 		if page.Install != nil {
 			@Install(*page.Install)
 		}
+		@console(page.Console, page.Server)
 		<div class="overview">
 			<section class="box">
 				<h2>Server</h2>
@@ -114,20 +130,19 @@ templ Overview(page OverviewPage) {
 			</section>
 			@Stats(page.Stats)
 		</div>
-		@console(page.Console)
 	}
 }
 
 // Console is the tab with the console.
 templ Console(page ConsolePage) {
-	@serverLayout("Console of "+page.Server.Label, page.Server, consoleAssets()) {
-		@console(page.Console)
+	@consoleLayout("Console of "+page.Server.Label, page.Server) {
+		@console(page.Console, page.Server)
 	}
 }
 
 // BackupsTab is the tab with the backups, and for owners when they are made.
 templ BackupsTab(page BackupsPage) {
-	@serverLayout("Backups of "+page.Server.Label, page.Server, nil) {
+	@serverLayout("Backups of "+page.Server.Label, page.Server) {
 		@Backups(page.Backups)
 		if page.Schedule != nil {
 			@schedule(*page.Schedule, page.Copying)
@@ -137,7 +152,7 @@ templ BackupsTab(page BackupsPage) {
 
 // ServerSettings is the part of a server's settings about the server itself.
 templ ServerSettings(page ServerSettingsPage) {
-	@serverLayout("Settings of "+page.Server.Label, page.Server, nil) {
+	@serverLayout("Settings of "+page.Server.Label, page.Server) {
 		@settingsParts(page.Parts)
 		@edit(page.Edit)
 		@sleep(page.Sleep)
@@ -146,7 +161,7 @@ templ ServerSettings(page ServerSettingsPage) {
 
 // Access is the part of a server's settings about who may do what.
 templ Access(page AccessPage) {
-	@serverLayout("Access to "+page.Server.Label, page.Server, nil) {
+	@serverLayout("Access to "+page.Server.Label, page.Server) {
 		@settingsParts(page.Parts)
 		@access(page.Access)
 	}
@@ -154,7 +169,7 @@ templ Access(page AccessPage) {
 
 // Delete is the part of a server's settings that deletes it.
 templ Delete(page DeletePage) {
-	@serverLayout("Delete "+page.Server.Label, page.Server, nil) {
+	@serverLayout("Delete "+page.Server.Label, page.Server) {
 		@settingsParts(page.Parts)
 		@deleteServer(page.Delete)
 	}
@@ -408,24 +423,34 @@ templ consoleAssets() {
 	<script src="/static/js/console.js" defer></script>
 }
 
-// console is the live console: console.js fills the screen from url and,
-// for a user who may send commands, sends the input line as commands.
-templ console(v ConsoleView) {
-	<section class={ "console", templ.KV("small", v.Small) } data-testid="console" data-console-url={ v.URL }>
-		<h2>Console</h2>
+// console is the live console of s, with its state and buttons on the bar: console.js
+// fills the screen from url and, for a user who may send commands, sends the input
+// line as commands.
+templ console(v ConsoleView, s ServerHead) {
+	<section class={ "console", templ.KV("small", v.Small) } aria-label="Console" data-testid="console" data-console-url={ v.URL }>
+		<div class="console-bar" data-testid="console-bar">
+			<span class="console-name" title={ s.Label }>{ s.Label }</span>
+			@State(s.State)
+		</div>
 		<div class="console-screen" data-console-screen></div>
 		if v.CanCommand {
 			<form class="console-input" data-console-input data-testid="console-form">
-				<label for="console-command">Command</label>
-				<input id="console-command" name="command" autocomplete="off" spellcheck="false" maxlength="1024" disabled/>
+				<input id="console-command" name="command" aria-label="Command" autocomplete="off" spellcheck="false" maxlength="1024" disabled/>
+				@consoleStatus()
 				<button type="submit" class="main" disabled>
 					@icon(IconSend)
 					Send
 				</button>
 			</form>
+		} else {
+			@consoleStatus()
 		}
-		<p class="console-status" data-console-status role="status">Console needs JavaScript.</p>
 	</section>
+}
+
+// consoleStatus is where console.js says how the connection is.
+templ consoleStatus() {
+	<p class="console-status" data-console-status role="status">Console needs JavaScript.</p>
 }
 
 // State is a server's state badge, its players and memory, and its Start and Stop

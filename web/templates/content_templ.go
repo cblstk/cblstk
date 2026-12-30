@@ -156,7 +156,7 @@ func Content(page ContentPage) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = serverLayout(page.Title+" of "+page.Server.Label, page.Server, nil).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = serverLayout(page.Title+" of "+page.Server.Label, page.Server).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -463,7 +463,7 @@ func Updates(page UpdatesPage) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = serverLayout("Updates of "+page.Server.Label, page.Server, nil).Render(templ.WithChildren(ctx, templ_7745c5c3_Var12), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = serverLayout("Updates of "+page.Server.Label, page.Server).Render(templ.WithChildren(ctx, templ_7745c5c3_Var12), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2186,7 +2186,7 @@ func Offer(page OfferPage) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = serverLayout(page.Project.Label, page.Server, nil).Render(templ.WithChildren(ctx, templ_7745c5c3_Var104), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = serverLayout(page.Project.Label, page.Server).Render(templ.WithChildren(ctx, templ_7745c5c3_Var104), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
