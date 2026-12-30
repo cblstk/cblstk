@@ -570,7 +570,15 @@ templ consoleAssets() {
 // fills the screen from url and, for a user who may send commands, sends the input
 // line as commands.
 templ console(v ConsoleView, s ServerHead) {
-	<section class={ "console", templ.KV("small", v.Small) } aria-label="Console" data-testid="console" data-console-url={ v.URL }>
+	<section
+		class={ "console", templ.KV("small", v.Small) }
+		aria-label="Console"
+		data-testid="console"
+		data-console-url={ v.URL }
+		if v.Small {
+			tabindex="-1"
+		}
+	>
 		<div class="console-bar" data-testid="console-bar">
 			<span class="console-name" title={ s.Label }>{ s.Label }</span>
 			@State(s.State)

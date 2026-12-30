@@ -104,9 +104,9 @@ func TestKeys_OfTheTabs(t *testing.T) {
 }
 
 // TestShortcuts checks the window with the list of keys: it has every key that is on the
-// page and those of the tree and the server list, each with what it does, and no other.
+// page and those of the windows, the tree and the server list, each with what it does, and no other.
 func TestShortcuts(t *testing.T) {
-	tree := []string{"j", "k", "h", "l"}
+	tree := []string{"j", "k", "h", "l", "w", "W", "p", "t", "b"} // and between the windows
 	list := []string{"Ctrl+J", "Ctrl+K", "\u2193", "\u2191", "Enter", "Escape"}
 	for _, tt := range []struct {
 		name, token, path string
@@ -115,10 +115,10 @@ func TestShortcuts(t *testing.T) {
 		also              []string // the keys that are on no button or link
 		wantGroups        []string
 	}{
-		{"admin", goodToken, "/servers/1", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "In the tree", "In the server list"}},
-		{"viewer", bobToken, "/servers/1/console", wholePanel(), panel.RoleViewer, append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "In the tree", "In the server list"}},
-		{"no server's page", goodToken, "/account", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "In the tree", "In the server list"}},
-		{"no servers", goodToken, "/account", serversInStates(0), "", tree, []string{"Everywhere", "In the tree"}},
+		{"admin", goodToken, "/servers/1", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "Windows, after Space w", "In the tree", "In the server list"}},
+		{"viewer", bobToken, "/servers/1/console", wholePanel(), panel.RoleViewer, append(slices.Clone(tree), list...), []string{"Everywhere", "This server", "Windows, after Space w", "In the tree", "In the server list"}},
+		{"no server's page", goodToken, "/account", wholePanel(), "", append(slices.Clone(tree), list...), []string{"Everywhere", "Windows, after Space w", "In the tree", "In the server list"}},
+		{"no servers", goodToken, "/account", serversInStates(0), "", tree, []string{"Everywhere", "Windows, after Space w", "In the tree"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for i := range tt.panel.servers {
@@ -162,5 +162,25 @@ func TestShortcuts(t *testing.T) {
 				t.Errorf("groups %q, want %q", groups, tt.wantGroups)
 			}
 		})
+	}
+}
+
+// TestWindows checks that what the Space w keys go to can have the focus, without being a
+// stop of the Tab key: the page, and the small console on Overview.
+func TestWindows(t *testing.T) {
+	for _, tt := range []struct {
+		path    string
+		console string // the tabindex of its box
+	}{
+		{"/servers/1", "-1"},
+		{"/servers/1/console", ""}, // there the console is the page
+	} {
+		doc := open(t, wholePanel(), tt.path)
+		if main := find(doc, func(n *html.Node) bool { return n.Data == "main" }); len(main) != 1 || attr(main[0], "tabindex") != "-1" {
+			t.Errorf("%s: %d pages, or one that can't have the focus", tt.path, len(main))
+		}
+		if console := byTestID(doc, "console"); len(console) != 1 || attr(console[0], "tabindex") != tt.console {
+			t.Errorf("%s: %d consoles, or not the tabindex %q", tt.path, len(console), tt.console)
+		}
 	}
 }

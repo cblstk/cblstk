@@ -78,19 +78,99 @@
 		(all.find((row) => row.hasAttribute("aria-current")) ?? all[0]).focus();
 	};
 
-	const isFirst = (key) => buttons().some((button) => keysOf(button).some((keys) => keys.startsWith(key + " ")));
+	// The windows, as Neovim has them: the tree, the page, on Overview the small console,
+	// and the status line. What isn't shown is passed over.
+	const page = document.getElementById("main");
+	const line = document.querySelector(".line");
+	const small = document.querySelector(".console.small");
+	const shownOf = (list) => list.filter((one) => one?.checkVisibility());
+	const columns = () => [[tree], [small, page]].map(shownOf).filter((column) => column.length);
+	const windowOf = (target) => [tree, line, small, page].find((one) => one?.contains(target)) ?? page;
+
+	// The one that has the focus, and the one that had it before.
+	let here = page;
+	let before = page;
+	const unmark = () => document.querySelector("[data-here]")?.removeAttribute("data-here");
+	document.addEventListener("focusin", ({ target }) => {
+		const now = windowOf(target);
+		if (now !== here && !target.closest(".window")) {
+			[before, here] = [here, now];
+			unmark();
+		}
+	});
+	document.addEventListener("pointerdown", unmark);
+
+	const enter = (to) => {
+		if (to !== tree && to !== line && tree.matches(":popover-open")) {
+			tree.hidePopover(); // on a phone it is over the page
+		}
+		if (to === tree) {
+			toTree();
+		} else if (to === line) {
+			[...line.querySelectorAll("a, button")].find((one) => one.checkVisibility()).focus();
+		} else {
+			to.focus({ preventScroll: to === page });
+		}
+		unmark();
+		to.dataset.here = "";
+	};
+	const all = () => [...columns().flat(), line];
+	const around = (from, by) => all().at((all().indexOf(from) + by) % all().length);
+	const columnOf = (one) => columns().findIndex((column) => column.includes(one));
+	// Of the windows beside it, the one that had the focus last, or else the first.
+	const beside = (from, by) => {
+		const column = from === line ? undefined : columns()[columnOf(from) + by];
+		return column?.includes(before) ? before : column?.[0];
+	};
+	const inColumn = (from, by) => {
+		const column = columns()[columnOf(from)];
+		return column?.[column.indexOf(from) + by];
+	};
+	// What each key goes to, or undefined if there is nothing.
+	const goTo = {
+		h: (from) => beside(from, -1),
+		l: (from) => beside(from, 1),
+		j: (from) => inColumn(from, 1) ?? line,
+		k: (from) => (from === line ? (shownOf([before])[0] ?? page) : inColumn(from, -1)),
+		w: (from) => around(from, 1),
+		W: (from) => around(from, -1),
+		p: () => shownOf([before])[0],
+		t: () => all()[0],
+		b: () => line,
+	};
+
+	// "Space w" and one more key. Ctrl+W, which Neovim has for it, closes the tab in a
+	// browser, but may get here where the panel is installed as an app.
+	const windowKeys = ["Space w", "Ctrl+W"];
+	const goByKeys = (keys, target) => {
+		const start = windowKeys.find((one) => keys.startsWith(one + " "));
+		const where = start && goTo[keys.slice(start.length + 1)];
+		if (!where || target.closest(".window")) {
+			return false;
+		}
+		const to = where(windowOf(target));
+		if (to) {
+			enter(to);
+		}
+		return true;
+	};
+
+	const isFirst = (keys) => [...buttons().flatMap(keysOf), ...windowKeys.map((one) => one + " ")].some((one) => one.startsWith(keys + " "));
 
 	// On a Mac, Ctrl+K deletes the rest of a line in a field.
 	const notHere = /^(Mac|iP)/.test(navigator.platform) ? "Ctrl+K" : "Cmd+K";
-	let first = { key: "", at: 0 }; // of two keys, forgotten after a second
+	let first = { key: "", at: 0 }; // of two keys, or two of three, forgotten after a second
 	// Before anything on the page gets it: the console keeps what is typed there to itself.
 	document.addEventListener("keydown", (event) => {
 		const { target, timeStamp } = event;
-		if (keysAreOff() || event.isComposing || target === filter) {
+		// Shift alone is no key: it is held for the one that comes.
+		const held = ["Shift", "Control", "Alt", "AltGraph", "Meta"].includes(event.key);
+		if (keysAreOff() || event.isComposing || held || target === filter) {
 			return;
 		}
 		const key = nameOf(event);
-		if (key === notHere || (target.closest("input, select, textarea") && !/^(Ctrl|Cmd)\+/.test(key))) {
+		const typing = target.closest("input, select, textarea") !== null;
+		if (key === notHere || (typing && !/^(Ctrl|Cmd)\+/.test(key))) {
 			return;
 		}
 		if (key === "Space" && target.closest("button, summary")) {
@@ -99,16 +179,22 @@
 		const { key: before, at } = first;
 		first = { key: "", at: 0 };
 		const both = before && timeStamp - at < 1000 ? `${before} ${key}` : "";
-		if (both && press(both)) {
+		if (both && (press(both) || goByKeys(both, target))) {
 			event.preventDefault();
 			if (both === "Space e" && tree.checkVisibility()) {
 				toTree();
 			}
-		} else if (press(key) || (tree.contains(target) && walk(key, target))) {
-			event.preventDefault();
-		} else if (isFirst(key)) {
-			first = { key, at: timeStamp };
-			event.preventDefault(); // or Space would scroll the page
+			return;
+		}
+		const begins = (keys) => {
+			if (typing || !isFirst(keys)) {
+				return false;
+			}
+			first = { key: keys, at: timeStamp };
+			return true;
+		};
+		if (begins(both) || press(key) || (tree.contains(target) && walk(key, target)) || begins(key)) {
+			event.preventDefault(); // Space would scroll the page, too
 		}
 	}, true);
 

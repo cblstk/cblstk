@@ -8,8 +8,8 @@ import (
 
 // keyGroups are the keys that a page has, for the window that lists them. tabs are those
 // of the server that the page is about, nil if it is about none; listed is whether the
-// server list has any servers. The keys in the tree and in the list are on no button or
-// link: navigation.js has them.
+// server list has any servers. The keys of the windows, in the tree and in the list are on
+// no button or link: navigation.js has them.
 func keyGroups(tabs []templates.Place, listed bool) []templates.KeyGroup {
 	groups := []templates.KeyGroup{{Title: "Everywhere", Keys: []templates.Key{
 		key(templates.KeysPicker, "choose a server"),
@@ -24,7 +24,13 @@ func keyGroups(tabs []templates.Place, listed bool) []templates.KeyGroup {
 		}
 		groups = append(groups, server)
 	}
-	groups = append(groups, templates.KeyGroup{Title: "In the tree", Keys: []templates.Key{
+	groups = append(groups, templates.KeyGroup{Title: "Windows, after Space w", Keys: []templates.Key{
+		key("h, l", "to the left, to the right"),
+		key("j, k", "to the one below, above"),
+		key("w, W", "to the next, the previous"),
+		key("p", "to the one before"),
+		key("t, b", "to the first, the last"),
+	}}, templates.KeyGroup{Title: "In the tree", Keys: []templates.Key{
 		key("j, k", "down, up"),
 		key("h, l", "fold, unfold"),
 	}})

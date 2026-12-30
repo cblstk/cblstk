@@ -377,7 +377,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12i. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 12j. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -402,6 +402,10 @@ Commits 1 to 12i. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
   On a Mac `Ctrl+K` stays the field's own, and moves up in the server list only
 - **Into the tree** by keyboard: when `Space e` shows it, the current page there has the focus. In the tree a server is one
   row for `j` and `k`, without a stop at its arrow. `h` on a page folds its folder and goes to the folder's name
+- **Going to another window** keeps the thin edge until the focus is in another one, or something is clicked. The tree gets the
+  focus at the current page, the line at the mark, the page and the small console as a whole. Of the two on Overview, `h` and
+  `l` go to the one that had the focus last. With a button in focus Space presses it, so `Space w` starts from anywhere else.
+  `Ctrl+W` isn't in the Shortcuts window, as it is not known yet if it works. The skip link gives the page the focus, too
 - **The window with the keys** is called Shortcuts, as its button is, and is in the middle. It is built in Go, from the same
   keys that are on the buttons and links. With the keys off it can still be opened by its button, and says that they are off
 - **The pulse** takes a second, as the state is replaced every 2 or 5 s and would start it over in the middle otherwise
