@@ -147,7 +147,6 @@ typed, no JavaScript.
   keyboard. Typing filters, the arrows move, Enter opens the row with `>`, Escape closes
 - **On a phone** the tree is the same `<nav>`, opened as a popover, as the server list is one everywhere: that works without
   JavaScript, closes with Escape and gives the focus back
-- **Text on ember:** the line has `--base` on `--ember`, as `--accent` is too bright for that in light (4.46, 4.5 is needed)
 - `theme.js` is loaded in the head without `defer`, and sets the theme and the hidden tree before the first paint. With
   storage blocked, both work until the page is left
 - **Without JavaScript** the links, the folders, the server list and Menu work. Hiding the tree, the theme, the filter and the
@@ -336,8 +335,8 @@ Good places to start a new session: after 1, 7, 12, 12d, 12h, 12k, 12n, 14, 14a,
 - **Errors:** a page for a browser, text for htmx, `fetch` and images; the same answer for a missing server and one without a
   role; no cause in it
 - **Static files:** a year for fonts, 304 for an ETag that fits, new content after a change; the font's checksum
-- **Looks that can be tested:** the contrast of every pair of text and background token, computed from the stylesheet, and of
-  the text on ember; no hex value and no `style` with a color in a template; every icon beside text and hidden
+- **Looks that can be tested:** the contrast of every pair of text and background token, computed from the stylesheet;
+  no hex value and no `style` with a color in a template; every icon beside text and hidden
 - **The CSP** is byte for byte today's
 
 **In a browser** (Chromium, driven by a script outside the repository), after commits 7, 12g, 12n, 18 and 21: every page, dark and
@@ -378,15 +377,16 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12h. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 12i. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
 - **Lists** become blocks where the page has less than 40rem of room, not only on a phone: beside the sidebar a small window
   has as little
 - **The status line** comes first in the page, before the tree, so that a keyboard gets to "hide tree" and Menu before what
-  they open. While the tree is open on a phone, Menu says Close. The line's links have their focus ring around the word, as
-  the slanted ends would cut one around the whole link. The logo with the blocks is only on the login page now
+  they open. While the tree is open on a phone, Menu says Close. Since 12i the mark is an `<svg>` in the page, so that its blocks
+  have the theme's colors as on cblstk.dev; the logo with a dark square behind them is only on the login page. On the start page
+  a thin ember line is below the mark. No text is on ember any more, so the test for that is gone
 - **Without servers**, or when they can't be listed, the line has no count
 - **The tree** calls the off-site page "Off-site", as 13rem have no room for more. Theme and "Log out" have their icons too.
   "Servers" is no longer in it: "cblstk" in the line leads to the start page. The arrow of a server is a button beside the

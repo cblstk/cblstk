@@ -332,6 +332,11 @@ func TestLine(t *testing.T) {
 			if links := goesTo(lines[0]); !slices.Equal(links, []string{"/", "/account"}) {
 				t.Errorf("leads to %q", links)
 			}
+			home := find(lines[0], func(n *html.Node) bool { return n.Data == "a" && attr(n, "href") == "/" })[0]
+			marks := find(home, func(n *html.Node) bool { return n.Data == "svg" })
+			if len(marks) != 1 || attr(marks[0], "aria-hidden") != "true" || spoken(home) != "cblstk" {
+				t.Errorf("the link to the start page has %d marks and says %q; want one hidden from screen readers, and cblstk", len(marks), spoken(home))
+			}
 			var current []string
 			for _, a := range find(lines[0], func(n *html.Node) bool { return attr(n, "aria-current") == "page" }) {
 				current = append(current, attr(a, "href"))

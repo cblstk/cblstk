@@ -100,7 +100,8 @@ templ branch(name string, places []Place) {
 templ statusLine(s Navigation) {
 	<header class="line" data-testid="line">
 		<a class="line-home" href={ templ.URL(s.Home.URL) } { current(s.Home)... }>
-			<span>cblstk</span>
+			@stack()
+			<span class="unseen">cblstk</span>
 		</a>
 		<button type="button" class="line-server" popovertarget="picker" data-press={ KeysPicker + ", " + KeysPickerInField } title="Choose a server" data-testid="line-server">
 			<span class="name" title={ s.Line.Server }>{ s.Line.Server }</span>
@@ -138,6 +139,16 @@ templ statusLine(s Navigation) {
 			</a>
 		</div>
 	</header>
+}
+
+// stack is the mark, its three blocks without the square behind them that logo.svg has: the
+// stylesheet gives them the theme's colours.
+templ stack() {
+	<svg class="stack" viewBox="12 13 36 34" aria-hidden="true">
+		<rect x="12" y="38" width="36" height="9" rx="2.5"></rect>
+		<rect x="17" y="25.5" width="31" height="9" rx="2.5"></rect>
+		<rect x="12" y="13" width="25" height="9" rx="2.5"></rect>
+	</svg>
 }
 
 // keysButton turns the keys on and off: theme.js keeps which, navigation.js presses what
