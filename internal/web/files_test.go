@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
@@ -150,7 +152,7 @@ func TestFilesPage(t *testing.T) {
 	wantBody(t, body,
 		`<a href="/servers/1/files">Files</a>`, `<a href="/servers/1/files?path=config" data-press="h">config</a>`, `<a href="/servers/1/files?path=config%2Fx">x</a>`,
 		`<a href="/servers/1/files?path=config%2Fx%2Fsub+dir" data-open>sub dir/</a>`,
-		`href="/servers/1/files/edit?path=config%2Fx%2Fa%26b.toml"`, "2.0 KiB", "2026-12-23 10:30 UTC",
+		`<a href="/servers/1/files/edit?path=config%2Fx%2Fa%26b.toml" data-open data-testid="file-edit">a&amp;b.toml</a>`, "2.0 KiB", "2026-12-23 10:30 UTC",
 		`href="/servers/1/files/download?path=config%2Fx%2Fmod.jar"`, `href="/servers/1/files/item?path=config%2Fx%2Flink"`,
 		`action="/servers/1/files/upload?path=config%2Fx"`, `name="path" value="config/x"`, "Only the first 6 are shown.",
 	)
@@ -183,6 +185,21 @@ func TestFilesPageOfTheServer(t *testing.T) {
 	p.files.Entries = p.files.Entries[1:]
 	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/files", false)
 	wantBody(t, rec.Body.String(), `data-testid="leftover">fabric-server-26.2-6.jar</li>`)
+}
+
+// TestAddIsInSight: a folder can have hundreds of files, and what adds to it is below
+// them, so a link above leads there.
+func TestAddIsInSight(t *testing.T) {
+	doc := open(t, wholePanel(), "/servers/1/files")
+	links := byTestID(doc, "files-add")
+	if len(links) != 1 {
+		t.Fatalf("%d links to what adds files, want 1", len(links))
+	}
+	to := strings.TrimPrefix(attr(links[0], "href"), "#")
+	place := find(doc, func(n *html.Node) bool { return to != "" && attr(n, "id") == to })
+	if len(place) != 1 || len(byTestID(place[0], "upload")) != 1 || len(byTestID(place[0], "new-folder")) != 1 {
+		t.Errorf("it leads to #%s, which is there %d times, want once with both forms", to, len(place))
+	}
 }
 
 func TestFileSizes(t *testing.T) {
@@ -343,6 +360,10 @@ func TestEditAFile(t *testing.T) {
 
 	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/files/edit?path=config%2Fa.toml", false)
 
+	wantBody(t, rec.Body.String(), `<a href="/servers/1/files?path=config" data-press="h">config</a>`, `<script src="/static/js/editor.js" defer></script>`)
+	if strings.Contains(rec.Body.String(), "data-unsaved") {
+		t.Error("a file that was only opened is called unsaved")
+	}
 	// A browser drops the first line end in a textarea: the file's own
 	// comes after one more.
 	wantBody(t, rec.Body.String(), ">\n\n&lt;/textarea&gt;&lt;b&gt;\n</textarea>", `name="path" value="config/a.toml"`, `name="sum" value="abc"`, `name="crlf" value="1"`)
@@ -380,7 +401,7 @@ func TestASaveThatFailsKeepsTheText(t *testing.T) {
 			if rec.Code != tt.wantCode {
 				t.Errorf("status %d, want %d", rec.Code, tt.wantCode)
 			}
-			wantBody(t, body, append(tt.want, "my text</textarea>", `name="sum" value="abc"`)...)
+			wantBody(t, body, append(tt.want, "data-unsaved", "my text</textarea>", `name="sum" value="abc"`)...)
 			if got := strings.Contains(body, "Open it as it is now"); got != tt.again {
 				t.Errorf("a link to the file as it is: %t, want %t", got, tt.again)
 			}

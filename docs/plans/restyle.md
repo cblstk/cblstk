@@ -387,7 +387,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 13b. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 14. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -425,7 +425,7 @@ Commits 1 to 13b. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
 - **The keys on a page** go to every row of every table, card and search result. `l` opens the server, the folder, the file in its
   editor or the project; a backup or a user has nothing to open. `h` leads to the folder above or to the page that is
   linked at the top, and from a server's Overview to the start page. On its other tabs it does nothing: `Space w h` that was typed too
-  slowly ends in an `h` alone, which would leave a form that isn't saved. The editor gets its `h` in commit 14, with the
+  slowly ends in an `h` alone, which would leave a form that isn't saved. The editor has it since commit 14, with the
   warning about unsaved changes. On a box to tick the keys work as well, and Space ticks it
 - **Scrolling** moves a row's focus along: after `Ctrl+D`, `g g` and `G` it is on a row that is in sight, and `j` after the mouse
   wheel starts at the first one that is. `j` and `k` scroll the console's output where it has the focus, and on the Console tab
@@ -487,3 +487,8 @@ Commits 1 to 13b. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
 - **Updates and Modpack** have their button above the list of what changes, which can be long
 - **Fields** are only in the stylesheet: the `>` and the arrow are drawn on the label, so each field has to be the last thing in its
   own, which a test checks. An open list is the browser's own where a page can't style it, as in Firefox 159
+- **Files:** a file's name opens it in the editor, so there is no "Edit" beside it. Upload and New folder are boxes below the list,
+  with a link to them above it
+- **The editor** takes the height that the window has left, as the console does, so that Save is in sight. Beside it "Not saved yet"
+  is said while the text isn't the file's, and then the browser asks, in its own words, before the page is left by a link, a key, a
+  reload or closing the tab. What could not be saved counts as that too. Saving leads to the folder, as before

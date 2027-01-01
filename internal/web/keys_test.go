@@ -207,7 +207,7 @@ func TestKeys_Up(t *testing.T) {
 		"/servers/1/files":                 "",
 		"/servers/1/files?path=a":          "/servers/1/files",
 		"/servers/1/files?path=a%2Fb":      "/servers/1/files?path=a",
-		"/servers/1/files/edit?path=a.txt": "",
+		"/servers/1/files/edit?path=a.txt": "/servers/1/files",
 		"/servers/1/files/item?path=a.txt": "/servers/1/files",
 		"/servers/1/content/updates":       "/servers/1/content?kind=mod",
 		"/admin/offsite/older":             "/admin/offsite",

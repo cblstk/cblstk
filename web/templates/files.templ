@@ -16,6 +16,7 @@ templ Files(page FilesPage) {
 				<span>/</span>
 			}
 		</nav>
+		<p><a href="#new" data-testid="files-add">Upload, or make a folder</a></p>
 		if page.Running {
 			<p class="hint" data-testid="files-running">
 				The server is running. What you change here takes effect at its next start. Its worlds, its player lists, renaming and deleting have to wait until it is stopped; data packs don't.
@@ -27,7 +28,7 @@ templ Files(page FilesPage) {
 		if len(page.Rows) == 0 {
 			<p data-testid="no-files">{ page.Empty }</p>
 		} else {
-			<table class="list" data-testid="file-list">
+			<table class="list packed" data-testid="file-list">
 				<thead>
 					<tr><th>Name</th><th>Size</th><th>Changed</th><th>Actions</th></tr>
 				</thead>
@@ -41,34 +42,39 @@ templ Files(page FilesPage) {
 		if page.More != "" {
 			<p data-testid="files-more">{ page.More }</p>
 		}
-		<section class="settings box">
-			<h2>Add to this folder</h2>
-			<form method="post" enctype="multipart/form-data" action={ templ.URL(page.UploadURL) } data-testid="upload">
-				<label class="checkbox">
-					<input type="checkbox" name="replace" value="yes"/>
-					Replace files of the same name
-				</label>
-				<label>
-					Files <span class="hint">(at most 1 GiB each)</span>
-					<input type="file" name="file" multiple required/>
-				</label>
-				<button type="submit" class="main">
-					@icon(IconUpload)
-					Upload
-				</button>
-			</form>
-			<form method="post" action={ templ.URL(page.FolderURL) } data-testid="new-folder">
-				<input type="hidden" name="path" value={ page.Path }/>
-				<label>
-					New folder
-					<input name="name" maxlength="240" autocomplete="off" required/>
-				</label>
-				<button type="submit">
-					@icon(IconNewFolder)
-					Make the folder
-				</button>
-			</form>
-		</section>
+		<div id="new" class="boxes">
+			<section class="settings box">
+				<h2>Upload</h2>
+				<form method="post" enctype="multipart/form-data" action={ templ.URL(page.UploadURL) } data-testid="upload">
+					<label class="checkbox">
+						<input type="checkbox" name="replace" value="yes"/>
+						Replace files of the same name
+					</label>
+					<label>
+						Files <span class="hint">(at most 1 GiB each)</span>
+						<input type="file" name="file" multiple required/>
+					</label>
+					<button type="submit" class="main">
+						@icon(IconUpload)
+						Upload
+					</button>
+				</form>
+			</section>
+			<section class="settings box">
+				<h2>New folder</h2>
+				<form method="post" action={ templ.URL(page.FolderURL) } data-testid="new-folder">
+					<input type="hidden" name="path" value={ page.Path }/>
+					<label>
+						Name
+						<input name="name" maxlength="240" autocomplete="off" required/>
+					</label>
+					<button type="submit">
+						@icon(IconNewFolder)
+						Make the folder
+					</button>
+				</form>
+			</section>
+		</div>
 	}
 }
 
@@ -85,7 +91,10 @@ templ fileRow(f FileRow) {
 	<tr { row("")... } data-testid="file-row">
 		<td class="main">
 			if f.OpenURL != "" {
+				@icon(IconFiles)
 				<a href={ templ.URL(f.OpenURL) } data-open>{ f.Name }/</a>
+			} else if f.EditURL != "" {
+				<a href={ templ.URL(f.EditURL) } data-open data-testid="file-edit">{ f.Name }</a>
 			} else {
 				{ f.Name }
 			}
@@ -94,9 +103,6 @@ templ fileRow(f FileRow) {
 		<td class="nowrap" data-label="Changed">{ f.Modified }</td>
 		<td class="actions">
 			<div>
-				if f.EditURL != "" {
-					<a href={ templ.URL(f.EditURL) } data-open data-testid="file-edit">Edit</a>
-				}
 				if f.DownloadURL != "" {
 					<a href={ templ.URL(f.DownloadURL) } download data-testid="file-download">Download</a>
 				}
@@ -129,8 +135,8 @@ templ cleanUp(v CleanUpView) {
 // FileEdit is a text file in an editor. The line break before the content
 // is not part of it: a browser drops the first one in a textarea.
 templ FileEdit(page FileEditPage) {
-	@serverLayout(page.Path, page.Server) {
-		<p><a href={ templ.URL(page.Folder.URL) }>{ page.Folder.Label }</a></p>
+	@serverFrame(page.Path, page.Server, editorAssets(), State(page.Server.State)) {
+		<p>@upLink(page.Folder)</p>
 		<h2 data-testid="file-name">{ page.Path }</h2>
 		if page.Error != "" {
 			<p class="error" role="alert" data-testid="files-error">
@@ -143,17 +149,25 @@ templ FileEdit(page FileEditPage) {
 		if page.Running {
 			<p class="hint">The server is running. What you change here takes effect at its next start.</p>
 		}
-		<form method="post" action={ templ.URL(page.URL) } class="editor" data-testid="file-editor">
+		<form method="post" action={ templ.URL(page.URL) } class="editor" data-editor data-unsaved?={ page.Error != "" } data-testid="file-editor">
 			<input type="hidden" name="path" value={ page.Path }/>
 			<input type="hidden" name="sum" value={ page.Sum }/>
 			<input type="hidden" name="crlf" value={ page.CRLF }/>
 			<textarea name="content" aria-label={ page.Path } spellcheck="false" autocomplete="off" wrap="off">{ "\n" + page.Content }</textarea>
-			<button type="submit" class="main">
-				@icon(IconSave)
-				Save
-			</button>
+			<div class="buttons">
+				<button type="submit" class="main">
+					@icon(IconSave)
+					Save
+				</button>
+				<span class="warning" role="status" data-editor-status></span>
+			</div>
 		</form>
 	}
+}
+
+// editorAssets loads the script that warns before a change is lost.
+templ editorAssets() {
+	<script src="/static/js/editor.js" defer></script>
 }
 
 // FileItem renames and deletes one file or folder.
@@ -161,30 +175,32 @@ templ FileItem(page FileItemPage) {
 	@serverLayout(page.Path, page.Server) {
 		<p>@upLink(page.Folder)</p>
 		<h2 data-testid="file-name">{ page.Path }</h2>
-		<section class="settings box">
-			<h2>Rename or move</h2>
-			<form method="post" action={ templ.URL(page.MoveURL) } data-testid="file-move">
-				<input type="hidden" name="path" value={ page.Path }/>
-				<label>
-					New path <span class="hint">(from the server's folder; its folder must exist)</span>
-					<input name="to" value={ page.Path } maxlength="1024" autocomplete="off" required/>
-				</label>
-				<button type="submit">
-					@icon(IconRename)
-					Rename
-				</button>
-			</form>
-		</section>
-		<section class="settings box danger">
-			<h2>Delete</h2>
-			<p>{ "This deletes " + page.Path + " for good. If it is a folder, everything in it goes too." }</p>
-			<form method="post" action={ templ.URL(page.RemoveURL) } data-testid="file-remove">
-				<input type="hidden" name="path" value={ page.Path }/>
-				<button type="submit" class="danger">
-					@icon(IconDelete)
-					Delete
-				</button>
-			</form>
-		</section>
+		<div class="boxes">
+			<section class="settings box">
+				<h2>Rename or move</h2>
+				<form method="post" action={ templ.URL(page.MoveURL) } data-testid="file-move">
+					<input type="hidden" name="path" value={ page.Path }/>
+					<label>
+						New path <span class="hint">(from the server's folder; its folder must exist)</span>
+						<input name="to" value={ page.Path } maxlength="1024" autocomplete="off" required/>
+					</label>
+					<button type="submit">
+						@icon(IconRename)
+						Rename
+					</button>
+				</form>
+			</section>
+			<section class="settings box danger">
+				<h2>Delete</h2>
+				<p>{ "This deletes " + page.Path + " for good. If it is a folder, everything in it goes too." }</p>
+				<form method="post" action={ templ.URL(page.RemoveURL) } data-testid="file-remove">
+					<input type="hidden" name="path" value={ page.Path }/>
+					<button type="submit" class="danger">
+						@icon(IconDelete)
+						Delete
+					</button>
+				</form>
+			</section>
+		</div>
 	}
 }
