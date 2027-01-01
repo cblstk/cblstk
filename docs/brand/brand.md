@@ -18,7 +18,7 @@ The same as on cblstk.dev (decided on 2026-12-29). Light is Rosé Pine Dawn, dar
 | Token | Dark | Light | For |
 |---|---|---|---|
 | `--base` | #191724 | #FAF4ED | the page |
-| `--surface` | #1F1D2E | #FFFAF3 | input fields |
+| `--surface` | #1F1D2E | #FFFAF3 | notices, the file editor |
 | `--overlay` | #26233A | #F2E9E1 | bars, what is selected |
 | `--text` | #E0DEF4 | #575279 | text |
 | `--secondary` | #908CAA | #575279 | hints and other small secondary text |
@@ -41,6 +41,12 @@ These pass AA (4.5) as small text on all three backgrounds, in both themes:
 - The console is dark in both themes: #13111C, its text #E0DEF4
 - It is a terminal in one box, as on cblstk.dev: a bar (#26233A) with the name, the state and the buttons, the log with dimmed
 	times, and an ember `>` before the line for commands
+
+## Fields
+- A line to type on (`--subtle`), after a `>`, with the label above. With the focus both are ember. No box around it
+- A list to pick from has a small arrow as well. Open, it is a box with an ember border, and `>` before what is chosen
+- Boxes to tick are `[x]` and `[ ]`, one of several `(x)`, with the x in ember
+- The file editor is a page to write on and keeps a whole border
 
 ## Server states
 - running: foam. starting and stopping: gold. crashed: love. stopped and sleeping: the color of secondary text

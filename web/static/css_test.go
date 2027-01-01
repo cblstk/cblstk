@@ -78,6 +78,28 @@ func TestTextContrast(t *testing.T) {
 	}
 }
 
+// TestFieldsCanBeSeen checks the line below a field, which is all that shows where one
+// types, and its colour once it has the focus: AA asks for 3.
+func TestFieldsCanBeSeen(t *testing.T) {
+	css := readCSS(t)
+	list := tokens(t, css)
+	for what, rule := range map[string]string{
+		"a field":                `(?m)^input,\nselect \{[^}]*border-bottom: 1px solid var\(--([a-z]+)\);`,
+		"a field with the focus": `(?m)^:is\(input, select\):focus-visible \{[^}]*border-bottom-color: var\(--([a-z]+)\);`,
+	} {
+		m := regexp.MustCompile(rule).FindSubmatch(css)
+		if m == nil {
+			t.Errorf("%s has no line below it", what)
+			continue
+		}
+		for i, theme := range []string{"light", "dark"} {
+			if got := contrast(t, list[string(m[1])][i], list["base"][i]); got < 3 {
+				t.Errorf("the line of %s, %s: %.2f, want 3", what, theme, got)
+			}
+		}
+	}
+}
+
 // TestTextUsesTextTokens checks that no text has one of the other colours, which
 // are for borders and marks. --c is what an element's colour is set with.
 func TestTextUsesTextTokens(t *testing.T) {

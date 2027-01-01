@@ -188,6 +188,34 @@ func TestTablesNameTheirCells(t *testing.T) {
 	}
 }
 
+// TestFieldsAreInLabels checks that each field is the last thing in its label: the
+// stylesheet draws the > before it, and the arrow of a list to pick from, on the label.
+// The console's line and the editor have a look of their own, and a name.
+func TestFieldsAreInLabels(t *testing.T) {
+	fields := 0
+	for _, path := range append([]string{"/servers/1/content/offer?kind=mod&project=aaaaaaaa", "/servers/new"}, everyPage...) {
+		for _, f := range find(open(t, wholePanel(), path), func(n *html.Node) bool {
+			return n.Data == "select" || n.Data == "textarea" || n.Data == "input" && attr(n, "type") != "hidden"
+		}) {
+			fields++
+			if attr(f, "aria-label") != "" {
+				continue
+			}
+			after := ""
+			for n := f.NextSibling; n != nil; n = n.NextSibling {
+				after += spoken(n)
+			}
+			tick := attr(f, "type") == "checkbox" || attr(f, "type") == "radio"
+			if f.Parent.Data != "label" || !tick && strings.TrimSpace(after) != "" {
+				t.Errorf("%s: the field %q is in <%s>, before %q", path, attr(f, "name"), f.Parent.Data, after)
+			}
+		}
+	}
+	if fields < 20 {
+		t.Errorf("only %d fields on all the pages", fields)
+	}
+}
+
 // TestThemeButton checks that every page, also before the login, sets the theme
 // before it is painted and has the button that changes it.
 func TestThemeButton(t *testing.T) {

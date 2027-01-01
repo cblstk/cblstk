@@ -32,7 +32,7 @@
 :root {
 	color-scheme: dark light;
 
-	/* Backgrounds: the page, input fields, bars and what is selected */
+	/* Backgrounds: the page, notices and the editor, bars and what is selected */
 	--base: light-dark(#FAF4ED, #191724);
 	--surface: light-dark(#FFFAF3, #1F1D2E);
 	--overlay: light-dark(#F2E9E1, #26233A);
@@ -357,7 +357,7 @@ ul.error {
 	overflow-x: auto;
 }
 
-/* Forms. Fields keep a whole border, so that they are seen as fields. */
+/* Forms. */
 .settings,
 .login {
 	max-width: 40rem;
@@ -418,11 +418,183 @@ ul.error {
 	min-height: var(--target);
 }
 
+/* A field is a line to type on, after a > as in the console. Both become ember with the
+ * focus. The > and the arrow of a list are on the label, as a field can't have any. */
 input,
-select,
+select {
+	--field: max(2rem, var(--target));
+	max-width: 100%;
+	min-height: var(--field);
+	padding: 0.25rem 0.25rem 0.25rem 1.25rem;
+	border: 0;
+	border-bottom: 1px solid var(--subtle);
+	border-radius: 0;
+	background: none;
+	color: var(--text);
+	font: inherit;
+	caret-color: var(--ember);
+}
+
+/* The outline is for who has chosen colours of their own, where no shadow is drawn. */
+:is(input, select):focus-visible {
+	border-bottom-color: var(--accent);
+	outline: 2px solid transparent;
+	box-shadow: inset 0 -1px var(--accent);
+}
+
+label:has(> :is(input, select)) {
+	position: relative;
+}
+
+label:not(.picker-filter):has(> :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select))::after,
+label:has(> select)::before {
+	content: ">";
+	content: ">" / "";
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	height: max(2rem, var(--target));
+	color: var(--secondary);
+	line-height: max(2rem, var(--target));
+	pointer-events: none;
+}
+
+label:has(> :is(input, select):focus-visible)::after {
+	color: var(--ember);
+}
+
+/* A list to pick from */
+label:has(> select)::before {
+	content: "\25be";
+	content: "\25be" / "";
+	right: 0.25rem;
+	left: auto;
+}
+
+select {
+	padding-right: 1.5rem;
+	appearance: none;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+option {
+	background: var(--base);
+	color: var(--text);
+}
+
+/* The open list looks like the server list, in browsers that let a page say so */
+@supports (appearance: base-select) {
+	select,
+	::picker(select) {
+		appearance: base-select;
+	}
+
+	select {
+		align-items: center;
+		overflow: hidden;
+		white-space: nowrap;
+	}
+
+	select:open {
+		border-bottom-color: var(--accent);
+	}
+
+	select::picker-icon {
+		display: none;
+	}
+
+	::picker(select) {
+		max-width: calc(100vw - 1rem);
+		max-height: min(24rem, 100% - 0.5rem); /* of the room above or below the field */
+		margin-block: 0.25rem;
+		padding: 0.25rem;
+		border: 1px solid var(--accent);
+		border-radius: 0.375rem;
+		background: var(--base);
+		color: var(--text);
+		font-size: var(--small);
+		overscroll-behavior: contain;
+	}
+
+	option {
+		display: flex;
+		align-items: center;
+		gap: 0.625rem;
+		min-height: max(1.75rem, var(--target));
+		padding: 0 0.5rem;
+		background: none;
+		white-space: normal;
+	}
+
+	option::checkmark {
+		content: ">";
+		content: ">" / "";
+		color: var(--ember);
+	}
+
+	option:checked {
+		font-weight: 700;
+	}
+
+	option:is(:hover, :focus-visible) {
+		outline: none;
+		background: var(--overlay);
+	}
+}
+
+/* Boxes to tick, and those of which one is chosen: [x] and (x) */
+input:is([type="checkbox"], [type="radio"]) {
+	flex: none;
+	position: relative;
+	width: 3ch;
+	height: 1.5rem;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	appearance: none;
+	line-height: 1.5rem;
+	white-space: pre;
+	cursor: pointer;
+}
+
+input:is([type="checkbox"], [type="radio"])::before {
+	content: "[ ]";
+	content: "[ ]" / "";
+}
+
+input[type="radio"]::before {
+	content: "( )";
+	content: "( )" / "";
+}
+
+input:is(:checked, [type="checkbox"]:indeterminate)::after {
+	content: "x";
+	content: "x" / "";
+	position: absolute;
+	left: 1ch;
+	color: var(--ember);
+	font-weight: 700;
+}
+
+input[type="checkbox"]:indeterminate::after {
+	content: "-";
+	content: "-" / "";
+}
+
+input:is([type="checkbox"], [type="radio"]):focus-visible {
+	outline-color: var(--accent);
+	box-shadow: none;
+}
+
+input[type="file"] {
+	padding: 0.375rem 0;
+}
+
+/* The editor is a page to write on, so it has a whole border. */
 textarea {
 	max-width: 100%;
-	min-height: max(2rem, var(--target));
 	padding: 0.25rem 0.5rem;
 	border: 1px solid var(--subtle);
 	border-radius: 0.25rem;
@@ -431,26 +603,13 @@ textarea {
 	font: inherit;
 }
 
-:is(input, select, textarea):focus-visible {
+textarea:focus-visible {
 	outline-offset: 0;
 }
 
-input[type="checkbox"],
-input[type="radio"] {
-	flex: none;
-	width: 1.125rem;
-	height: 1.125rem;
-	min-height: 0;
-	margin: 0;
-	accent-color: var(--ember);
-}
-
-input[type="file"] {
-	padding-block: 0.375rem;
-}
-
-/* It has a whole outline of its own, but not the brackets of the others. */
+/* Its button has not the brackets of the others. */
 input::file-selector-button {
+	padding-left: 0;
 	border: 0;
 	background: none;
 	color: var(--ember);
@@ -1015,6 +1174,7 @@ body:not(:has(> .navigation:popover-open)) .menu-close {
 /* Its line shows if one types in the filter, or moves in the list. */
 .picker-filter input:focus-visible {
 	outline: none;
+	box-shadow: none;
 }
 
 .picker-filter:has(input:focus-visible) {
@@ -1761,6 +1921,7 @@ main > .console:not(.small) {
 /* The whole terminal shows that one types in it, not a box around the line. */
 .console-input input:focus-visible {
 	outline: none;
+	box-shadow: none;
 }
 
 .console:has(.console-input input:focus-visible) {
@@ -1862,6 +2023,11 @@ main > .console:not(.small) {
 
 .search label {
 	flex: 0 1 30rem;
+}
+
+/* As wide as most choices, so that nothing moves when another is made */
+.filters select {
+	min-width: 13rem;
 }
 
 .filters + h3 {
