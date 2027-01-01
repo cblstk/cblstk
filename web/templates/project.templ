@@ -14,27 +14,32 @@ templ projectIcon(address string, size string) {
 	}
 }
 
-// projectFacts are the lines about a project below its name.
+// projectFacts are the lines about a project, and where its author sends people.
 templ projectFacts(v AboutView) {
-	if len(v.Links) > 0 {
-		<p class="links" data-testid="project-links">
-			for _, l := range v.Links {
-				@outside(l)
-			}
-		</p>
-	}
-	<dl class="details" data-testid="project-facts">
-		for _, f := range v.Facts {
-			<dt>{ f.Label }</dt>
-			<dd>
-				if f.URL != "" {
-					@outside(Link{Label: f.Text, URL: f.URL})
-				} else {
-					{ f.Text }
+	if len(v.Facts) > 0 || len(v.Links) > 0 {
+		<section class="box">
+			<h2>Facts</h2>
+			<dl class="details" data-testid="project-facts">
+				for _, f := range v.Facts {
+					<dt>{ f.Label }</dt>
+					<dd>
+						if f.URL != "" {
+							@outside(Link{Label: f.Text, URL: f.URL})
+						} else {
+							{ f.Text }
+						}
+					</dd>
 				}
-			</dd>
-		}
-	</dl>
+			</dl>
+			if len(v.Links) > 0 {
+				<p class="links" data-testid="project-links">
+					for _, l := range v.Links {
+						@outside(l)
+					}
+				</p>
+			}
+		</section>
+	}
 }
 
 // projectTabs lead to the parts of a project's page.

@@ -493,6 +493,48 @@ summary:hover {
 	display: none;
 }
 
+/* What is done with the ticked rows of the list below it. On a desktop it stays in sight. */
+.choices {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 1.25rem;
+	padding: 0.375rem 0;
+	border-bottom: 1px solid var(--overlay);
+	background: var(--base);
+}
+
+.choices > .ask[open] {
+	flex-basis: 100%;
+}
+
+:is(.choices, .choose) label {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: var(--target);
+	min-height: var(--target);
+	cursor: pointer;
+}
+
+@media (scripting: none) {
+	.choose-all {
+		display: none !important;
+	}
+}
+
+@media (min-width: 48rem) {
+	.choices {
+		position: sticky;
+		z-index: 1;
+		top: 0;
+	}
+
+	:root:has(.choices) {
+		scroll-padding-top: 3rem;
+	}
+}
+
 .question {
 	max-width: 40rem;
 	margin: 0.25rem 0 0.75rem;
@@ -601,6 +643,18 @@ summary:hover {
 
 	.list.packed td.actions {
 		flex-basis: 100%;
+	}
+
+	/* A box to tick is beside what it is for. */
+	.list.packed td.choose {
+		flex-basis: auto;
+		align-self: center;
+		margin-right: -1.25rem;
+	}
+
+	.list.packed td.choose + td.main {
+		flex: 1 1 calc(100% - 4rem);
+		min-width: 0;
 	}
 
 	.list.packed td:has(> .state)::before {
@@ -1788,17 +1842,36 @@ main > .console:not(.small) {
 	tab-size: 4;
 }
 
-/* Content: what a search found, and the choices that narrow it */
-.settings.filters {
+/* Content: a search, the choices that narrow it, and what it found, beside each other
+ * where there is room */
+.search,
+.filters {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: end;
 	gap: 0.75rem 1rem;
-	max-width: 48rem;
 	margin-top: 1rem;
 }
 
+:is(.search, .filters) label {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-width: 0;
+}
+
+.search label {
+	flex: 0 1 30rem;
+}
+
+.filters + h3 {
+	margin-top: 1.25rem;
+}
+
 .results {
-	max-width: 48rem;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
+	gap: 0 2rem;
 	margin: 0.75rem 0;
 	padding: 0;
 	list-style: none;
@@ -1828,8 +1901,31 @@ main > .console:not(.small) {
 	object-fit: contain;
 }
 
-#project-tabs {
-	margin-top: 2rem;
+/* A project's page: what installs it and its facts are beside the text, where there is room */
+.about {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 1.5rem;
+}
+
+.about > .about-side > .box:first-child {
+	margin-top: 0.75rem;
+}
+
+@container (min-width: 60rem) {
+	.about {
+		grid-template-columns: minmax(0, 48rem) 24rem;
+		align-items: start;
+		gap: 2.5rem;
+	}
+
+	.about > .about-side {
+		order: 1;
+	}
+
+	#project-tabs {
+		margin-top: 0;
+	}
 }
 
 .markup {

@@ -17,14 +17,17 @@ templ Content(page ContentPage) {
 				The server is running. What you add takes effect at its next start. Updating, switching off or on, and removing have to wait until it is stopped.
 			</p>
 		}
-		<p><a href={ templ.URL(page.UpdatesURL) } data-testid="updates-link">Update everything</a></p>
+		<p class="links">
+			<a href="#modrinth">Add from Modrinth</a>
+			<a href={ templ.URL(page.UpdatesURL) } data-testid="updates-link">Update everything</a>
+		</p>
 		@ContentTask(page.Task)
 		@contentList(page.List)
-		<section class="settings box">
+		<section id="modrinth" class="box">
 			<h2>Add from Modrinth</h2>
 			@contentSearch(page)
+			@Results(*page.Results)
 		</section>
-		@Results(*page.Results)
 	}
 }
 
@@ -59,16 +62,6 @@ templ Updates(page UpdatesPage) {
 			if page.Running {
 				<p class="hint" data-testid="updates-running">The server is running. Stop it before you update.</p>
 			}
-			<table class="list">
-				<thead>
-					<tr><th>Name</th><th>What it is</th><th>Now</th><th>Newer</th></tr>
-				</thead>
-				<tbody>
-					for _, u := range page.Rows {
-						@updateRow("What it is", u)
-					}
-				</tbody>
-			</table>
 			<form method="post" action={ templ.URL(page.URL) }>
 				<input type="hidden" name="kind" value={ page.Kind }/>
 				<button type="submit" class="main">
@@ -76,6 +69,16 @@ templ Updates(page UpdatesPage) {
 					{ page.Button }
 				</button>
 			</form>
+			<table class="list packed">
+				<thead>
+					<tr><th>Name</th><th>Kind</th><th>Now</th><th>Newer</th></tr>
+				</thead>
+				<tbody>
+					for _, u := range page.Rows {
+						@updateRow("Kind", u)
+					}
+				</tbody>
+			</table>
 		}
 	}
 }
@@ -111,9 +114,7 @@ templ Modpacks(page ContentPage) {
 		if page.Error != "" {
 			<p class="error" role="alert" data-testid="content-error">{ page.Error }</p>
 		}
-		<section class="settings">
-			@contentSearch(page)
-		</section>
+		@contentSearch(page)
 		@Results(*page.Results)
 	}
 }
@@ -121,6 +122,7 @@ templ Modpacks(page ContentPage) {
 templ contentSearch(page ContentPage) {
 	<form
 		id="content-search"
+		class="search"
 		method="get"
 		action={ templ.URL(page.URL) }
 		role="search"
@@ -190,45 +192,6 @@ templ contentList(v ContentListView) {
 }
 
 templ contentTable(v ContentListView) {
-	<form method="post" action={ templ.URL(v.UpdateURL) }>
-		<input type="hidden" name="kind" value={ v.Kind }/>
-		<table class="list">
-			<thead>
-				<tr><th></th><th>Name</th><th>Version</th><th>Newer</th><th>Size</th></tr>
-			</thead>
-			<tbody>
-				for _, r := range v.Rows {
-					@contentRow(r)
-				}
-			</tbody>
-		</table>
-		<div class="buttons">
-			if v.UpdateAll != "" {
-				<button type="submit" data-testid="update-chosen">
-					@icon(IconUpdate)
-					Update the chosen
-				</button>
-			}
-			if v.AnyOn {
-				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="off">
-					@icon(IconOff)
-					Switch off the chosen
-				</button>
-			}
-			if v.AnyOff {
-				<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="on">
-					@icon(IconOn)
-					Switch on the chosen
-				</button>
-			}
-			@ask("", "Remove the chosen", IconDelete, "Remove the chosen from the server? Their files are deleted.") {
-				<button type="submit" class="danger" formaction={ templ.URL(v.RemoveURL) } data-testid="remove-chosen">
-					@icon(IconDelete)
-					Remove them
-				</button>
-			}
-		</div>
-	</form>
 	if v.UpdateAll != "" {
 		<form method="post" action={ templ.URL(v.UpdateURL) } data-testid="update-all">
 			<input type="hidden" name="kind" value={ v.Kind }/>
@@ -241,27 +204,80 @@ templ contentTable(v ContentListView) {
 			</button>
 		</form>
 	}
+	<form method="post" action={ templ.URL(v.UpdateURL) } data-choose>
+		<input type="hidden" name="kind" value={ v.Kind }/>
+		@contentChoices(v)
+		<table class="list packed">
+			<thead>
+				<tr><th></th><th>Name</th><th>Version</th><th>Newer</th><th>Size</th></tr>
+			</thead>
+			<tbody>
+				for _, r := range v.Rows {
+					@contentRow(r)
+				}
+			</tbody>
+		</table>
+	</form>
+}
+
+// contentChoices is the bar above a list with boxes to tick: one for all of them, and the
+// buttons for the ticked ones. panel.js ticks, counts, and dims the buttons while there
+// are none.
+templ contentChoices(v ContentListView) {
+	<div class="choices" role="group" aria-label="The chosen" data-testid="choices">
+		<label class="choose-all">
+			<input type="checkbox" autocomplete="off" data-choose-all/>
+			All
+		</label>
+		<span class="hint">Chosen<span data-choose-count></span>:</span>
+		if v.UpdateAll != "" {
+			<button type="submit" data-testid="update-chosen">
+				@icon(IconUpdate)
+				Update
+			</button>
+		}
+		if v.AnyOn {
+			<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="off">
+				@icon(IconOff)
+				Switch off
+			</button>
+		}
+		if v.AnyOff {
+			<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="on">
+				@icon(IconOn)
+				Switch on
+			</button>
+		}
+		@ask("", "Remove", IconDelete, "Remove the chosen from the server? Their files are deleted.") {
+			<button type="submit" class="danger" formaction={ templ.URL(v.RemoveURL) } data-testid="remove-chosen">
+				@icon(IconDelete)
+				Remove them
+			</button>
+		}
+	</div>
 }
 
 templ contentRow(r ContentRow) {
 	<tr { row(r.ID)... } data-testid="content-item">
-		<td class="actions"><input type="checkbox" name="file" value={ r.File } aria-label={ r.File }/></td>
+		<td class="actions choose"><label><input type="checkbox" name="file" value={ r.File } checked?={ r.Chosen } aria-label={ r.File }/></label></td>
 		<td class="main">
 			<div class="project">
 				@projectIcon(r.Icon, "32")
 				<div>
 					if r.Project.URL != "" {
 						<a href={ templ.URL(r.Project.URL) } data-open>{ r.Project.Label }</a>
-						<br/>
-						<span class="hint">{ r.File }</span>
+						if r.Side != "" {
+							<span class="hint">{ "- " + r.Side }</span>
+						}
 					} else {
 						{ r.File }
 					}
-					if r.Side != "" {
-						<span class="hint">{ "- " + r.Side }</span>
-					}
 					if r.Off {
 						<span class="hint" data-testid="content-off">- off</span>
+					}
+					if r.Project.URL != "" {
+						<br/>
+						<span class="hint">{ r.File }</span>
 					}
 					if r.NeedsOff != "" {
 						<br/>
@@ -285,21 +301,24 @@ templ contentRow(r ContentRow) {
 }
 
 templ pack(p PackView, v ContentListView) {
-	<div class="project" data-testid="pack">
-		if p.Icon != "" {
-			@projectIcon(p.Icon, "32")
-		}
-		<p>
-			Players are asked for <a href={ templ.URL(p.Link.URL) }>{ p.Link.Label }</a>. { p.Require }
-		</p>
-	</div>
-	<form method="post" action={ templ.URL(v.RemoveURL) }>
-		<input type="hidden" name="kind" value={ v.Kind }/>
-		<button type="submit" class="danger">
-			@icon(IconDelete)
-			Ask for no pack
-		</button>
-	</form>
+	<section class="settings box">
+		<h2>In use</h2>
+		<div class="project" data-testid="pack">
+			if p.Icon != "" {
+				@projectIcon(p.Icon, "32")
+			}
+			<p>
+				Players are asked for <a href={ templ.URL(p.Link.URL) }>{ p.Link.Label }</a>. { p.Require }
+			</p>
+		</div>
+		<form method="post" action={ templ.URL(v.RemoveURL) }>
+			<input type="hidden" name="kind" value={ v.Kind }/>
+			<button type="submit" class="danger">
+				@icon(IconDelete)
+				Ask for no pack
+			</button>
+		</form>
+	</section>
 }
 
 // Results is what a search found, below the choices of categories and of the
@@ -323,7 +342,7 @@ templ Results(v ResultsView) {
 }
 
 templ filterChoices(v ResultsView) {
-	<div class="settings filters" data-testid="content-filters">
+	<div class="filters" data-testid="content-filters">
 		for _, f := range v.Filters {
 			<label>
 				{ f.Label }
@@ -429,10 +448,26 @@ templ offered(page OfferPage) {
 		}
 		<a href={ templ.URL(page.Project.URL) } target="_blank" rel="noopener noreferrer">About it on Modrinth</a>
 	</p>
-	if page.About != nil {
-		@projectFacts(*page.About)
-	}
-	<section id="offer" class="settings">
+	<div class="about">
+		<div class="about-side">
+			@offerForms(page)
+			if page.About != nil {
+				@projectFacts(*page.About)
+			}
+		</div>
+		<div>
+			@projectTabs(page.Tabs)
+			if page.About != nil {
+				@projectPart(*page.About)
+			}
+		</div>
+	</div>
+}
+
+// offerForms pick a version and install it. They are replaced when another is picked.
+templ offerForms(page OfferPage) {
+	<section id="offer" class="settings box">
+		<h2>Install</h2>
 		if len(page.Versions) > 0 {
 			<form
 				method="get"
@@ -476,10 +511,6 @@ templ offered(page OfferPage) {
 			@packOffer(*page.Pack)
 		}
 	</section>
-	@projectTabs(page.Tabs)
-	if page.About != nil {
-		@projectPart(*page.About)
-	}
 }
 
 templ packOffer(v PackOffer) {
@@ -497,7 +528,7 @@ templ packOffer(v PackOffer) {
 
 templ installOffer(page OfferPage, v InstallOffer) {
 	if len(v.Needs) > 0 {
-		<h2>Installed with it</h2>
+		<h3>Installed with it</h3>
 		<ul data-testid="offer-needs">
 			for _, n := range v.Needs {
 				<li>

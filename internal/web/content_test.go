@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -161,8 +163,92 @@ func TestContentPage(t *testing.T) {
 	p = contentPanel()
 	p.contents.Items = p.contents.Items[1:]
 	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
-	if body := rec.Body.String(); strings.Contains(body, "Update the chosen") || strings.Contains(body, "Update all") {
-		t.Error("updating is offered with nothing newer")
+	if list := buttons(t, rec.Body.String()); slices.ContainsFunc(list, func(name string) bool { return strings.HasPrefix(name, "Update") }) {
+		t.Errorf("updating is offered with nothing newer: %q", list)
+	}
+}
+
+// bar is what stands above the list of what a server has, for what is ticked in it.
+func bar(t *testing.T, body string) *html.Node {
+	t.Helper()
+	list := byTestID(parse(t, strings.NewReader(body)), "choices")
+	if len(list) != 1 {
+		t.Fatalf("%d bars for what is chosen, want 1: %s", len(list), body)
+	}
+	return list[0]
+}
+
+// ticked are the files whose boxes in body are ticked, of those that it lists.
+func ticked(t *testing.T, body string) (on []string, all int) {
+	t.Helper()
+	for _, box := range find(parse(t, strings.NewReader(body)), func(n *html.Node) bool { return attr(n, "type") == "checkbox" && attr(n, "name") == "file" }) {
+		all++
+		if hasAttr(box, "checked") {
+			on = append(on, attr(box, "value"))
+		}
+	}
+	return on, all
+}
+
+// TestChooseAll: one box ticks them all, and comes before the list with the buttons for
+// what is ticked. It is none of the files, and sends nothing itself.
+func TestChooseAll(t *testing.T) {
+	p := contentPanel()
+	p.contents.Items[1].File, p.contents.Items[1].Off = "c.jar.disabled", true
+	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+	choices := bar(t, rec.Body.String())
+	all := find(choices, func(n *html.Node) bool { return hasAttr(n, "data-choose-all") })
+	if len(all) != 1 || attr(all[0], "type") != "checkbox" || hasAttr(all[0], "name") || spoken(all[0].Parent) != "All" {
+		t.Fatalf("%d boxes for all, want one called All, without a name to send", len(all))
+	}
+	var does []string
+	for _, b := range find(choices, func(n *html.Node) bool { return n.Data == "button" }) {
+		does = append(does, spoken(b))
+	}
+	if want := []string{"Update", "Switch off", "Switch on", "Remove them"}; !slices.Equal(does, want) {
+		t.Errorf("the bar has the buttons %q, want %q", does, want)
+	}
+	form := choices.Parent
+	if form.Data != "form" || !hasAttr(form, "data-choose") || len(find(form, func(n *html.Node) bool { return attr(n, "name") == "file" })) != 3 {
+		t.Errorf("the bar is in <%s>, want the form with the three files", form.Data)
+	}
+
+	p.contents.Items = nil
+	rec, _ = serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+	if strings.Contains(rec.Body.String(), `data-testid="choices"`) {
+		t.Error("with nothing there, there is something to choose")
+	}
+}
+
+// TestChosenStaysChosen: a change that is refused leaves the boxes as they were, and only
+// that does.
+func TestChosenStaysChosen(t *testing.T) {
+	form := url.Values{"kind": {"mod"}, "file": {"own.jar", "a&b.jar", "gone.jar"}, "to": {"off"}}
+	for _, path := range []string{"update", "switch", "remove"} {
+		for err, want := range map[error][]string{nodeapi.ErrRunning: {"a&b.jar", "own.jar"}, nil: nil} {
+			p := contentPanel()
+			p.changeErr = err
+			rec, _ := request(panelHandler(p), http.MethodPost, "/servers/1/content/"+path, bobToken, form, nil)
+			if on, all := ticked(t, rec.Body.String()); !slices.Equal(on, want) || all != 3 {
+				t.Errorf("%s, then %v: %q of %d are ticked, want %q of 3", path, err, on, all, want)
+			}
+		}
+	}
+	rec, _ := serveAs(bobToken, contentPanel(), http.MethodGet, "/servers/1/content?file=own.jar", false)
+	if on, _ := ticked(t, rec.Body.String()); on != nil {
+		t.Errorf("a link ticks %q", on)
+	}
+}
+
+// TestUpdatesButtonFirst: what a long list leads to is not below it.
+func TestUpdatesButtonFirst(t *testing.T) {
+	p := contentPanel()
+	p.updates = []panel.Change{{Kind: modrinth.Mod, Project: modrinth.Project{ID: "aaaaaaaa", Title: "Mod A"}, To: aVersion("aversio2", "2.0", modrinth.Release)}}
+	for path, label := range map[string]string{"/servers/1/content": "Update all (1)", "/servers/1/content/updates": "Update everything (1)"} {
+		rec, _ := serveAs(bobToken, p, http.MethodGet, path, false)
+		if body := rec.Body.String(); !strings.Contains(body, label) || strings.Index(body, label) > strings.Index(body, "<table") {
+			t.Errorf("%s: %q is not above the list", path, label)
+		}
 	}
 }
 

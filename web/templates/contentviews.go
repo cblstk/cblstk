@@ -124,6 +124,7 @@ type ContentRow struct {
 	Misfit  string // that nothing of it fits the server
 	Unknown bool   // Modrinth doesn't know it
 	Off     bool   // it is switched off
+	Chosen  bool   // its box is ticked
 	// NeedsOff says what it needs that is switched off, "" for nothing.
 	NeedsOff string
 }

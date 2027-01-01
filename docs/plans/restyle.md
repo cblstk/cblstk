@@ -377,7 +377,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 12n. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 13. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -467,3 +467,11 @@ Commits 1 to 12n. The navigation in 1 to 12 is the first one, a sidebar; 12a to 
 - **Settings** has a box for each thing that is changed on its own: Server has Name, Sleep, Software (what is installed, with
   Install again and Upgrade) and, for admins, Machine. Each box says what its own form did. A role that couldn't be given
   comes back as typed. The fields of Game are beside each other where there is room
+- **Mods:** what is done with the ticked ones is in a bar above the list, not below it: "All", how many are chosen, and the buttons,
+  which are dimmed while there are none. On a desktop it stays in sight while the list scrolls. Ticks stay after a change that
+  was refused, for example as the server runs. Without JavaScript there is no "All", and the buttons are never dimmed
+- **The search** is in one box with its filters and what it found, two or three beside each other where there is room. "Add from
+  Modrinth" above the list leads down to it, as the list can be long
+- **A project's page** has Install and its facts in boxes beside the text, and above it where there is little room. The modpacks for
+  a new server have the same page, and the same search without the box: the rest of theirs comes with 15
+- **Updates and Modpack** have their button above the list of what changes, which can be long

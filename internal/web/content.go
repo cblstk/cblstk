@@ -102,6 +102,8 @@ type contentAsk struct {
 	srv  panel.Server // zero for modpacks, as panel.NoServer is
 	kind modrinth.Kind
 	form url.Values // the form, or the query of a page
+	// chosen are the files that a refused change was about: they stay ticked.
+	chosen []string
 }
 
 // askContent reads a request about the content of the server in the path. A
@@ -486,7 +488,7 @@ func projectLink(p modrinth.Project) templates.Link {
 
 // contentRow is the line of item in the list of a's server.
 func (a contentAsk) contentRow(item panel.Item, offline bool) templates.ContentRow {
-	row := templates.ContentRow{ID: "content-" + url.PathEscape(item.File), File: item.File, Size: fileSize(item.Size), Off: item.Off}
+	row := templates.ContentRow{ID: "content-" + url.PathEscape(item.File), File: item.File, Size: fileSize(item.Size), Off: item.Off, Chosen: slices.Contains(a.chosen, item.File)}
 	switch {
 	case offline:
 		return row
@@ -752,7 +754,7 @@ func (p *pages) finishContent(w http.ResponseWriter, r *http.Request, a contentA
 	}
 	status, page := http.StatusOK, templates.ContentPage{Notice: done}
 	if err != nil {
-		page.Notice = ""
+		page.Notice, a.chosen = "", a.form[fieldFile]
 		status, page.Error = p.contentError(a.srv, what, err)
 	}
 	p.renderContent(w, r, status, a, page)

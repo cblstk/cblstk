@@ -27,55 +27,72 @@ templ Modpack(page ModpackPage) {
 }
 
 templ serverPack(page ModpackPage, v ServerPackView) {
-	<div class="project">
-		@projectIcon(v.Icon, "64")
-		<h3 data-testid="pack-name">
-			@outside(v.Project)
-		</h3>
+	<div class="boxes">
+		<section class="box">
+			<h2>Installed</h2>
+			<div class="project">
+				@projectIcon(v.Icon, "64")
+				<h3 data-testid="pack-name">
+					@outside(v.Project)
+				</h3>
+			</div>
+			<dl class="details">
+				<dt>Version</dt>
+				<dd data-testid="pack-version">{ v.Version }</dd>
+				<dt>Software</dt>
+				<dd>{ page.Software }</dd>
+			</dl>
+			if v.Latest {
+				<p data-testid="pack-current">There is no newer version for this server.</p>
+			}
+		</section>
+		if !v.Latest {
+			<section class="settings box">
+				<h2>Update</h2>
+				if len(v.Newer) > 0 {
+					@packVersions(page.URL, v.Newer)
+				}
+				if v.Refused != "" {
+					<p class="error" role="alert" data-testid="pack-refused">{ v.Refused }</p>
+				}
+				if v.Update != nil {
+					@packUpdate(page, *v.Update)
+				}
+			</section>
+		}
 	</div>
-	<dl class="details">
-		<dt>Version</dt>
-		<dd data-testid="pack-version">{ v.Version }</dd>
-		<dt>Software</dt>
-		<dd>{ page.Software }</dd>
-	</dl>
-	if v.Latest {
-		<p data-testid="pack-current">There is no newer version for this server.</p>
+	if v.Update != nil && !v.Update.Unfinished {
+		@packChanges(*v.Update)
 	}
-	if len(v.Newer) > 0 {
-		<h3>Update</h3>
-		<form
-			method="get"
-			action={ templ.URL(page.URL) }
-			data-testid="pack-versions"
-			hx-get={ templ.URL(page.URL) }
-			hx-trigger="change, submit"
-			hx-select="#modpack"
-			hx-target="#modpack"
-			hx-swap="outerHTML"
-			hx-replace-url="true"
-			hx-disabled-elt="#pack-update button"
-		>
-			<label>
-				Version
-				<select id="pack-to" name="version">
-					@selectOptions(v.Newer)
-				</select>
-			</label>
-			<noscript>
-				<button type="submit">
-					@icon(IconShow)
-					Show this version
-				</button>
-			</noscript>
-		</form>
-	}
-	if v.Refused != "" {
-		<p class="error" role="alert" data-testid="pack-refused">{ v.Refused }</p>
-	}
-	if v.Update != nil {
-		@packUpdate(page, *v.Update)
-	}
+}
+
+// packVersions pick the version to update to. The page at url says what that takes.
+templ packVersions(url string, newer []Option) {
+	<form
+		method="get"
+		action={ templ.URL(url) }
+		data-testid="pack-versions"
+		hx-get={ templ.URL(url) }
+		hx-trigger="change, submit"
+		hx-select="#modpack"
+		hx-target="#modpack"
+		hx-swap="outerHTML"
+		hx-replace-url="true"
+		hx-disabled-elt="#pack-update button"
+	>
+		<label>
+			Version
+			<select id="pack-to" name="version">
+				@selectOptions(newer)
+			</select>
+		</label>
+		<noscript>
+			<button type="submit">
+				@icon(IconShow)
+				Show this version
+			</button>
+		</noscript>
+	</form>
 }
 
 templ packUpdate(page ModpackPage, v PackUpdateView) {
@@ -83,8 +100,15 @@ templ packUpdate(page ModpackPage, v PackUpdateView) {
 		<p class="error" role="alert" data-testid="pack-unfinished">
 			The last update was cut short. The server can't start until you finish it.
 		</p>
-	} else {
-		@packChanges(v)
+	}
+	if v.Early != "" {
+		<p class="notice warn" role="status" data-testid="pack-early">{ v.Early }</p>
+	}
+	if v.Software != "" {
+		<p data-testid="pack-software">{ "The server will run " + v.Software + "." }</p>
+	}
+	if len(v.Misfits) > 0 {
+		@misfits(v.Game, v.Misfits)
 	}
 	if page.Running {
 		<p class="hint" data-testid="updates-running">The server is running. Stop it before you update.</p>
@@ -104,32 +128,26 @@ templ packUpdate(page ModpackPage, v PackUpdateView) {
 	</form>
 }
 
-// packChanges is what an update changes on the server.
+// packChanges is what an update changes in the server's files.
 templ packChanges(v PackUpdateView) {
-	if v.Early != "" {
-		<p class="notice warn" role="status" data-testid="pack-early">{ v.Early }</p>
-	}
-	if v.Software != "" {
-		<p data-testid="pack-software">{ "The server will run " + v.Software + "." }</p>
-	}
-	if len(v.Misfits) > 0 {
-		@misfits(v.Game, v.Misfits)
-	}
-	if len(v.Mods) == 0 {
-		<p data-testid="pack-same-mods">No mod changes.</p>
-	} else {
-		<table class="list">
-			<thead>
-				<tr><th>Mod</th><th>What happens</th><th>Now</th><th>After</th></tr>
-			</thead>
-			<tbody>
-				for _, m := range v.Mods {
-					@updateRow("What happens", m)
-				}
-			</tbody>
-		</table>
-	}
-	<p class="hint">
-		The pack's other files change with it: configs, and mods that Modrinth doesn't know. A file that you changed is kept beside the new one, with .old after its name. Files that you added stay, and mods that you removed stay away.
-	</p>
+	<section class="box">
+		<h2>What changes</h2>
+		if len(v.Mods) == 0 {
+			<p data-testid="pack-same-mods">No mod changes.</p>
+		} else {
+			<table class="list packed">
+				<thead>
+					<tr><th>Mod</th><th>What happens</th><th>Now</th><th>Newer</th></tr>
+				</thead>
+				<tbody>
+					for _, m := range v.Mods {
+						@updateRow("What happens", m)
+					}
+				</tbody>
+			</table>
+		}
+		<p class="hint">
+			The pack's other files change with it: configs, and mods that Modrinth doesn't know. A file that you changed is kept beside the new one, with .old after its name. Files that you added stay, and mods that you removed stay away.
+		</p>
+	</section>
 }
