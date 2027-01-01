@@ -1,13 +1,13 @@
 package templates
 
-// Account is the logged-in user's account page: change the password, turn
+// Account is the logged-in user's page called Security: change the password, turn
 // two-factor login on or off, make recovery codes, add and remove passkeys, and
 // link accounts at login providers. Every change asks for the password, so an
 // account without one is offered none.
 templ Account(page AccountPage) {
-	@Layout("Account - Cobblestack", accountAssets(page)) {
+	@Layout("Security - Cobblestack", accountAssets(page)) {
 		<section class="settings" data-testid="settings">
-			<h1>Account</h1>
+			<h1>Security</h1>
 			if page.Notice != "" {
 				<p class="notice" role="status" data-testid="account-notice">{ page.Notice }</p>
 			}

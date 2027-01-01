@@ -19,7 +19,7 @@ templ Content(page ContentPage) {
 		}
 		<p class="links">
 			<a href="#modrinth">Add from Modrinth</a>
-			<a href={ templ.URL(page.UpdatesURL) } data-testid="updates-link">Update everything</a>
+			<a href={ templ.URL(page.UpdatesURL) } data-testid="updates-link">All updates</a>
 		</p>
 		@ContentTask(page.Task)
 		@contentList(page.List)
@@ -48,7 +48,7 @@ templ tabLinks(tabs []Tab) {
 templ Updates(page UpdatesPage) {
 	@serverLayout("Updates of "+page.Server.Label, page.Server) {
 		<p>@upLink(page.Back)</p>
-		<h2>Update everything</h2>
+		<h2>All updates</h2>
 		if page.PackURL != "" {
 			<p class="hint" data-testid="pack-left-out">
 				The mods of the server's modpack are left out, since they are tested together. They change when you <a href={ templ.URL(page.PackURL) }>update the modpack</a>.

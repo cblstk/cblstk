@@ -116,7 +116,7 @@ func formID(form url.Values, field string) int64 {
 	return id
 }
 
-// passkeyRows is list as the Account page shows it.
+// passkeyRows is list as the Security page shows it.
 func passkeyRows(list []panel.Passkey) []templates.PasskeyRow {
 	var rows []templates.PasskeyRow
 	for _, k := range list {

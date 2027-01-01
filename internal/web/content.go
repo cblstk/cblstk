@@ -462,7 +462,7 @@ func (p *pages) contentList(r *http.Request, a contentAsk) (templates.ContentLis
 		v.AnyOn, v.AnyOff = v.AnyOn || !item.Off, v.AnyOff || item.Off
 	}
 	if len(v.Updates) > 0 {
-		v.UpdateAll = fmt.Sprintf("Update all (%d)", len(v.Updates))
+		v.UpdateAll = fmt.Sprintf("Update all %s (%d)", strings.ToLower(kindLabels[a.kind]), len(v.Updates))
 	}
 	return v, err
 }

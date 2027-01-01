@@ -36,6 +36,11 @@ look of the line were decided later that day, after commit 12g: "More keys" belo
 4. **The server list** opens above the line, from the current server's name or by a key, and has a filter. With more than
    8 servers the start page has rows instead of cards
 
+**Names.** Decided on 2027-01-01. Above and below are the old ones; the addresses stay. In the tree: "New server", "Admin", and
+"Preferences" for the account folder, as it has the theme and the keys too. Its page Account is called Security, Off-site backups
+Storage, and Older copies Orphaned copies: no server here has them. On Mods, "Update all mods" is for that kind alone, and
+"All updates" leads to those of every kind
+
 **A server's page**
 
 5. **On every tab:** name, state, Start or Stop, players and memory
@@ -307,7 +312,8 @@ with a tree whose rows line up and more keys:
 **The other pages, continued**
 
 13. `feat(web)`: Mods, project pages, updates and Modpack; selecting all\
-13a. `style(web)`: fields, lists to pick from and boxes to tick, on every page
+13a. `style(web)`: fields, lists to pick from and boxes to tick, on every page\
+13b. `feat(web)`: clearer names in the tree and on Mods
 14. `feat(web)`: Files, and the editor with its warning\
 14a. `feat(web)`: vim's keys in the editor, in two or three commits if it gets long
 15. `feat(web)`: New server, also from a modpack
@@ -381,7 +387,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 13a. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 13b. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page

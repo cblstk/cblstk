@@ -38,7 +38,7 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 	v := templates.Navigation{
 		Username: s.User.Username,
 		Home:     templates.Tab{Link: templates.Link{Label: "Servers", URL: "/"}},
-		Account:  place("/account", "Account", templates.IconAccount),
+		Account:  place("/account", "Security", templates.IconTwoFactor),
 	}
 	list, err := f.servers.Servers(r.Context(), s.Actor())
 	if err != nil {
@@ -66,13 +66,13 @@ func (f frame) navigation(r *http.Request) templates.Navigation {
 	}
 	v.Keys = keyGroups(tabs, len(list) > 0, v.Actions != nil)
 	if s.Actor().Admin {
-		v.New = new(place(newServerURL, "new server", templates.IconAdd))
+		v.New = new(place(newServerURL, "New server", templates.IconAdd))
 		v.Admin = []templates.Place{
 			place("/admin/users", "Users", templates.IconUsers),
 			place(providersURL, "Login providers", templates.IconProviders),
 			place(alertsURL, "Alerts", templates.IconAlerts),
-			place(offsiteURL, "Off-site", templates.IconOffsite),
-			place(olderURL, "Older copies", templates.IconOlder),
+			place(offsiteURL, "Storage", templates.IconOffsite),
+			place(olderURL, "Orphaned copies", templates.IconOlder),
 		}
 	}
 	markCurrent(r.URL.Path, navTabs(&v))

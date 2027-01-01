@@ -136,7 +136,7 @@ func TestContentPage(t *testing.T) {
 	wantBody(t, body,
 		"Mod &lt;A&gt;", `href="/servers/1/content/offer?kind=mod&amp;project=aaaaaaaa"`, "2.0 KiB", "players need it too", "server only", "7 (beta)",
 		`name="file" value="a&amp;b.jar"`, `name="kind" value="mod"`, `href="/servers/1/content?kind=datapack"`, `href="/servers/1/content?kind=resourcepack"`,
-		`action="/servers/1/content/update"`, `formaction="/servers/1/content/remove"`, "Update all (1)",
+		`action="/servers/1/content/update"`, `formaction="/servers/1/content/remove"`, "Update all mods (1)",
 	)
 	for what, want := range map[string]int{"content-item": 3, "content-update": 1, "content-misfit": 1, "content-unknown": 1, "content-running": 0, "content-result": 0, "content-task": 0} {
 		if got := strings.Count(body, `data-testid="`+what+`"`); got != want {
@@ -240,11 +240,20 @@ func TestChosenStaysChosen(t *testing.T) {
 	}
 }
 
+// TestUpdateAllNamesTheKind: it leaves the other kinds alone, for which there is a page.
+func TestUpdateAllNamesTheKind(t *testing.T) {
+	for kind, want := range map[string]string{"mod": "Update all mods (1)", "datapack": "Update all data packs (1)"} {
+		rec, _ := serveAs(bobToken, contentPanel(), http.MethodGet, "/servers/1/content?kind="+kind, false)
+		wantButtons(t, rec.Body.String(), want)
+		wantBody(t, rec.Body.String(), `data-testid="updates-link">All updates</a>`)
+	}
+}
+
 // TestUpdatesButtonFirst: what a long list leads to is not below it.
 func TestUpdatesButtonFirst(t *testing.T) {
 	p := contentPanel()
 	p.updates = []panel.Change{{Kind: modrinth.Mod, Project: modrinth.Project{ID: "aaaaaaaa", Title: "Mod A"}, To: aVersion("aversio2", "2.0", modrinth.Release)}}
-	for path, label := range map[string]string{"/servers/1/content": "Update all (1)", "/servers/1/content/updates": "Update everything (1)"} {
+	for path, label := range map[string]string{"/servers/1/content": "Update all mods (1)", "/servers/1/content/updates": "Update everything (1)"} {
 		rec, _ := serveAs(bobToken, p, http.MethodGet, path, false)
 		if body := rec.Body.String(); !strings.Contains(body, label) || strings.Index(body, label) > strings.Index(body, "<table") {
 			t.Errorf("%s: %q is not above the list", path, label)

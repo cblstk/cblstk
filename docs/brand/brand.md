@@ -56,8 +56,8 @@ These pass AA (4.5) as small text on all three backgrounds, in both themes:
 
 ## Navigation of the panel
 In the style of Neovim (decided on 2026-12-30):
-- A tree on the left, as in neo-tree: servers, admin and account are folders, with thin lines to what is in them. A
-	server has the mark of its state and its tabs have ember icons; admin and account are iris
+- A tree on the left, as in neo-tree: servers, Admin and Preferences are folders, with thin lines to what is in them. A
+	server has the mark of its state and its tabs have ember icons; Admin and Preferences are iris
 - A status line at the bottom, as on cblstk.dev: on `--base`, without parts in other colors. It has the mark, the current server
 	in ember with its state, and the rest in grey at the right
 - The server list, as in Telescope: a box with an ember border and its title in it, `>` before the row that Enter opens, and

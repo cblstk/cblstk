@@ -75,7 +75,7 @@ func TestAccountPage(t *testing.T) {
 	}
 	body := rec.Body.String()
 	wantBody(t, body,
-		"<title>Account - Cobblestack</title>",
+		"<title>Security - Cobblestack</title>",
 		`action="/account/password"`, `name="current"`, `name="next"`, `name="again"`,
 		`action="/account/totp/on"`, `<script src="/static/vendor/qrcode-generator/qrcode.js" defer></script>`,
 		`<script src="/static/js/totp.js" defer></script>`,

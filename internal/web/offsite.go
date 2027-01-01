@@ -359,7 +359,7 @@ func copyLabel(f panel.CopyFile) string {
 	return f.Server() + " of " + f.Backup().At().Format(backupLabel)
 }
 
-// renderOlder writes page, with the list of older copies unless it asks about
+// renderOlder writes page, with the list of orphaned copies unless it asks about
 // one of them, or, if err is not nil, with the status and message err calls for.
 func (o *offsites) renderOlder(w http.ResponseWriter, r *http.Request, page templates.OlderCopiesPage, err error) {
 	w.Header().Set("Cache-Control", "no-store")

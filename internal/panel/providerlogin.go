@@ -33,7 +33,7 @@ var (
 	ErrLinkNotFound = errors.New("no account there is linked")
 )
 
-// ProviderLink is a login provider as a user sees it on the Account page.
+// ProviderLink is a login provider as a user sees it on the Security page.
 type ProviderLink struct {
 	Provider int64
 	Name     string // the provider's

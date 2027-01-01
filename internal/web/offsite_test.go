@@ -117,7 +117,7 @@ func TestOffsitePage(t *testing.T) {
 	}
 	body := rec.Body.String()
 	wantBody(t, body,
-		"<title>Off-site backups - Cobblestack</title>", "S3, my-bucket at s3.example",
+		"<title>Storage - Cobblestack</title>", "S3, my-bucket at s3.example",
 		"The last copy was made on 2026-12-28 10:30 UTC.", "The copies of the servers here take 3.0 GiB.",
 		`href="/admin/offsite/older"`, `action="/admin/offsite/change"`, `action="/admin/offsite/remove"`, `action="/admin/offsite"`,
 		`name="address" value="https://s3.example"`, `name="region" value="garage"`, `name="bucket" value="my-bucket"`, `name="key" value="GK1"`,

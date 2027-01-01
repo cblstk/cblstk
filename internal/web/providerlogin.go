@@ -28,7 +28,7 @@ func callbackURL(origin string, id int64) string {
 }
 
 // providerLogin serves both steps of a login with a provider. The second also
-// ends what a user began on the Account page: a provider knows one address to
+// ends what a user began on the Security page: a provider knows one address to
 // send browsers back to.
 type providerLogin struct {
 	auth    *auth
@@ -73,7 +73,7 @@ func (p *providerLogin) begin(w http.ResponseWriter, r *http.Request) {
 }
 
 // callback finishes a login or a link with what the browser brings back. A
-// browser that is logged in gets its Account page, any other the login page.
+// browser that is logged in gets its Security page, any other the login page.
 func (p *providerLogin) callback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, ok := pathID(r)
@@ -142,9 +142,9 @@ var providerErrors = []failure{
 	{panel.ErrProviderExpired, http.StatusBadRequest, "That took too long, or began in another browser: start again."},
 	{panel.ErrProviderNotFound, http.StatusNotFound, "That login provider is no longer there."},
 	{panel.ErrBadLogin, http.StatusUnauthorized, "The login provider did not confirm who you are, or your account here is disabled."},
-	{panel.ErrNotLinked, http.StatusForbidden, "Nobody here has linked that account. Log in with your password and link it on the Account page, or ask an admin."},
-	{panel.ErrUsernameTaken, http.StatusConflict, "The username you have there is taken here. If it is yours, log in with your password and link the account on the Account page. If not, ask an admin."},
-	{panel.ErrInvalidUsername, http.StatusConflict, "The username you have there can't be one here. Ask an admin for an account, then link the two on the Account page."},
+	{panel.ErrNotLinked, http.StatusForbidden, "Nobody here has linked that account. Log in with your password and link it on the Security page, or ask an admin."},
+	{panel.ErrUsernameTaken, http.StatusConflict, "The username you have there is taken here. If it is yours, log in with your password and link the account on the Security page. If not, ask an admin."},
+	{panel.ErrInvalidUsername, http.StatusConflict, "The username you have there can't be one here. Ask an admin for an account, then link the two on the Security page."},
 	{panel.ErrLinked, http.StatusConflict, "You have linked an account there already: remove that link first."},
 	{panel.ErrLinkTaken, http.StatusConflict, "Another user has linked that account."},
 	{panel.ErrLinkNotFound, http.StatusNotFound, "That link is already gone."},

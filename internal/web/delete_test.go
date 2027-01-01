@@ -24,7 +24,7 @@ func (f *fakePanel) Delete(ctx context.Context, by panel.Actor, id int64, confir
 // Off-site copies outlive their server, so nobody may be told that all is gone.
 func TestDeleteSection_SaysWhatStays(t *testing.T) {
 	rec, _ := serve(fabricPanel(""), http.MethodGet, "/servers/1/delete", false)
-	wantBody(t, rec.Body.String(), "all its backups on this machine", "Off-site copies of them stay", `<a href="/admin/offsite/older">Older copies</a>`)
+	wantBody(t, rec.Body.String(), "all its backups on this machine", "Off-site copies of them stay", `<a href="/admin/offsite/older">Orphaned copies</a>`)
 }
 
 func TestDeleteServer(t *testing.T) {

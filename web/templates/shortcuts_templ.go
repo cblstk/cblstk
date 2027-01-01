@@ -28,7 +28,7 @@ func shortcuts(groups []KeyGroup) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"shortcuts\" class=\"window shortcuts\" popover=\"auto\" role=\"dialog\" aria-labelledby=\"shortcuts-title\" data-testid=\"shortcuts\"><h2 id=\"shortcuts-title\">Shortcuts</h2><div class=\"shortcuts-list\" tabindex=\"-1\" autofocus><p class=\"warning keys-are-off\">The keys are off. \"Keys\" in the account folder turns them on.</p><div class=\"shortcuts-groups\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"shortcuts\" class=\"window shortcuts\" popover=\"auto\" role=\"dialog\" aria-labelledby=\"shortcuts-title\" data-testid=\"shortcuts\"><h2 id=\"shortcuts-title\">Shortcuts</h2><div class=\"shortcuts-list\" tabindex=\"-1\" autofocus><p class=\"warning keys-are-off\">The keys are off. \"Keys\" in Preferences turns them on.</p><div class=\"shortcuts-groups\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

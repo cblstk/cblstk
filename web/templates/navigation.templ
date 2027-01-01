@@ -36,7 +36,7 @@ templ navigation(s Navigation) {
 			<details class="admin" open?={ s.AdminOpen }>
 				<summary>
 					@icon(IconAdmin)
-					admin
+					Admin
 				</summary>
 				@branch("Admin", s.Admin)
 			</details>
@@ -44,9 +44,9 @@ templ navigation(s Navigation) {
 		<details class="admin" open?={ s.Account.Current } data-testid="account">
 			<summary>
 				@icon(IconAccount)
-				account <span class="username">{ s.Username }</span>
+				Preferences <span class="username">{ s.Username }</span>
 			</summary>
-			<ul class="branch" aria-label="Account">
+			<ul class="branch" aria-label="Preferences">
 				<li>
 					@place(s.Account)
 				</li>

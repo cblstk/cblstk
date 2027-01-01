@@ -581,7 +581,7 @@ func deleteServer(v DeleteView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "<p>This deletes the server's world, its files and all its backups on this machine, for good. Download a backup first if you may want the world again. Its hours of use are kept.</p><p>Off-site copies of them stay, if there are any. Afterwards they are under <a href=\"/admin/offsite/older\">Older copies</a>, to restore or delete.</p><form method=\"post\" action=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "<p>This deletes the server's world, its files and all its backups on this machine, for good. Download a backup first if you may want the world again. Its hours of use are kept.</p><p>Off-site copies of them stay, if there are any. Afterwards they are under <a href=\"/admin/offsite/older\">Orphaned copies</a>, to restore or delete.</p><form method=\"post\" action=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

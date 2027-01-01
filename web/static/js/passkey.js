@@ -1,4 +1,4 @@
-// Passkeys, on the login and Account pages: passes the panel's options to the
+// Passkeys, on the login and Security pages: passes the panel's options to the
 // browser, which asks the user's device, and posts the device's answer as a
 // form. What needs this script or a browser with passkeys is hidden in the
 // page until it runs.

@@ -28,7 +28,7 @@ var (
 
 const maxDisplayName = 64 // characters
 
-// Passkey is one of a user's passkeys, as the Account page lists it.
+// Passkey is one of a user's passkeys, as the Security page lists it.
 type Passkey struct {
 	ID       int64
 	Name     string

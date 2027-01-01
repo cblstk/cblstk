@@ -51,7 +51,7 @@ func TestKeys_OnEveryPage(t *testing.T) {
 	}
 }
 
-// TestKeysButton checks that the account folder has the button that turns the keys off.
+// TestKeysButton checks that the Preferences folder has the button that turns the keys off.
 func TestKeysButton(t *testing.T) {
 	account := byTestID(open(t, wholePanel(), "/"), "account")
 	found := byTestID(account[0], "keys-button")

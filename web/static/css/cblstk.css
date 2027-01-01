@@ -1366,7 +1366,7 @@ kbd {
 	clip-path: polygon(5% 25%, 95% 25%, 50% 80%);
 }
 
-/* A little space between the servers, "new server" and the folders */
+/* A little space between the servers, "New server" and the folders */
 .navigation > :is(a, ul, details):not(:first-child) {
 	margin-top: 0.5rem;
 }

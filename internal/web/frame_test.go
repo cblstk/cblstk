@@ -57,6 +57,21 @@ func isUnfolded(details *html.Node) bool {
 	return slices.ContainsFunc(details.Attr, func(a html.Attribute) bool { return a.Key == "open" })
 }
 
+// TestNames checks that what leads to a page has the name that is the page's title.
+func TestNames(t *testing.T) {
+	for path, want := range map[string]string{
+		"/servers/new": "New server", "/admin/users": "Users", "/admin/providers": "Login providers", "/admin/alerts": "Alerts",
+		"/admin/offsite": "Storage", "/admin/offsite/older": "Orphaned copies", "/account": "Security",
+	} {
+		doc := open(t, wholePanel(), path)
+		links := find(navigation(t, wholePanel(), goodToken, path), func(n *html.Node) bool { return attr(n, "href") == path })
+		titles := find(doc, func(n *html.Node) bool { return n.Data == "h1" })
+		if len(links) != 1 || len(titles) != 1 || spoken(links[0]) != want || spoken(titles[0]) != want {
+			t.Errorf("%s: %d links and %d titles, want one of each called %q", path, len(links), len(titles), want)
+		}
+	}
+}
+
 // folders are the names of the folders in the tree nav, and which of them are
 // unfolded.
 func folders(nav *html.Node) (all, unfolded []string) {
@@ -79,12 +94,12 @@ func TestNavigation_Folders(t *testing.T) {
 		want         []string
 		wantUnfolded []string
 	}{
-		{"/", goodToken, append(slices.Clone(servers), "admin", "account alice"), nil},
-		{"/servers/new", goodToken, append(slices.Clone(servers), "admin", "account alice"), nil},
-		{"/servers/2", goodToken, append(slices.Clone(servers), "admin", "account alice"), []string{"Pages of smp"}},
-		{"/servers/1/console", bobToken, append(slices.Clone(servers), "account bob"), []string{"Pages of demo"}},
-		{"/admin/users", goodToken, append(slices.Clone(servers), "admin", "account alice"), []string{"admin"}},
-		{"/account", bobToken, append(slices.Clone(servers), "account bob"), []string{"account bob"}},
+		{"/", goodToken, append(slices.Clone(servers), "Admin", "Preferences alice"), nil},
+		{"/servers/new", goodToken, append(slices.Clone(servers), "Admin", "Preferences alice"), nil},
+		{"/servers/2", goodToken, append(slices.Clone(servers), "Admin", "Preferences alice"), []string{"Pages of smp"}},
+		{"/servers/1/console", bobToken, append(slices.Clone(servers), "Preferences bob"), []string{"Pages of demo"}},
+		{"/admin/users", goodToken, append(slices.Clone(servers), "Admin", "Preferences alice"), []string{"Admin"}},
+		{"/account", bobToken, append(slices.Clone(servers), "Preferences bob"), []string{"Preferences bob"}},
 	} {
 		t.Run(tt.path, func(t *testing.T) {
 			p := demoPanel()

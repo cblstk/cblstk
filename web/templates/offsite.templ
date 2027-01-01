@@ -2,9 +2,9 @@ package templates
 
 // Offsite is where admins set where backups are copied to.
 templ Offsite(page OffsitePage) {
-	@Layout("Off-site backups - Cobblestack", nil) {
+	@Layout("Storage - Cobblestack", nil) {
 		<section class="settings" data-testid="offsite">
-			<h1>Off-site backups</h1>
+			<h1>Storage</h1>
 			@offsiteNotes(page.Notice, page.Error)
 			if page.Machine != nil {
 				@offsiteMachine(*page.Machine, page)
@@ -187,7 +187,7 @@ templ offsiteTarget(t OffsiteTarget) {
 		}
 		<p class={ templ.KV("error", t.Failed) }>{ t.Last }</p>
 		<p data-testid="offsite-total">{ t.Total }</p>
-		<p><a href="/admin/offsite/older">Older copies</a>: of servers that are gone, or from a machine that was lost.</p>
+		<p><a href="/admin/offsite/older">Orphaned copies</a>: of servers that are gone, or from a machine that was lost.</p>
 		@ask("", "Remove", IconDelete, "Copy backups there no more? The copies that are there stay, but nothing here can restore them until the storage is set up again.") {
 			<form method="post" action="/admin/offsite/remove">
 				@yes("Remove the storage", IconDelete)
@@ -228,9 +228,9 @@ templ copyKeep(f SettingField) {
 // OlderCopies lists the copies that no server here has, to restore them into one
 // or delete them.
 templ OlderCopies(page OlderCopiesPage) {
-	@Layout("Older copies - Cobblestack", nil) {
-		<p>@upLink(Link{Label: "Off-site backups", URL: "/admin/offsite"})</p>
-		<h1>Older copies</h1>
+	@Layout("Orphaned copies - Cobblestack", nil) {
+		<p>@upLink(Link{Label: "Storage", URL: "/admin/offsite"})</p>
+		<h1>Orphaned copies</h1>
 		@offsiteNotes(page.Notice, page.Error)
 		if page.Confirm != nil {
 			@olderRestore(*page.Confirm)
