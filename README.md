@@ -112,6 +112,33 @@ The links go to the plan of each milestone, or to what is decided so far. What e
 Pull requests, bugs and ideas are welcome on [Forgejo](https://git.h0stb3rry.org/cblstk/cblstk), written by hand or with
 an AI agent. GitHub is a read-only mirror. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Made with
+
+Each of these has a license that fits cblstk's own.
+
+| In the browser | License | For |
+|---|---|---|
+| [htmx.org](https://github.com/bigskysoftware/htmx) | 0BSD | pages that change without a reload |
+| [@xterm/xterm](https://github.com/xtermjs/xterm.js) | MIT | the console |
+| [@xterm/addon-fit](https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit) | MIT | the console's size |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | MIT | the QR code for two-factor login |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | OFL-1.1 | all text |
+| [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts) | MIT, and those of the icons in it | the icons |
+
+| In the binary | License | For |
+|---|---|---|
+| [filippo.io/age](https://github.com/FiloSottile/age) | BSD-3-Clause | encrypting off-site backups |
+| [github.com/a-h/templ](https://github.com/a-h/templ) | MIT | the pages' templates |
+| [github.com/coder/websocket](https://github.com/coder/websocket) | ISC | the live console |
+| [github.com/coreos/go-oidc/v3](https://github.com/coreos/go-oidc) | Apache-2.0 | logging in with Forgejo, Codeberg or Nextcloud |
+| [github.com/go-webauthn/webauthn](https://github.com/go-webauthn/webauthn) | BSD-3-Clause | passkeys |
+| [github.com/pkg/sftp](https://github.com/pkg/sftp) | BSD-2-Clause | off-site backups over SFTP |
+| [github.com/yuin/goldmark](https://github.com/yuin/goldmark) | MIT | the descriptions of mods |
+| [golang.org/x/crypto](https://cs.opensource.google/go/x/crypto) | BSD-3-Clause | passwords and SSH |
+| [golang.org/x/net](https://cs.opensource.google/go/x/net) | BSD-3-Clause | reading HTML |
+| [golang.org/x/oauth2](https://cs.opensource.google/go/x/oauth2) | BSD-3-Clause | logging in with Forgejo, Codeberg or Nextcloud |
+| [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) | BSD-3-Clause | the database |
+
 ## License
 
 AGPL-3.0, see [LICENSE](LICENSE).

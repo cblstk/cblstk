@@ -101,6 +101,9 @@ They are short, and they hold the decisions this file does not repeat.
 Stop and ask before you:
 - add, upgrade or remove a dependency (Go module or vendored browser file); prefer the
 	standard library
+- build something big yourself, such as a text editor, that exists ready to use. Search for a
+	library or module first. If there is one, show your human what it brings and costs, and let them
+	choose; if there is none, build it, as most of cblstk is
 - change the data model (a new migration) or the node API (internal/nodeapi)
 - start a new milestone: write the plan to docs/plans/Mx.md and wait for its review
 - send a change to anything in the "Security-sensitive changes" list below without the
@@ -176,6 +179,10 @@ the pull request (or, for a milestone, in the report to your human):
 Dependencies: after the human agrees to one, check it with `govulncheck ./...`, look at its
 upstream (maintained? who publishes it? install scripts?), and pin vendored browser files to
 the registry's integrity hash, as web/static/vendor does.
+
+Whatever comes from elsewhere, be it a module, a library, a font or something embedded from a site, must have
+a license that fits AGPL-3.0, and the README names it with its source under "Made with" (a test checks
+the modules, libraries and fonts).
 
 ## Commits
 - Small commits, one feature or fix each, in an order where every commit builds and passes
