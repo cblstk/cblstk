@@ -23,6 +23,7 @@ templ ServerList(page ServerListPage) {
 		if page.ReleaseCheck != nil {
 			@releaseCheck(*page.ReleaseCheck)
 		}
+		<p class="hint" data-testid="running">{ page.Running } - @outside(page.Source)</p>
 	}
 }
 

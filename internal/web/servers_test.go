@@ -23,6 +23,7 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/release"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
 	"git.h0stb3rry.org/cblstk/cblstk/web/static"
 )
 
@@ -285,6 +286,29 @@ func TestServerList_NewRelease(t *testing.T) {
 			}
 			if at := strings.Index(body, notice); at > strings.Index(body, `data-testid="server-list"`) {
 				t.Error("the notice is below the servers")
+			}
+		})
+	}
+}
+
+func TestServerList_Source(t *testing.T) {
+	const source = `<a href="https://git.h0stb3rry.org/cblstk/cblstk" target="_blank" rel="noopener noreferrer">Source code</a>`
+	running := "cblstk " + version.Get().Version
+	tests := []struct {
+		name        string
+		token       string
+		wantVersion bool
+	}{
+		{name: "admin", token: goodToken, wantVersion: true},
+		{name: "no admin", token: bobToken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, _ := serveAs(tt.token, demoPanel(), http.MethodGet, "/", false)
+			body := rec.Body.String()
+			wantBody(t, body, source)
+			if got := strings.Contains(body, running); got != tt.wantVersion {
+				t.Errorf("body contains %q: %v, want %v", running, got, tt.wantVersion)
 			}
 		})
 	}

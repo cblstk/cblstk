@@ -29,6 +29,9 @@ type ServerListPage struct {
 	NewRelease *NewReleaseView // nil unless there is one and the user may know
 
 	ReleaseCheck *SwitchView // nil unless there is a check and the user may turn it on and off
+
+	Running string // the cblstk that runs, with its version for admins
+	Source  Link   // its source code
 }
 
 // ServersView are the servers on the start page: few as cards, many as rows.

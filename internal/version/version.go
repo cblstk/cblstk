@@ -12,7 +12,9 @@ import (
 
 const shortRevision = 12
 
-// Homepage is where cblstk's maintainers are reached.
+// Homepage is where cblstk's source is and its maintainers are reached. The panel
+// links to it: who changes cblstk and lets others use it puts their own here, as
+// section 13 of the AGPL asks them to offer their source.
 const Homepage = "https://git.h0stb3rry.org/cblstk/cblstk"
 
 // UserAgent is what cblstk calls itself when it asks the loaders' sources for

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/internal/version"
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
@@ -22,7 +23,10 @@ func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page := templates.ServerListPage{List: p.listView(r, list), CanCreate: actor(r).Admin}
+	page := templates.ServerListPage{
+		List: p.listView(r, list), CanCreate: actor(r).Admin,
+		Running: runningText(actor(r)), Source: templates.Link{Label: "Source code", URL: version.Homepage},
+	}
 	if n, ok := p.panel.NewRelease(actor(r)); ok {
 		page.NewRelease = newReleaseView(n)
 	}
@@ -30,6 +34,14 @@ func (p *pages) serverList(w http.ResponseWriter, r *http.Request) {
 		page.ReleaseCheck = releaseCheckView(on)
 	}
 	p.frame.page(w, r, http.StatusOK, templates.ServerList(page))
+}
+
+// runningText names the cblstk that runs. Its version is for admins, who update it.
+func runningText(by panel.Actor) string {
+	if !by.Admin {
+		return "cblstk"
+	}
+	return "cblstk " + version.Get().Version
 }
 
 // serverListBlock answers the poll of the list.
