@@ -1,4 +1,4 @@
-# Design - M0 to M9
+# Design - M0 to M9, and the restyle
 
 ## Goals
 - M0: repo, license, CI (arm64 + amd64 binaries), skeleton, this doc
@@ -26,6 +26,8 @@
 	(v0.8.1); details in docs/plans/M8.md
 - M9: alerts by Telegram, ntfy, JSON and browser notification (v0.9.0), then encrypted off-site backups
 	to S3 (v0.9.1), SFTP and WebDAV (v0.9.2); details in docs/plans/M9.md
+- Restyle (v0.10.0, without a number, so that M10 to M12 keep theirs): the look of https://cblstk.dev, a tree of
+	servers, a status line, tabs on a server's page, keys, and an editor for files; details in docs/plans/restyle.md
 
 ## Data model (SQLite)
 - users(id, username, password_hash, totp_secret, totp_last_step, oidc_sub, is_admin,
@@ -301,6 +303,20 @@
 - Only release builds ask. It is on by default, and an admin turns it off and on with a button on
 	the start page. Off means nothing is asked and nothing shown
 
+## The panel's pages (restyle, v0.10.0, details in docs/plans/restyle.md)
+- Every page is HTML that Go built, and works without JavaScript but for the console, passkeys and alerts in a browser.
+	htmx replaces blocks of it, and a few small scripts in web/static add the rest: no framework and no build step
+- The tree, the status line and the server list are one view, built once for whole pages from `panel.Servers`, so they name only the
+	servers that the user has a role on. One request every 5 s brings all states, and says if cblstk can't be reached
+- A server has tabs, each with an address of its own: Overview, Console, Files, Mods (or Plugins, Data packs), Backups and
+	Settings. A tab that a user can't use isn't shown, and its address answers as the panel decides: hiding is never the check
+- The keys are written on what they press, so a page offers none for what the user may not do. They can be turned off
+- What takes something away asks first, in the page and without JavaScript
+- An error is a page for a browser, and a line of text for everything else, such as htmx. Its cause goes to the log only
+- Times are sent in UTC, and shown in the browser's zone
+- The theme, the sizes of the windows and the keys are kept in the browser, not in the database
+- Colors, fields and states are in docs/brand/brand.md. A test computes the contrast of every pair of colors
+
 ## Stats (M4)
 - The node samples every server with a process every 10 s: memory (cgroup memory.current, or
 	the RSS of its processes without a memory controller), CPU, and players by a Server List
@@ -312,8 +328,8 @@
 	sleeping (M4) for a server stopped because nobody played on it
 - "running" when log line matches `Done (...)! For help`
 - In the UI each state shows its name as text, coloured from brand.md:
-	running = foam, starting and stopping = gold, crashed = love, stopped and sleeping = muted.
-	A wake is an ordinary start, so there is no "waking" state
+	running = foam, starting and stopping = gold, crashed = love, stopped and sleeping = the color of
+	secondary text. A wake is an ordinary start, so there is no "waking" state
 - Sleep (M4): an owner sets "sleep after N minutes empty". The node stops a server whose
 	player count has been 0 that long (never when the count is unknown), then listens on its
 	port: a status ping gets a "sleeping" message, a login attempt starts the server and tells
@@ -324,7 +340,7 @@
 	Delete (M5) only from stopped, crashed or sleeping
 
 ## Console transport
-- WebSocket at /servers/{id}/console
+- WebSocket at /servers/{id}/console, which is the Console tab for anything that doesn't ask for a WebSocket
 - Server -> client: raw bytes for xterm.js; client -> server: one command per message
 - Commands are written to stdin with a trailing newline; multiple viewers share one Instance
 
@@ -344,11 +360,6 @@
 
 ## Later milestones (not now)
 In this order; each gets a plan before any code:
-- Restyle (decided 2026-12-29, without a number, so that M10 to M12 keep theirs): the panel gets the look of
-	https://cblstk.dev, the project's landing page. Navigation goes into a tree of the servers and a status line, and a
-	server's page, which has everything below each other now, is split into tabs: Overview, Console, Files, Mods, Backups
-	and Settings. It comes first so that later milestones build their pages in the new look. The README gets its
-	screenshots then. The plan is docs/plans/restyle.md, the release v0.10.0
 - Several mods at once (decided 2026-12-29, for v0.10.1): ticking mods, plugins or data packs in the search, which stay
 	ticked while searching on, then one list with what they need and what conflicts, then installing all. The plan has
 	to say how the page shows real progress, such as "3 of 12 files": the node only says that it is downloading, so

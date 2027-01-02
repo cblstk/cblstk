@@ -7,11 +7,16 @@
 
 Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wake on join. Single Go binary.
 
-**[Quick install](#quick-install)** · **[Wiki](https://git.h0stb3rry.org/cblstk/cblstk/wiki)** ·
+**[Quick install](#quick-install)** · **[Screenshots](#screenshots)** · **[Wiki](https://git.h0stb3rry.org/cblstk/cblstk/wiki)** ·
 **[Roadmap](#roadmap)** · **[Changelog](CHANGELOG.md)** · **[Contributing](CONTRIBUTING.md)**
 
 > **Status:** early development, before 1.0. The latest release is v0.9.2. If yours is older than v0.5.3, update: that
 > one is a [security fix](CHANGELOG.md).
+
+<picture>
+	<source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+	<img alt="A server's Overview: the tree of servers on the left, its console, and its memory and players in the last hour" src="docs/screenshots/overview-light.png">
+</picture>
 
 ## Features
 
@@ -20,11 +25,44 @@ Self-hosted, open-source Minecraft server panel. Servers sleep when empty and wa
 | **[Servers](https://git.h0stb3rry.org/cblstk/cblstk/wiki/User-guide#servers)** | Create, upgrade and delete Vanilla, Fabric, Paper, Forge and NeoForge servers. Start and stop them, with a live console and stats in the browser |
 | **[Sleep](https://git.h0stb3rry.org/cblstk/cblstk/wiki/User-guide#sleep)** | A server nobody plays on stops, and starts again when a player joins |
 | **[Mods and modpacks](https://git.h0stb3rry.org/cblstk/cblstk/wiki/User-guide#mods-plugins-and-packs)** | Find, install, update and switch off mods, plugins, data packs and resource packs from [Modrinth](https://modrinth.com). Make a server from a modpack, and update it |
-| **[Files](https://git.h0stb3rry.org/cblstk/cblstk/wiki/User-guide#files-and-properties)** | Browse, edit, upload and download a server's files, with a form for `server.properties` |
+| **[Files](https://git.h0stb3rry.org/cblstk/cblstk/wiki/User-guide#files-and-properties)** | Browse, edit, upload and download a server's files, in an editor with colors and, if you want, vim's keys. A form for `server.properties` |
 | **[Backups](https://git.h0stb3rry.org/cblstk/cblstk/wiki/User-guide#backups)** | By hand or on a schedule, and copied, [encrypted, off-site](https://git.h0stb3rry.org/cblstk/cblstk/wiki/Admin-guide#off-site-backups): to S3 storage, over SFTP or to a Nextcloud |
 | **[Users](https://git.h0stb3rry.org/cblstk/cblstk/wiki/Admin-guide#users)** | A role per server, two-factor login, passkeys, and logging in with Forgejo, Codeberg or Nextcloud |
 | **[Alerts](https://git.h0stb3rry.org/cblstk/cblstk/wiki/Admin-guide#alerts)** | When a server crashes or a backup fails: by Telegram, ntfy, JSON to any address or in the browser |
+| **The panel** | On a desktop or a phone, dark or light, and all of it by keyboard if you like: `?` shows the keys |
 | **[Isolation](https://git.h0stb3rry.org/cblstk/cblstk/wiki/Admin-guide#files-units-and-logs)** | Each server is a systemd unit with a memory limit and a user of its own, and keeps running while cblstk restarts or updates |
+
+## Screenshots
+
+The servers and players in them are made up.
+
+<details>
+<summary>The start page, with every server</summary>
+
+<picture>
+	<source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/servers-dark.png">
+	<img alt="The start page: a card for each server with its state, players, memory, Start and Stop" src="docs/screenshots/servers-light.png">
+</picture>
+
+</details>
+<details>
+<summary>Mods</summary>
+
+<picture>
+	<source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mods-dark.png">
+	<img alt="The Mods tab: the installed mods with their versions, and those that are switched off" src="docs/screenshots/mods-light.png">
+</picture>
+
+</details>
+<details>
+<summary>Backups</summary>
+
+<picture>
+	<source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/backups-dark.png">
+	<img alt="The Backups tab: the list of backups, and the schedule below it" src="docs/screenshots/backups-light.png">
+</picture>
+
+</details>
 
 ## Quick install
 
@@ -80,7 +118,6 @@ without Java.
 <b>cblstk</b>
 │
 ├── <b>Next, in this order</b>
-│   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/restyle.md">Restyle</a>               the look of cblstk.dev, a tree of servers, tabs on a server's page
 │   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Several mods</a>          chosen in the search and installed at once
 │   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">M10</a>   Java            downloaded by cblstk for each server, never system-wide
 │   ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/design.md#later-milestones-not-now">Uninstall</a>             a command that asks what to do with servers and backups
@@ -101,7 +138,8 @@ without Java.
     ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M6.md">v0.6</a>  Files           a file manager and a form for server.properties
     ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M7.md">v0.7</a>  Mods            mods, plugins, packs and modpacks from Modrinth
     ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M8.md">v0.8</a>  Logging in      passkeys, recovery codes, Forgejo, Codeberg, Nextcloud
-    └── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M9.md">v0.9</a>  Safety net      alerts, and encrypted off-site backups
+    ├── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/M9.md">v0.9</a>  Safety net      alerts, and encrypted off-site backups
+    └── <a href="https://git.h0stb3rry.org/cblstk/cblstk/src/branch/main/docs/plans/restyle.md">v0.10</a> A new look      a tree of servers, tabs, keys, and an editor for files
 </pre>
 
 The links go to the plan of each milestone, or to what is decided so far. What each release brought is in the

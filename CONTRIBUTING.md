@@ -62,8 +62,8 @@ Set these in the environment of `cblstk all`:
 | `FAKEMC_IGNORE_STOP=1` | ignores `stop`, so Stop escalates to SIGTERM after the stop timeout |
 | `FAKEMC_PLAYERS=0` | answers status pings with that many players online |
 
-To watch a server sleep, run `FAKEMC_PLAYERS=0 go run ./cmd/cblstk all`, set "Sleep after" to 1 under demo's Sleep and
-backups, and start it. About a minute later it sleeps, and the server list of a Minecraft client pointed at `localhost`
+To watch a server sleep, run `FAKEMC_PLAYERS=0 go run ./cmd/cblstk all`, set "Sleep after" to 1 in demo's Settings,
+under Server, and start it. About a minute later it sleeps, and the server list of a Minecraft client pointed at `localhost`
 shows "Sleeping - join to wake it up". Joining wakes it.
 
 ### Try the systemd runner

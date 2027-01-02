@@ -5,6 +5,31 @@ What each release brought, newest first. How to update is in the
 
 **Updating from a version older than v0.5.3?** Read the "Before updating" notes of every release after yours.
 
+## v0.10 - a new look
+
+Plan: [restyle](docs/plans/restyle.md)
+
+- **v0.10.0** (not released yet): the panel looks as [cblstk.dev](https://cblstk.dev), in dark and light, and fits a phone
+	- a tree of your servers on the left, a status line, and a list of servers to switch between
+	- a server's page has tabs: Overview, Console, Files, Mods, Backups and Settings
+	- keys for all of it, as in Neovim: `?` shows them. They can be turned off below Preferences
+	- an editor for files with line numbers, colors, a search and, if you want, vim's keys. It warns before changes are
+		lost
+	- deleting, removing and resetting ask first
+	- times are in your own time zone, and a notice says when cblstk can't be reached
+
+**After updating:** nothing has to be changed, and old addresses still work. Some things have moved or have another name:
+
+| Before | Now |
+|---|---|
+| Account | Security, below Preferences |
+| Off-site backups | Storage, below Admin |
+| Older copies | Orphaned copies, below Storage |
+| The backup schedule, on the server's page | the Backups tab |
+| Name, sleep, software, memory, port and Java, on the server's page | Settings, Server |
+| The form for `server.properties` | Settings, Game |
+| Who may use the server, on its page | Settings, Access |
+
 ## v0.9 - alerts and off-site backups
 
 Plan: [M9](docs/plans/M9.md)
@@ -19,7 +44,7 @@ Plan: [M8](docs/plans/M8.md)
 
 - **v0.8.1** (2026-12-26): logging in with Forgejo, Codeberg or Nextcloud
 - **v0.8.0** (2026-12-26): recovery codes for two-factor login, and passkeys. If you turned two-factor login on
-	before, make recovery codes on the Account page
+	before, make recovery codes on the Account page (Security since v0.10.0)
 
 ## v0.7 - mods, plugins and modpacks
 

@@ -386,7 +386,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 22. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 23. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -522,3 +522,17 @@ Commits 1 to 22. The navigation in 1 to 12 is the first one, a sidebar; 12a to 1
   the day, which follows the zone too. The days that Modrinth gives for a project or a version stay as they are there
 - **Little was left over** in the stylesheet, as each commit took its own along. A test keeps classes from being left over, in
   the stylesheet and in the templates. Rules for what is there only together were compared once with all pages of the web tests
+- **The pictures in the README** are of a panel with invented servers and players, whose Minecraft is a stand-in that writes a log and
+  answers a ping. The icons of mods are left out, as they belong to their projects and some show Minecraft's textures. They are in
+  docs/screenshots, two pixels for each of the page's, with 128 colors
+- **No page is kept by htmx** in the browser's storage since the security review: the copy it made of Storage, when another kind was
+  picked there, outlived the logout. It had the storage's address and user name, no password
+- **The checks on the branch, on 2027-01-02:** all that `make check` runs passes, with `internal/panel` and `internal/web` in parts at
+  once. crapper has every function under 10, dryer finds no duplicates after two functions were made one, and `govulncheck` finds
+  nothing. The security review had no findings, but a note below what it reports led to the point before this one. The
+  insecure-defaults audit of `internal/web` had none either. No shell script changed
+- **In Firefox,** by a script: 21 pages at 320 and 1280 pixels, the server list and the window with the keys, a question, Menu on a
+  phone, Ace and the times. Nothing scrolls sideways, and there are no errors in the console
+- **mutator was not run.** Decided on 2027-01-02, as it takes too long on this many files
+- **Not done yet:** the check on the Pi; `Ctrl+W` in the installed app. With the release, the
+  README's status and install commands and the changelog get v0.10.0 and its date
