@@ -385,8 +385,7 @@ ul.error {
 }
 
 /* Forms. */
-.settings,
-.login {
+.settings {
 	max-width: 40rem;
 }
 
@@ -933,24 +932,12 @@ summary:hover {
 	gap: 0.25rem 0.5rem;
 }
 
-/* The page around it all: a bar above, or the navigation with its status line */
+/* The page around it all: above it the button for the theme before the login, or the
+ * navigation with its status line */
 .bar {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.25rem 1.5rem;
+	justify-content: flex-end;
 	padding: 0.5rem 1rem;
-	border-bottom: 1px solid var(--overlay);
-}
-
-.brand {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.5rem;
-	font-size: 1.125rem;
-	font-weight: 700;
-	text-decoration: none;
 }
 
 /* What a list looks like depends on the room it has, not on the window. */
@@ -1665,13 +1652,40 @@ kbd {
 	}
 }
 
-.pronunciation {
+/* The login page: a box in the middle, below the mark, the name and how to say it */
+.login {
+	display: grid;
+	justify-items: center;
+	max-width: 26rem;
+	margin: clamp(0rem, 10vh - 2rem, 8rem) auto 0;
+	text-align: center;
+}
+
+.login .stack {
+	width: 4.5rem;
+	height: 4.25rem;
+	margin-bottom: 1rem;
+	overflow: visible;
+}
+
+.login h1::before {
+	content: none;
+}
+
+.pronunciation,
+.ipa {
 	color: var(--secondary);
 	font-weight: 400;
 }
 
 .ipa {
-	color: var(--secondary);
+	margin: 0.25rem 0 0;
+	font-size: var(--small);
+}
+
+.login .box {
+	width: 100%;
+	text-align: left;
 }
 
 .release-check {
@@ -2430,6 +2444,26 @@ main > .console:not(.small) {
 
 	:is(.state-running, .state-starting, .state-stopping)::after {
 		animation: pulse 0.5s ease-in-out infinite alternate;
+	}
+
+	/* On the login page the blocks fall into place, the lowest first. */
+	.login .stack rect {
+		animation: drop 0.4s cubic-bezier(0.3, 0, 0.5, 1) backwards;
+	}
+
+	.login .stack rect:nth-child(2) {
+		animation-delay: 0.15s;
+	}
+
+	.login .stack rect:nth-child(3) {
+		animation-delay: 0.3s;
+	}
+}
+
+@keyframes drop {
+	from {
+		opacity: 0;
+		transform: translateY(-1.5rem);
 	}
 }
 

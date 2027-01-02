@@ -4,57 +4,67 @@ package templates
 // does not tell whether a user has two-factor login on.
 templ Login(page LoginPage) {
 	@Layout("Log in - Cobblestack", passkeyAssets()) {
-		<section class="login" data-testid="login">
-			<h1>Log in</h1>
-			if page.NoUsers {
-				<p class="notice warn" data-testid="no-users">
-					No users yet. Create the first admin on the server with
-					<code>cblstk user add -name &lt;name&gt; -admin</code>
-					and log in with the password it prints.
-				</p>
-			}
-			if page.Error != "" {
-				<p class="error" role="alert" data-testid="login-error">{ page.Error }</p>
-			}
-			<form method="post" action="/login">
-				<input type="hidden" name="next" value={ page.Next }/>
-				<label>
-					Username
-					<input name="username" value={ page.Username } autocomplete="username" required autofocus/>
-				</label>
-				<label>
-					Password
-					<input type="password" name="password" autocomplete="current-password" required/>
-				</label>
-				<label>
-					Code <span class="hint">(with two-factor login on)</span>
-					<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"/>
-				</label>
-				@recoveryField(page.Recovery)
-				<button type="submit" class="main">
-					@icon(IconLogIn)
-					Log in
-				</button>
-			</form>
-			if page.Passkeys {
-				<form method="post" action="/login/passkey" data-passkey data-passkey-login data-testid="passkey-login" hidden>
-					<input type="hidden" name="next" value={ page.Next }/>
-					<input type="hidden" name="answer"/>
-					<button type="submit">
-						@icon(IconPasskey)
-						Log in with a passkey
-					</button>
-					<p class="error" role="alert" hidden></p>
-				</form>
-			}
-			for _, p := range page.Providers {
-				<p>
-					<a class="button" href={ templ.URL(p.URL) } data-testid="provider-login">
-						@icon(IconLogIn)
-						Log in with { p.Name }
-					</a>
-				</p>
-			}
-		</section>
+		<div class="login" data-testid="login">
+			@stack()
+			<h1>cbl<span class="ember">stk</span> <span class="pronunciation">[cobblestack]</span></h1>
+			<p class="ipa">/ˈkɒb.əl.stæk/</p>
+			<section class="box">
+				<h2>Log in</h2>
+				@loginForms(page)
+			</section>
+		</div>
+	}
+}
+
+// loginForms are the ways to log in: with a password, a passkey or at a provider.
+templ loginForms(page LoginPage) {
+	if page.NoUsers {
+		<p class="notice warn" data-testid="no-users">
+			No users yet. Create the first admin on the server with
+			<code>cblstk user add -name &lt;name&gt; -admin</code>
+			and log in with the password it prints.
+		</p>
+	}
+	if page.Error != "" {
+		<p class="error" role="alert" data-testid="login-error">{ page.Error }</p>
+	}
+	<form method="post" action="/login">
+		<input type="hidden" name="next" value={ page.Next }/>
+		<label>
+			Username
+			<input name="username" value={ page.Username } autocomplete="username" required autofocus/>
+		</label>
+		<label>
+			Password
+			<input type="password" name="password" autocomplete="current-password" required/>
+		</label>
+		<label>
+			Code <span class="hint">(with two-factor login on)</span>
+			<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"/>
+		</label>
+		@recoveryField(page.Recovery)
+		<button type="submit" class="main">
+			@icon(IconLogIn)
+			Log in
+		</button>
+	</form>
+	if page.Passkeys {
+		<form method="post" action="/login/passkey" data-passkey data-passkey-login data-testid="passkey-login" hidden>
+			<input type="hidden" name="next" value={ page.Next }/>
+			<input type="hidden" name="answer"/>
+			<button type="submit">
+				@icon(IconPasskey)
+				Log in with a passkey
+			</button>
+			<p class="error" role="alert" hidden></p>
+		</form>
+	}
+	for _, p := range page.Providers {
+		<p>
+			<a class="button" href={ templ.URL(p.URL) } data-testid="provider-login">
+				@icon(IconLogIn)
+				Log in with { p.Name }
+			</a>
+		</p>
 	}
 }

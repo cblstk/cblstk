@@ -221,7 +221,7 @@ func TestNavigation_OnlyOnPages(t *testing.T) {
 	if rec.Code != http.StatusOK || p.lists != 0 || strings.Contains(rec.Body.String(), `id="navigation"`) {
 		t.Errorf("login: status %d, listed the servers %d times; want 200, never and no navigation", rec.Code, p.lists)
 	}
-	wantBody(t, rec.Body.String(), `src="/static/logo.svg"`, `cbl<span class="ember">stk</span>`)
+	wantBody(t, rec.Body.String(), `class="stack"`, `cbl<span class="ember">stk</span>`)
 }
 
 // TestServerStates checks the poll of the navigation: an element for each server that

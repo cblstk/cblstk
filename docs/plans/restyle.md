@@ -386,7 +386,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 17. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 18. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -394,7 +394,7 @@ Commits 1 to 17. The navigation in 1 to 12 is the first one, a sidebar; 12a to 1
   has as little
 - **The status line** comes first in the page, before the tree, so that a keyboard gets to "hide tree" and Menu before what
   they open. While the tree is open on a phone, Menu says Close. Since 12i the mark is an `<svg>` in the page, so that its blocks
-  have the theme's colors as on cblstk.dev; the logo with a dark square behind them is only on the login page. On the start page
+  have the theme's colors as on cblstk.dev; since 18 the login page has it too, and no page the logo with a dark square. On the start page
   a thin ember line is below the mark. No text is on ember any more, so the test for that is gone
 - **Without servers**, or when they can't be listed, the line has no count
 - **The tree** calls the off-site page "Off-site", as 13rem have no room for more. Theme and "Log out" have their icons too.
@@ -505,3 +505,7 @@ Commits 1 to 17. The navigation in 1 to 12 is the first one, a sidebar; 12a to 1
 - **Storage** opens the form for the kind that is set up, or S3. The kinds are tabs in the box, and a click replaces only that box. An
   address with another `?storage=` is a 404. The hint to keep the passphrase somewhere else is not repeated in the form for
   another storage, which takes the passphrase that there is
+- **Security** has two columns, as Two-factor login is long while its QR code is there: what logs you in, and beside it the second
+  factor and the accounts elsewhere. An account without a password has one box, which says who logs it in
+- **Log in** has no bar with the name on top any more, as the name is above the box: only the button for the theme is there. The
+  blocks fall again after a login that was refused, which takes 0.7 s and holds nothing up

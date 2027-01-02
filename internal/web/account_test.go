@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +104,25 @@ func TestAccountPage(t *testing.T) {
 	}
 	if len(a.changes) != 0 {
 		t.Errorf("viewing the page changed %v", a.changes)
+	}
+}
+
+// TestAccountBoxes checks that each thing to change has a box of its own, and that an
+// account without a password is offered none of them.
+func TestAccountBoxes(t *testing.T) {
+	for _, tt := range []struct {
+		name, token string
+		want        []string
+	}{
+		{"without two-factor login", goodToken, []string{"Password", "Passkeys", "Two-factor login", "Other logins"}},
+		{"with it", carolToken, []string{"Password", "Passkeys", "Two-factor login", "Recovery codes", "Other logins"}},
+		{"without a password", daveToken, []string{"Your login"}},
+	} {
+		a := &fakeAccounts{links: []panel.ProviderLink{{Provider: 4, Name: "Codeberg", Linked: true}}}
+		rec, _ := request(handlerWith(a), "GET", "/account", tt.token, nil, nil)
+		if got := boxes(t, rec.Body); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: boxes %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }
 

@@ -6,7 +6,7 @@ package templates
 // account without one is offered none.
 templ Account(page AccountPage) {
 	@Layout("Security - Cobblestack", accountAssets(page)) {
-		<section class="settings" data-testid="settings">
+		<section class="settings wide" data-testid="settings">
 			<h1>Security</h1>
 			if page.Notice != "" {
 				<p class="notice" role="status" data-testid="account-notice">{ page.Notice }</p>
@@ -42,16 +42,19 @@ templ Account(page AccountPage) {
 
 // noPassword says who logs the user in instead.
 templ noPassword(page AccountPage) {
-	<p data-testid="no-password">
-		if page.LoginBy == "" {
-			Your account has no password here and no linked account, so you can't log in again: ask an
-			admin for "Reset password".
-		} else {
-			Your account has no password here: { page.LoginBy } handles your login. If you want a password,
-			two-factor login or passkeys here, ask an admin for "Reset password".
-		}
-	</p>
-	@linkedAccounts(page.Linked)
+	<section class="box">
+		<h2>Your login</h2>
+		<p data-testid="no-password">
+			if page.LoginBy == "" {
+				Your account has no password here and no linked account, so you can't log in again: ask an
+				admin for "Reset password".
+			} else {
+				Your account has no password here: { page.LoginBy } handles your login. If you want a password,
+				two-factor login or passkeys here, ask an admin for "Reset password".
+			}
+		</p>
+		@linkedAccounts(page.Linked)
+	</section>
 }
 
 // linkedAccounts lists what the user is called at each provider.
@@ -74,85 +77,99 @@ templ linkName(l LinkRow) {
 
 // accountForms are the changes a user with a password can make.
 templ accountForms(page AccountPage) {
-	<h2>Password</h2>
-	<form method="post" action="/account/password">
-		<label>
-			Current password
-			<input type="password" name="current" autocomplete="current-password" required/>
-		</label>
-		if page.TOTP {
-			@anyCode()
-		}
-		<label>
-			New password <span class="hint">(12 to 256 characters)</span>
-			<input type="password" name="next" autocomplete="new-password" minlength="12" maxlength="256" required/>
-		</label>
-		<label>
-			New password again
-			<input type="password" name="again" autocomplete="new-password" minlength="12" maxlength="256" required/>
-		</label>
-		<button type="submit" class="main">
-			@icon(IconPassword)
-			Change password
-		</button>
-	</form>
-	<h2>Two-factor login</h2>
-	if page.TOTP {
-		@totpOff()
-		@recovery(page.RecoveryLeft)
-	} else {
-		@totpOn(page.TOTPKey, page.TOTPURI)
-	}
-	@passkeys(page)
-	if len(page.Linked) + len(page.Linkable) > 0 {
-		@links(page)
-	}
+	<div class="boxes">
+		<div>
+			@password(page.TOTP)
+			@passkeys(page)
+		</div>
+		<div>
+			if page.TOTP {
+				@totpOff()
+				@recovery(page.RecoveryLeft)
+			} else {
+				@totpOn(page.TOTPKey, page.TOTPURI)
+			}
+			if len(page.Linked) + len(page.Linkable) > 0 {
+				@links(page)
+			}
+		</div>
+	</div>
+}
+
+// password changes the password.
+templ password(totp bool) {
+	<section class="box">
+		<h2>Password</h2>
+		<form method="post" action="/account/password">
+			<label>
+				Current password
+				<input type="password" name="current" autocomplete="current-password" required/>
+			</label>
+			if totp {
+				@anyCode()
+			}
+			<label>
+				New password <span class="hint">(12 to 256 characters)</span>
+				<input type="password" name="next" autocomplete="new-password" minlength="12" maxlength="256" required/>
+			</label>
+			<label>
+				New password again
+				<input type="password" name="again" autocomplete="new-password" minlength="12" maxlength="256" required/>
+			</label>
+			<button type="submit" class="main">
+				@icon(IconPassword)
+				Change password
+			</button>
+		</form>
+	</section>
 }
 
 // links lists the accounts linked at login providers, to remove one, and starts
 // to link one.
 templ links(page AccountPage) {
-	<h2>Other logins</h2>
-	<p>Link an account that you have at one of these, and it logs you in without your password or a code.</p>
-	if len(page.Linked) > 0 {
-		<form method="post" action="/account/providers/unlink">
-			for _, l := range page.Linked {
-				<label class="checkbox">
-					<input type="radio" name="provider" value={ l.ID } required/>
-					@linkName(l)
-				</label>
-			}
-			@passwordField()
-			if page.TOTP {
-				@anyCode()
-			}
-			<button type="submit" class="danger">
-				@icon(IconUnlink)
-				Remove the selected link
-			</button>
-			<p class="hint">Your other sessions end.</p>
-		</form>
-	}
-	if page.LinkOnlyAt != "" {
-		<p class="hint">You can link an account only at { page.LinkOnlyAt }.</p>
-	} else if len(page.Linkable) > 0 {
-		<form method="post" action="/account/providers/link">
-			for _, l := range page.Linkable {
-				<label class="checkbox">
-					<input type="radio" name="provider" value={ l.ID } required checked?={ len(page.Linkable) == 1 }/>
-					@linkName(l)
-				</label>
-			}
-			@passwordField()
-			if page.TOTP {
-				@anyCode()
-			}
-			<button type="submit" class="main">
-				@icon(IconLink)
-				Link an account
-			</button>
-		</form>
-	}
+	<section class="box">
+		<h2>Other logins</h2>
+		<p>Link an account that you have at one of these, and it logs you in without your password or a code.</p>
+		if len(page.Linked) > 0 {
+			<form method="post" action="/account/providers/unlink">
+				for _, l := range page.Linked {
+					<label class="checkbox">
+						<input type="radio" name="provider" value={ l.ID } required/>
+						@linkName(l)
+					</label>
+				}
+				@passwordField()
+				if page.TOTP {
+					@anyCode()
+				}
+				<button type="submit" class="danger">
+					@icon(IconUnlink)
+					Remove the selected link
+				</button>
+				<p class="hint">Your other sessions end.</p>
+			</form>
+		}
+		if page.LinkOnlyAt != "" {
+			<p class="hint">You can link an account only at { page.LinkOnlyAt }.</p>
+		} else if len(page.Linkable) > 0 {
+			<form method="post" action="/account/providers/link">
+				for _, l := range page.Linkable {
+					<label class="checkbox">
+						<input type="radio" name="provider" value={ l.ID } required checked?={ len(page.Linkable) == 1 }/>
+						@linkName(l)
+					</label>
+				}
+				@passwordField()
+				if page.TOTP {
+					@anyCode()
+				}
+				<button type="submit" class="main">
+					@icon(IconLink)
+					Link an account
+				</button>
+			</form>
+		}
+	</section>
 }
 
 // accountAssets loads the scripts of the forms on the page: passkeys, and the QR
@@ -171,59 +188,67 @@ templ accountAssets(page AccountPage) {
 // app. The key travels back with the form, so an unfinished set-up leaves
 // nothing stored.
 templ totpOn(key, uri string) {
-	<p>
-		Two-factor login is off. To turn it on, scan this code with an
-		authenticator app, or type the key into it, then enter a code it shows.
-	</p>
-	<div class="totp-qr" data-totp-qr data-otpauth={ uri }>
-		<p class="hint">The QR code needs JavaScript: type the key instead.</p>
-	</div>
-	<p>Key: <code class="totp-key" data-testid="totp-key">{ key }</code></p>
-	<form method="post" action="/account/totp/on">
-		<input type="hidden" name="secret" value={ key }/>
-		@passwordField()
-		<label>
-			Code from the app
-			<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required/>
-		</label>
-		<button type="submit" class="main">
-			@icon(IconTwoFactor)
-			Turn on
-		</button>
-	</form>
+	<section class="box">
+		<h2>Two-factor login</h2>
+		<p>
+			Two-factor login is off. To turn it on, scan this code with an
+			authenticator app, or type the key into it, then enter a code it shows.
+		</p>
+		<div class="totp-qr" data-totp-qr data-otpauth={ uri }>
+			<p class="hint">The QR code needs JavaScript: type the key instead.</p>
+		</div>
+		<p>Key: <code class="totp-key" data-testid="totp-key">{ key }</code></p>
+		<form method="post" action="/account/totp/on">
+			<input type="hidden" name="secret" value={ key }/>
+			@passwordField()
+			<label>
+				Code from the app
+				<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required/>
+			</label>
+			<button type="submit" class="main">
+				@icon(IconTwoFactor)
+				Turn on
+			</button>
+		</form>
+	</section>
 }
 
 // totpOff turns two-factor login off with the password and a code.
 templ totpOff() {
-	<p data-testid="totp-on">Two-factor login is on: every login needs a code from your app.</p>
-	<form method="post" action="/account/totp/off">
-		@passwordField()
-		@anyCode()
-		<button type="submit" class="danger">
-			@icon(IconOff)
-			Turn off
-		</button>
-	</form>
+	<section class="box">
+		<h2>Two-factor login</h2>
+		<p data-testid="totp-on">Two-factor login is on: every login needs a code from your app.</p>
+		<form method="post" action="/account/totp/off">
+			@passwordField()
+			@anyCode()
+			<button type="submit" class="danger">
+				@icon(IconOff)
+				Turn off
+			</button>
+		</form>
+	</section>
 }
 
 // recovery says how many recovery codes are left, and makes new ones.
 templ recovery(left int) {
-	<h2>Recovery codes</h2>
-	<p>Each code logs you in once in place of a code from the app, for when you don't have your phone. The password is still needed.</p>
-	if left == 0 {
-		<p class="notice warn" data-testid="no-recovery-codes">You have no recovery codes: make some now, or only an admin can let you back in without your phone.</p>
-	} else {
-		<p>Recovery codes left: <strong data-testid="recovery-left">{ left }</strong></p>
-	}
-	<form method="post" action="/account/recovery">
-		@passwordField()
-		@anyCode()
-		<button type="submit">
-			@icon(IconAgain)
-			Make new codes
-		</button>
-		<p class="hint">Making new codes ends the ones you have.</p>
-	</form>
+	<section class="box">
+		<h2>Recovery codes</h2>
+		<p>Each code logs you in once in place of a code from the app, for when you don't have your phone. The password is still needed.</p>
+		if left == 0 {
+			<p class="notice warn" data-testid="no-recovery-codes">You have no recovery codes: make some now, or only an admin can let you back in without your phone.</p>
+		} else {
+			<p>Recovery codes left: <strong data-testid="recovery-left">{ left }</strong></p>
+		}
+		<form method="post" action="/account/recovery">
+			@passwordField()
+			@anyCode()
+			<button type="submit">
+				@icon(IconAgain)
+				Make new codes
+			</button>
+			<p class="hint">Making new codes ends the ones you have.</p>
+		</form>
+	</section>
 }
 
 // newRecoveryCodes shows codes, for the only time.
@@ -259,50 +284,52 @@ templ newPasskey(options string) {
 
 // passkeys lists the user's passkeys, to remove one, and starts to add one.
 templ passkeys(page AccountPage) {
-	<h2>Passkeys</h2>
-	<p>A passkey logs you in without your password or a code: your phone, computer or security key asks for its PIN, your fingerprint or your face.</p>
-	if len(page.Passkeys) > 0 {
-		<form method="post" action="/account/passkeys/remove" data-testid="passkeys">
-			for _, k := range page.Passkeys {
-				<label class="checkbox">
-					<input type="radio" name="passkey" value={ k.ID } required/>
-					<span>{ k.Name } <span class="hint">(added { k.Added }, last used { k.LastUsed })</span></span>
+	<section class="box">
+		<h2>Passkeys</h2>
+		<p>A passkey logs you in without your password or a code: your phone, computer or security key asks for its PIN, your fingerprint or your face.</p>
+		if len(page.Passkeys) > 0 {
+			<form method="post" action="/account/passkeys/remove" data-testid="passkeys">
+				for _, k := range page.Passkeys {
+					<label class="checkbox">
+						<input type="radio" name="passkey" value={ k.ID } required/>
+						<span>{ k.Name } <span class="hint">(added { k.Added }, last used { k.LastUsed })</span></span>
+					</label>
+				}
+				@passwordField()
+				if page.TOTP {
+					@anyCode()
+				}
+				<button type="submit" class="danger">
+					@icon(IconDelete)
+					Remove the selected passkey
+				</button>
+				<p class="hint">Remove it on the device too. Your other sessions end.</p>
+			</form>
+		}
+		if page.PasskeyHost == "" {
+			<p class="hint" data-testid="no-passkeys-here">
+				Passkeys don't work at this address. They need the panel's https address, with a name and not
+				an IP address, or http://localhost on the machine that runs it.
+			</p>
+		} else {
+			<form method="post" action="/account/passkeys/begin" data-passkey data-testid="add-passkey" hidden>
+				<label>
+					Name <span class="hint">(such as the device it is on)</span>
+					<input name="name" maxlength="64" autocomplete="off" required/>
 				</label>
-			}
-			@passwordField()
-			if page.TOTP {
-				@anyCode()
-			}
-			<button type="submit" class="danger">
-				@icon(IconDelete)
-				Remove the selected passkey
-			</button>
-			<p class="hint">Remove it on the device too. Your other sessions end.</p>
-		</form>
-	}
-	if page.PasskeyHost == "" {
-		<p class="hint" data-testid="no-passkeys-here">
-			Passkeys don't work at this address. They need the panel's https address, with a name and not
-			an IP address, or http://localhost on the machine that runs it.
-		</p>
-	} else {
-		<form method="post" action="/account/passkeys/begin" data-passkey data-testid="add-passkey" hidden>
-			<label>
-				Name <span class="hint">(such as the device it is on)</span>
-				<input name="name" maxlength="64" autocomplete="off" required/>
-			</label>
-			@passwordField()
-			if page.TOTP {
-				@anyCode()
-			}
-			<button type="submit" class="main">
-				@icon(IconPasskey)
-				Add a passkey
-			</button>
-			<p class="hint">It works only at { page.PasskeyHost }: if the panel gets another name, add new ones there.</p>
-		</form>
-		<p class="hint" data-passkey-missing>To add one you need JavaScript and a browser that knows passkeys.</p>
-	}
+				@passwordField()
+				if page.TOTP {
+					@anyCode()
+				}
+				<button type="submit" class="main">
+					@icon(IconPasskey)
+					Add a passkey
+				</button>
+				<p class="hint">It works only at { page.PasskeyHost }: if the panel gets another name, add new ones there.</p>
+			</form>
+			<p class="hint" data-passkey-missing>To add one you need JavaScript and a browser that knows passkeys.</p>
+		}
+	</section>
 }
 
 // passwordField asks for the current password, to confirm a change.

@@ -19,11 +19,14 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/net/html"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/db"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
@@ -214,6 +217,25 @@ func TestLoginPage(t *testing.T) {
 	rec, _ = request(handlerWith(&fakeAccounts{}), "GET", "/login?next=%2Fservers%2F2", goodToken, nil, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/servers/2" {
 		t.Errorf("logged in: %d to %q, want 303 to /servers/2", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// TestLoginPage_Name checks that the name and how to say it are above the form, which is
+// in a box, and that no other page has them.
+func TestLoginPage_Name(t *testing.T) {
+	const say = "/ˈkɒb.əl.stæk/"
+	rec, _ := serveAs("", wholePanel(), http.MethodGet, "/login", false)
+	body := rec.Body.String()
+	name := find(parse(t, strings.NewReader(body)), func(n *html.Node) bool { return n.Data == "h1" })
+	if len(name) != 1 || spoken(name[0]) != "cblstk [cobblestack]" || strings.Count(body, say) != 1 {
+		t.Errorf("the login page is called %q, and says %s %d times", spoken(name[0]), say, strings.Count(body, say))
+	}
+	if got := boxes(t, strings.NewReader(body)); !slices.Equal(got, []string{"Log in"}) {
+		t.Errorf("boxes %q, want the form in one", got)
+	}
+	rec, _ = serve(wholePanel(), http.MethodGet, "/", false)
+	if strings.Contains(rec.Body.String(), say) {
+		t.Error("the start page says it too")
 	}
 }
 
