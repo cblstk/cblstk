@@ -2048,6 +2048,122 @@ main > .console:not(.small) {
 	margin-bottom: 0;
 }
 
+/* Ace, in the place of the field. Its own colours are only for its own themes, so all are
+ * here. What a file is made of is coloured as in Rosé Pine: that is no state of anything. */
+.editor .code {
+	flex: 1 0 16rem;
+	min-height: 0;
+	border: 1px solid var(--subtle);
+	border-radius: 0.25rem;
+	background: var(--surface);
+	color: var(--text);
+}
+
+.editor .code:focus-within {
+	outline: 2px solid var(--accent);
+}
+
+.ace-cblstk .ace_gutter {
+	background: var(--surface);
+	color: var(--secondary);
+}
+
+.ace-cblstk :is(.ace_gutter-active-line, .ace_active-line) {
+	background: var(--overlay);
+}
+
+.ace-cblstk .ace_gutter-active-line {
+	color: var(--text);
+}
+
+.ace-cblstk .ace_cursor {
+	color: var(--ember);
+}
+
+.ace-cblstk .ace_marker-layer .ace_selection {
+	background: color-mix(in srgb, var(--iris) 35%, transparent);
+}
+
+.ace-cblstk .ace_marker-layer :is(.ace_bracket, .ace_selected-word) {
+	margin: 0;
+	border: 1px solid var(--subtle);
+}
+
+.ace-cblstk :is(.ace_variable, .ace_meta.ace_tag) {
+	color: var(--foam);
+}
+
+.ace-cblstk .ace_string {
+	color: var(--gold);
+}
+
+.ace-cblstk :is(.ace_constant, .ace_support) {
+	color: var(--iris);
+}
+
+.ace-cblstk .ace_comment {
+	color: var(--secondary);
+	font-style: italic;
+}
+
+.ace-cblstk .ace_keyword {
+	color: var(--ember);
+}
+
+/* Its search, with the keys Ctrl+F and Ctrl+H. The close button's picture would be one that
+ * the page's Content-Security-Policy blocks. */
+.ace-cblstk .ace_search {
+	border: 1px solid var(--accent);
+	border-top: 0;
+	background: var(--base);
+	color: var(--text);
+	font-family: var(--mono);
+}
+
+.ace-cblstk .ace_search_form.ace_nomatch {
+	outline: 1px solid var(--love);
+}
+
+.ace-cblstk .ace_search_field {
+	height: auto;
+	border: 0;
+	border-bottom: 1px solid var(--subtle);
+	border-radius: 0;
+	background: none;
+	color: var(--text);
+}
+
+.ace-cblstk :is(.ace_searchbtn, .ace_button) {
+	border: 0;
+	background: none;
+	color: var(--secondary);
+	opacity: 1;
+}
+
+.ace-cblstk :is(.ace_searchbtn, .ace_button):is(:hover, .checked) {
+	background: var(--overlay);
+	color: var(--ember);
+}
+
+.ace-cblstk .ace_searchbtn:is(.prev, .next)::after {
+	border-color: currentColor;
+}
+
+.ace-cblstk .ace_searchbtn_close {
+	background: none;
+	color: var(--secondary);
+	line-height: 1;
+}
+
+.ace-cblstk .ace_searchbtn_close::before {
+	content: "x";
+	content: "x" / "";
+}
+
+.ace-cblstk .ace_search_counter {
+	font-family: inherit;
+}
+
 /* Content: a search, the choices that narrow it, and what it found, beside each other
  * where there is room */
 .search,

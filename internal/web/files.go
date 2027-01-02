@@ -174,6 +174,12 @@ func folderLink(srv panel.Server, dir nodeapi.FilePath) templates.Link {
 // binaries are the endings of files nobody edits as text.
 var binaries = []string{".jar", ".zip", ".gz", ".mca", ".mcc", ".dat", ".dat_old", ".nbt", ".png", ".db", ".lock"}
 
+// editorModes are what the editor knows to colour, by the ending of a file's name. Each has
+// a mode-*.js in web/static/vendor/ace.
+var editorModes = map[string]string{
+	".json": "json", ".json5": "json", ".mcmeta": "json", ".yml": "yaml", ".yaml": "yaml", ".toml": "toml", ".properties": "properties",
+}
+
 // fileRow is the line of e, an entry of the folder dir in server id, with
 // what it offers. A name cblstk doesn't allow offers nothing.
 func fileRow(id int64, dir nodeapi.FilePath, e nodeapi.FileEntry) templates.FileRow {
@@ -229,6 +235,7 @@ func editPage(srv panel.Server, name nodeapi.FilePath, t panel.Text) templates.F
 	page := templates.FileEditPage{
 		Folder: folderLink(srv, name.Dir()),
 		Path:   name.String(), Content: t.Content, Sum: t.Sum, URL: filesURL(srv.ID, "/edit", nodeapi.FilePath{}), Running: srv.State.Active(),
+		Mode: editorModes[strings.ToLower(path.Ext(name.String()))],
 	}
 	if t.CRLF {
 		page.CRLF = "1"

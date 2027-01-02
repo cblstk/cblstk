@@ -49,6 +49,7 @@ type FileEditPage struct {
 	Sum      string
 	CRLF     string // "1" if the file's lines end in \r\n
 	URL      string // POST path, sum, crlf and content
+	Mode     string // what it is for the editor, such as json; "" for plain text
 	AgainURL string // GET: the file as it is now, when it has changed
 	Running  bool
 	Error    string // why it was not saved

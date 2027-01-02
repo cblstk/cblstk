@@ -46,7 +46,8 @@ These pass AA (4.5) as small text on all three backgrounds, in both themes:
 - A line to type on (`--subtle`), after a `>`, with the label above. With the focus both are ember. No box around it
 - A list to pick from has a small arrow as well. Open, it is a box with an ember border, and `>` before what is chosen
 - Boxes to tick are `[x]` and `[ ]`, one of several `(x)`, with the x in ember
-- The file editor is a page to write on and keeps a whole border
+- The file editor is a page to write on and keeps a whole border. In it colors have no meaning but what a file is made of, as in
+	Rosé Pine's themes for editors: names foam, text gold, numbers iris, comments grey, signs ember (decided on 2027-01-02)
 
 ## Server states
 - running: foam. starting and stopping: gold. crashed: love. stopped and sleeping: the color of secondary text

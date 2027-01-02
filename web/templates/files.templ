@@ -149,11 +149,12 @@ templ FileEdit(page FileEditPage) {
 		if page.Running {
 			<p class="hint">The server is running. What you change here takes effect at its next start.</p>
 		}
-		<form method="post" action={ templ.URL(page.URL) } class="editor" data-editor data-unsaved?={ page.Error != "" } data-testid="file-editor">
+		<form method="post" action={ templ.URL(page.URL) } class="editor" data-editor data-mode={ page.Mode } data-unsaved?={ page.Error != "" } data-testid="file-editor">
 			<input type="hidden" name="path" value={ page.Path }/>
 			<input type="hidden" name="sum" value={ page.Sum }/>
 			<input type="hidden" name="crlf" value={ page.CRLF }/>
 			<textarea name="content" aria-label={ page.Path } spellcheck="false" autocomplete="off" wrap="off">{ "\n" + page.Content }</textarea>
+			<div class="code" data-code hidden></div>
 			<div class="buttons">
 				<button type="submit" class="main">
 					@icon(IconSave)
@@ -165,8 +166,10 @@ templ FileEdit(page FileEditPage) {
 	}
 }
 
-// editorAssets loads the script that warns before a change is lost.
+// editorAssets loads Ace, and the script that puts it in the place of the field and warns
+// before a change is lost. Ace loads the rest itself, once it needs it.
 templ editorAssets() {
+	<script src="/static/vendor/ace/ace.js" defer></script>
 	<script src="/static/js/editor.js" defer></script>
 }
 

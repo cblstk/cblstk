@@ -20,6 +20,7 @@ import (
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/web/static"
 )
 
 // The fake panel's files: every call is recorded in f.tasks and answers
@@ -360,7 +361,7 @@ func TestEditAFile(t *testing.T) {
 
 	rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/files/edit?path=config%2Fa.toml", false)
 
-	wantBody(t, rec.Body.String(), `<a href="/servers/1/files?path=config" data-press="h">config</a>`, `<script src="/static/js/editor.js" defer></script>`)
+	wantBody(t, rec.Body.String(), `<a href="/servers/1/files?path=config" data-press="h">config</a>`, `<script src="/static/vendor/ace/ace.js" defer></script>`, `<script src="/static/js/editor.js" defer></script>`)
 	if strings.Contains(rec.Body.String(), "data-unsaved") {
 		t.Error("a file that was only opened is called unsaved")
 	}
@@ -376,6 +377,28 @@ func TestEditAFile(t *testing.T) {
 	wantBody(t, rec.Body.String(), `data-testid="files-notice">Saved config/a.toml.</p>`)
 	if want := []string{"open config/a.toml", `save config/a.toml "x\r\n" abc true`}; !slices.Equal(p.tasks, want) {
 		t.Errorf("asked %q, want %q", p.tasks, want)
+	}
+}
+
+// TestEditorModes: a file is coloured as what it is, going by its name. Ace has a file for
+// each, which has to be there.
+func TestEditorModes(t *testing.T) {
+	for name, want := range map[string]string{
+		"config/a.json": "json", "pack.mcmeta": "json", "B.JSON": "json", "a.yml": "yaml", "a.yaml": "yaml",
+		"a.toml": "toml", "server.properties": "properties", "eula.txt": "", "json": "", "a.json.bak": "",
+	} {
+		p := fabricPanel(panel.RoleOwner)
+		p.text = panel.Text{Content: "x", Sum: "abc"}
+		rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/files/edit?path="+url.QueryEscape(name), false)
+		form := byTestID(parse(t, rec.Body), "file-editor")
+		if len(form) != 1 || attr(form[0], "data-mode") != want {
+			t.Errorf("%s: %d editors, or not for %q", name, len(form), want)
+		}
+		if want != "" {
+			if _, err := static.FS.ReadFile("vendor/ace/mode-" + want + ".js"); err != nil {
+				t.Error(err)
+			}
+		}
 	}
 }
 

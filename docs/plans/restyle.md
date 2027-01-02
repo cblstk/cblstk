@@ -17,7 +17,7 @@ Looked at in Chromium on 2026-12-29, with demo servers, in dark at 1280 pixels a
 - Errors are bare text without a way back. Deleting a backup and removing mods take one click, without a question
 - Fonts, styles and scripts are sent without any caching information
 
-No change to the node API, the database, permissions or the CSP, and no new Go or JavaScript dependency. The one new file
+No change to the node API, the database, permissions or the CSP, and no new Go or JavaScript dependency but Ace (14a). The one new file
 from elsewhere is an icon font. AGENTS.md names Alpine.js, but the panel has never contained it: this needs only plain
 JavaScript, and AGENTS.md is corrected.
 
@@ -220,22 +220,21 @@ the small console on Overview, and the status line. There are no splits, and non
 Only keys that do something, or that begin or could begin one of several: never what is typed in a field, so no password
 and no command. In the file editor it is what is typed in normal mode. Hidden from screen readers
 
-*Vim in the file editor* (14a), as plain JavaScript over the textarea, without a dependency: CodeMirror with its vim mode would
-be a large file and a build step of its own
-- **Off at first**, with a button "Vim" above the editor that is kept per browser, as others who edit files here may not know vim,
-  and would be stuck in normal mode. Turning "Keys" off turns it off too. Without JavaScript it is the field of today
-- **Modes** normal, insert, visual and visual line. The status line shows which. In normal mode the cursor is a block
-- **Moving:** `h j k l`, `w b e W B E`, `0 ^ $`, `g g`, `G`, `{ }`, `%`, `f F t T ; ,`, `Ctrl+D Ctrl+U`, `/ ? n N *`, each with a count
-- **Changing:** `d c y > <` with a movement or with `i` or `a` and a word, quotes or brackets, `dd cc yy D C Y x X s S r J ~`,
-  `i a I A o O`, `p P`, `u`, `Ctrl+R`, `.`, with a count
-- **Added on 2027-01-01:** `>>` and `<<` for a line, `#` as `*` backwards, `gv` for the last selection, `zz` to center the cursor's line
-- **Commands:** `:w`, `:q`, `:q!`, `:wq`, `:x`, a line number, and `:s` with `%` and `g`. `:w` saves and stays in the editor (decided on
-  2027-01-01), `:wq` and `:x` send the form, as Save does. `:q` goes to the folder, and doesn't with unsaved changes
-- **Not in it:** registers, macros, marks, block mode, and other commands. What isn't there does nothing. Copying uses a register
-  of its own, as the browser gives the clipboard only to pages with https
-- Tab leaves the field, as today, so that nobody is caught in it. `Ctrl+W` in insert mode closes the tab, as in every web page:
-  commit 14's warning about unsaved changes has to be there first
-- What it does to a text is one pure function of text, cursor and keys, apart from the field
+*Ace in the file editor* (14a), a library, with its own vim keys. Decided on 2027-01-02, in place of vim's keys by hand over the
+textarea: it also has line numbers, colors and a search, and its files need no build step, which CodeMirror does
+- **Where there is a mouse** it takes the place of the field, for everybody. On a touch screen and without JavaScript the
+  field of today stays, and it is always what the form sends. So saving and the warning about unsaved changes don't change
+- **Colors** for JSON, YAML, TOML and `.properties`, in the panel's own. What Ace would load beyond the files in
+  web/static/vendor/ace is taken away, and the CSP stays as it is
+- **Tab** leaves it, as today, so that nobody is caught in it
+- **Vim is off at first**, with a button "Vim" above the editor that is kept per browser, as others who edit files here may not
+  know it, and would be stuck in normal mode. Turning "Keys" off turns it off too. The status line shows the mode
+- **Its keys** are those of Ace. These have to work: `h j k l`, `w b e W B E`, `0 ^ $`, `g g`, `G`, `{ }`, `%`, `f F t T ; ,`,
+  `Ctrl+D Ctrl+U`, `/ ? n N * #`, `d c y > <` with a movement or with `i` or `a` and a word, quotes or brackets,
+  `dd cc yy >> << D C Y x X s S r J ~`, `i a I A o O`, `v V g v`, `p P`, `u`, `Ctrl+R`, `.`, `z z`, with counts
+- **Commands:** `:w` saves and stays in the editor (decided on 2027-01-01), `:wq` and `:x` send the form, as Save does, `:q` goes to
+  the folder, but not with unsaved changes, and `:q!` does then too. A line number, and `:s` with `%` and `g`
+- `Ctrl+W` in insert mode closes the tab, as in every web page: commit 14's warning has to be there first
 
 **The head of a server's page** is today's state block with players and memory, still fetched every 2 s. Its buttons get
 ids: without them, htmx drops the keyboard focus at every refresh.
@@ -316,7 +315,7 @@ with a tree whose rows line up and more keys:
 13a. `style(web)`: fields, lists to pick from and boxes to tick, on every page\
 13b. `feat(web)`: clearer names in the tree and on Mods
 14. `feat(web)`: Files, and the editor with its warning\
-14a. `feat(web)`: vim's keys in the editor, in two or three commits if it gets long
+14a. `feat(web)`: Ace in the editor, then its vim keys
 15. `feat(web)`: New server, also from a modpack
 16. `feat(web)`: Users, Login providers and Alerts
 17. `feat(web)`: Off-site backups, one form at a time, and Older copies
@@ -360,8 +359,7 @@ light, at 320, 768, 1280 and 2560 pixels, as admin and as viewer, and the server
   behind the line
 - the keys: none in a field, the editor or the console; off after a reload; a Cyrillic layout
 - the box with the keys pressed: empty while a password, a command or text in insert mode is typed
-- vim's keys: the same keys on the same text here and in `nvim --clean --headless`, for a list of cases and for random ones, give the
-  same text and cursor
+- vim's keys: each one in the list above, pressed as a browser does it
 - `Ctrl+W` with the panel installed as an app: by the maintainer, as a script can't press a key of the browser itself
 - reduced motion; the panel stopped while a page is open; a session that has ended
 - Firefox for the pages that use popovers and `<details>`, which the navigation does on every page
