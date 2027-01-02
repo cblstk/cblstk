@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/net/html"
+
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
 )
 
@@ -90,6 +92,27 @@ func TestAdminUsersPage(t *testing.T) {
 	}
 	if strings.Contains(body, `action="/admin/users/2/reset-totp"`) {
 		t.Error("bob, without two-factor login, is offered a TOTP reset")
+	}
+}
+
+// TestAddUser_Refused checks that a user who can't be added comes back as typed, and
+// that the form is empty once one was added.
+func TestAddUser_Refused(t *testing.T) {
+	for _, tt := range []struct {
+		err   error
+		name  string
+		admin bool
+	}{
+		{err: panel.ErrUsernameTaken, name: "<dave>", admin: true},
+		{err: nil, name: "", admin: false},
+	} {
+		rec, _ := request(handlerWith(&fakeAccounts{adminErr: tt.err}), "POST", "/admin/users", goodToken, url.Values{"username": {"<dave>"}, "admin": {"on"}}, nil)
+		doc := parse(t, rec.Body)
+		name := find(doc, func(n *html.Node) bool { return attr(n, "name") == "username" })[0]
+		admin := find(doc, func(n *html.Node) bool { return attr(n, "name") == "admin" })[0]
+		if attr(name, "value") != tt.name || hasAttr(admin, "checked") != tt.admin {
+			t.Errorf("after %v: the form has %q, admin %t; want %q, %t", tt.err, attr(name, "value"), hasAttr(admin, "checked"), tt.name, tt.admin)
+		}
 	}
 }
 

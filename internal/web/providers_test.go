@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -68,6 +69,26 @@ func TestProvidersPage(t *testing.T) {
 	rec, logs := request(handlerWith(&fakeAccounts{providersErr: errors.New("on fire")}), "GET", "/admin/providers", goodToken, nil, nil)
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "fire") || !strings.Contains(logs, "fire") {
 		t.Errorf("without the list: %d, log %q; want 500 and the cause in the log only", rec.Code, logs)
+	}
+}
+
+// TestAdminBoxes checks that each login provider and each place where alerts go has a box
+// of its own, before those that add one.
+func TestAdminBoxes(t *testing.T) {
+	add := []string{"Notify this browser", "Add a Telegram chat", "Add an ntfy topic", "Add an address, as JSON"}
+	for _, tt := range []struct {
+		path string
+		p    *fakePanel
+		want []string
+	}{
+		{"/admin/providers", demoPanel(), []string{"Codeberg", "<b>Forgejo</b>", "Add a provider"}},
+		{"/admin/alerts", demoPanel(), add},
+		{"/admin/alerts", alertsPanel(), append([]string{"<b>Anna</b>", "phone", "n8n", "<i>phone</i>", "old"}, add...)},
+	} {
+		rec, _ := serve(tt.p, http.MethodGet, tt.path, false)
+		if got := boxes(t, rec.Body); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: boxes %q, want %q", tt.path, got, tt.want)
+		}
 	}
 }
 

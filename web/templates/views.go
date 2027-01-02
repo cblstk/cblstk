@@ -372,6 +372,13 @@ type UsersPage struct {
 	Notice   string // what the last change did
 	Password string // a generated password, shown once after Notice
 	Error    string // why the last change failed
+	New      NewUser
+}
+
+// NewUser is the form for a new user, as typed if it was refused.
+type NewUser struct {
+	Username string
+	Admin    bool
 }
 
 // UserRow is one user in the list.

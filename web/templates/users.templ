@@ -32,10 +32,10 @@ templ Users(page UsersPage) {
 			<form method="post" action="/admin/users">
 				<label>
 					Username <span class="hint">(a-z, 0-9, _, . and -)</span>
-					<input name="username" autocomplete="off" maxlength="32" required/>
+					<input name="username" value={ page.New.Username } autocomplete="off" maxlength="32" required/>
 				</label>
 				<label class="checkbox">
-					<input type="checkbox" name="admin"/>
+					<input type="checkbox" name="admin" checked?={ page.New.Admin }/>
 					Admin
 				</label>
 				<button type="submit" class="main">

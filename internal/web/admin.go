@@ -71,8 +71,12 @@ func (a *admin) create(w http.ResponseWriter, r *http.Request) {
 	if !readForm(w, r) {
 		return
 	}
-	u, password, err := a.accounts.CreateUser(r.Context(), actor(r), r.PostForm.Get("username"), r.PostForm.Get("admin") == "on")
+	typed := templates.NewUser{Username: r.PostForm.Get("username"), Admin: r.PostForm.Get("admin") == "on"}
+	u, password, err := a.accounts.CreateUser(r.Context(), actor(r), typed.Username, typed.Admin)
 	page := templates.UsersPage{Notice: "Added " + u.Username + ". Their password, shown only now:", Password: password}
+	if err != nil {
+		page.New = typed
+	}
 	a.render(w, r, http.StatusOK, page, err, 0)
 }
 

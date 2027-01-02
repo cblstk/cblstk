@@ -3,7 +3,7 @@ package templates
 // Providers is where admins add, change and remove login providers.
 templ Providers(page ProvidersPage) {
 	@Layout("Login providers - Cobblestack", nil) {
-		<section class="settings" data-testid="providers">
+		<section class="settings wide" data-testid="providers">
 			<h1>Login providers</h1>
 			if page.Notice != "" {
 				<p class="notice" role="status" data-testid="admin-notice">{ page.Notice }</p>
@@ -15,51 +15,56 @@ templ Providers(page ProvidersPage) {
 					}
 				</ul>
 			}
-			<p>
+			<p class="prose">
 				With a provider, users log in with the account they have there: Forgejo, Codeberg, or
 				Nextcloud with its app "OIDC Identity Provider". They link it on their Security page first, unless you let the provider make accounts.
 			</p>
-			for _, p := range page.Providers {
-				@provider(p)
-			}
-			<h2>Add a provider</h2>
-			<p>First make an OAuth2 application at the provider, with this callback address:</p>
-			<p><code class="address" data-testid="next-callback">{ page.NewCallback }</code></p>
-			<form method="post" action="/admin/providers">
-				<label>
-					Address <span class="hint">(such as https://codeberg.org; it can't be changed later)</span>
-					<input type="url" name="address" value={ page.New.Address } maxlength="255" autocomplete="off" required/>
-				</label>
-				@providerFields(page.New)
-				<button type="submit" class="main">
-					@icon(IconAdd)
-					Add provider
-				</button>
-			</form>
+			<div class="boxes">
+				for _, p := range page.Providers {
+					@provider(p)
+				}
+				<section class="box">
+					<h2>Add a provider</h2>
+					<p>First make an OAuth2 application at the provider, with this callback address:</p>
+					<p><code class="address" data-testid="next-callback">{ page.NewCallback }</code></p>
+					<form method="post" action="/admin/providers">
+						<label>
+							Address <span class="hint">(such as https://codeberg.org; it can't be changed later)</span>
+							<input type="url" name="address" value={ page.New.Address } maxlength="255" autocomplete="off" required/>
+						</label>
+						@providerFields(page.New)
+						<button type="submit" class="main">
+							@icon(IconAdd)
+							Add provider
+						</button>
+					</form>
+				</section>
+			</div>
 		</section>
 	}
 }
 
 // provider is one login provider, to change or remove.
 templ provider(p ProviderRow) {
-	<div data-testid="provider">
+	<section class="box" data-testid="provider">
 		<h2>{ p.Name }</h2>
-		<p>Address: <code class="address">{ p.Address }</code></p>
-		<p>Callback address: <code class="address">{ p.Callback }</code></p>
+		<dl class="details">
+			<dt>Address</dt>
+			<dd>{ p.Address }</dd>
+			<dt>Callback</dt>
+			<dd>{ p.Callback }</dd>
+		</dl>
 		<p>{ p.Links }</p>
 		<form method="post" action={ templ.URL(p.URL) }>
 			@providerFields(p.Form)
-			<button type="submit" class="main">
-				@icon(IconSave)
-				Save
-			</button>
+			@saveButton()
 		</form>
 		@ask("", "Remove", IconDelete, "Remove "+p.Name+"? This removes everyone's link to it and logs them out. Whoever has no password here can't log in any more, until you give them one with \"Reset password\" on the Users page.") {
 			<form method="post" action={ templ.URL(p.URL + "/remove") }>
 				@yes("Remove this provider", IconDelete)
 			</form>
 		}
-	</div>
+	</section>
 }
 
 // providerFields are what can be changed of a login provider. The secret that

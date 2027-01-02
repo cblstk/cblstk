@@ -3,7 +3,7 @@ package templates
 // Alerts is where admins set where alerts go.
 templ Alerts(page AlertsPage) {
 	@Layout("Alerts - Cobblestack", alertAssets()) {
-		<section class="settings" data-testid="alerts">
+		<section class="settings wide" data-testid="alerts">
 			<h1>Alerts</h1>
 			if page.Notice != "" {
 				<p class="notice" role="status" data-testid="admin-notice">{ page.Notice }</p>
@@ -11,71 +11,28 @@ templ Alerts(page AlertsPage) {
 			if page.Error != "" {
 				<p class="error" role="alert" data-testid="admin-error">{ page.Error }</p>
 			}
-			<p>
+			<p class="prose">
 				You are told when a server crashes, when a scheduled backup or an off-site copy fails, and when it works again.
 				A failure that repeats is one alert. Every alert goes to every place below, for all servers.
 			</p>
 			if page.Bot != nil {
 				@alertBot(*page.Bot)
 			}
-			for _, t := range page.Targets {
-				@alertTarget(t)
-			}
 			if len(page.Targets) == 0 {
 				<p data-testid="no-alerts">Alerts go nowhere yet.</p>
+			} else {
+				<div class="boxes">
+					for _, t := range page.Targets {
+						@alertTarget(t)
+					}
+				</div>
 			}
-			@notifyBrowser(page)
-			<h2>Telegram</h2>
-			<p>
-				Make a bot with <a href="https://t.me/BotFather" rel="noreferrer">{ "@BotFather" }</a> and paste the token it
-				gives you. Take a bot of its own for this: it only sends, and can't be one that another program answers with.
-			</p>
-			<form method="post" action="/admin/alerts/telegram">
-				<label>
-					Token <span class="hint">{ "(from @BotFather)" }</span>
-					<input type="password" name="token" maxlength="255" autocomplete="off" required/>
-				</label>
-				<button type="submit" class="main">
-					@icon(IconSearch)
-					Find the bot
-				</button>
-			</form>
-			<h2>ntfy</h2>
-			<p>
-				Notifications in the <a href="https://ntfy.sh" rel="noreferrer">ntfy</a> app, from ntfy.sh or a server of your
-				own. On ntfy.sh whoever guesses the topic's name reads your alerts, so choose a long one.
-			</p>
-			<form method="post" action="/admin/alerts/ntfy">
-				@alertName(page.Name)
-				<label>
-					Address of the topic <span class="hint">(add the topic's name, or use your own server's address)</span>
-					<input type="url" name="address" value="https://ntfy.sh/" maxlength="2048" autocomplete="off" required/>
-				</label>
-				<label>
-					Access token <span class="hint">(if the topic wants one)</span>
-					<input type="password" name="token" maxlength="255" autocomplete="off"/>
-				</label>
-				<button type="submit" class="main">
-					@icon(IconAdd)
-					Add topic
-				</button>
-			</form>
-			<h2>Any address, as JSON</h2>
-			<p>
-				For Home Assistant, n8n or a script: each alert is a POST of
-				<code>event</code>, <code>server</code>, <code>time</code> and <code>text</code>.
-			</p>
-			<form method="post" action="/admin/alerts/json">
-				@alertName(page.Name)
-				<label>
-					Address <span class="hint">(https, or http on this machine)</span>
-					<input type="url" name="address" maxlength="2048" autocomplete="off" required/>
-				</label>
-				<button type="submit" class="main">
-					@icon(IconAdd)
-					Add address
-				</button>
-			</form>
+			<div class="boxes">
+				@notifyBrowser(page)
+				@addTelegram()
+				@addNtfy(page)
+				@addJSON(page)
+			</div>
 		</section>
 	}
 }
@@ -87,24 +44,93 @@ templ alertAssets() {
 
 // notifyBrowser adds the browser that shows it.
 templ notifyBrowser(page AlertsPage) {
-	<h2>This browser</h2>
-	<p>
-		Notifications here, also with the panel closed. They go through the browser maker's push service, which can't
-		read them, and stop once you are no longer an admin.
-	</p>
-	<form method="post" action="/admin/alerts/browsers" data-push-key={ page.PushKey } data-testid="notify-browser" hidden>
-		@alertName(page.Name)
-		<input type="hidden" name="subscription"/>
-		<button type="submit" class="main">
-			@icon(IconAlerts)
-			Notify this browser
-		</button>
-		<p class="error" role="alert" hidden></p>
-	</form>
-	<p class="hint" data-push-missing>
-		This browser can't show them here. It needs JavaScript, and the panel at its https address or on localhost. On an
-		iPhone or iPad, first add the panel to the home screen and open it from there.
-	</p>
+	<section class="box">
+		<h2>Notify this browser</h2>
+		<p>
+			Notifications here, also with the panel closed. They go through the browser maker's push service, which can't
+			read them, and stop once you are no longer an admin.
+		</p>
+		<form method="post" action="/admin/alerts/browsers" data-push-key={ page.PushKey } data-testid="notify-browser" hidden>
+			@alertName(page.Name)
+			<input type="hidden" name="subscription"/>
+			<button type="submit" class="main">
+				@icon(IconAlerts)
+				Notify this browser
+			</button>
+			<p class="error" role="alert" hidden></p>
+		</form>
+		<p class="hint" data-push-missing>
+			This browser can't show them here. It needs JavaScript, and the panel at its https address or on localhost. On an
+			iPhone or iPad, first add the panel to the home screen and open it from there.
+		</p>
+	</section>
+}
+
+// addTelegram finds the bot whose token it takes. alertBot says what comes next.
+templ addTelegram() {
+	<section class="box">
+		<h2>Add a Telegram chat</h2>
+		<p>
+			Make a bot with <a href="https://t.me/BotFather" rel="noreferrer">{ "@BotFather" }</a> and paste the token it
+			gives you. Take a bot of its own for this: it only sends, and can't be one that another program answers with.
+		</p>
+		<form method="post" action="/admin/alerts/telegram">
+			<label>
+				Token <span class="hint">{ "(from @BotFather)" }</span>
+				<input type="password" name="token" maxlength="255" autocomplete="off" required/>
+			</label>
+			<button type="submit" class="main">
+				@icon(IconSearch)
+				Find the bot
+			</button>
+		</form>
+	</section>
+}
+
+templ addNtfy(page AlertsPage) {
+	<section class="box">
+		<h2>Add an ntfy topic</h2>
+		<p>
+			Notifications in the <a href="https://ntfy.sh" rel="noreferrer">ntfy</a> app, from ntfy.sh or a server of your
+			own. On ntfy.sh whoever guesses the topic's name reads your alerts, so choose a long one.
+		</p>
+		<form method="post" action="/admin/alerts/ntfy">
+			@alertName(page.Name)
+			<label>
+				Address of the topic <span class="hint">(add the topic's name, or use your own server's address)</span>
+				<input type="url" name="address" value="https://ntfy.sh/" maxlength="2048" autocomplete="off" required/>
+			</label>
+			<label>
+				Access token <span class="hint">(if the topic wants one)</span>
+				<input type="password" name="token" maxlength="255" autocomplete="off"/>
+			</label>
+			<button type="submit" class="main">
+				@icon(IconAdd)
+				Add topic
+			</button>
+		</form>
+	</section>
+}
+
+templ addJSON(page AlertsPage) {
+	<section class="box">
+		<h2>Add an address, as JSON</h2>
+		<p>
+			For Home Assistant, n8n or a script: each alert is a POST of
+			<code>event</code>, <code>server</code>, <code>time</code> and <code>text</code>.
+		</p>
+		<form method="post" action="/admin/alerts/json">
+			@alertName(page.Name)
+			<label>
+				Address <span class="hint">(https, or http on this machine)</span>
+				<input type="url" name="address" maxlength="2048" autocomplete="off" required/>
+			</label>
+			<button type="submit" class="main">
+				@icon(IconAdd)
+				Add address
+			</button>
+		</form>
+	</section>
 }
 
 // alertName is what the page calls a new target.
@@ -117,24 +143,26 @@ templ alertName(name string) {
 
 // alertTarget is one place where alerts go, to test or remove.
 templ alertTarget(t AlertRow) {
-	<div data-testid="alert-target">
+	<section class="box" data-testid="alert-target">
 		<h2>{ t.Name }</h2>
 		<p class="address">{ t.Place }</p>
 		<p class={ templ.KV("error", t.Failed) }>{ t.Last }</p>
-		if !t.Paused {
-			<form method="post" action={ templ.URL(t.URL + "/test") }>
-				<button type="submit">
-					@icon(IconSend)
-					Send a test
-				</button>
-			</form>
-		}
-		@ask("", "Remove", IconDelete, "Send no more alerts to "+t.Name+"?") {
-			<form method="post" action={ templ.URL(t.URL + "/remove") }>
-				@yes("Remove it", IconDelete)
-			</form>
-		}
-	</div>
+		<div class="buttons">
+			if !t.Paused {
+				<form method="post" action={ templ.URL(t.URL + "/test") }>
+					<button type="submit">
+						@icon(IconSend)
+						Send a test
+					</button>
+				</form>
+			}
+			@ask("", "Remove", IconDelete, "Send no more alerts to "+t.Name+"?") {
+				<form method="post" action={ templ.URL(t.URL + "/remove") }>
+					@yes("Remove it", IconDelete)
+				</form>
+			}
+		</div>
+	</section>
 }
 
 // alertBot says how to tell a Telegram bot where alerts shall go. Anyone can
