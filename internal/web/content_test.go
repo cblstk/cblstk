@@ -289,6 +289,51 @@ func TestContentPageShowsWhatIsOff(t *testing.T) {
 	wantBody(t, rec.Body.String(), `data-testid="content-off"`)
 }
 
+// TestWhatIsOffIsAGroup: what is switched off comes after all that is on, below a line that
+// says so and how many there are. Without any there is no such line.
+func TestWhatIsOffIsAGroup(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		off     []int // of the three there are
+		files   []string
+		heading string
+		below   int // how many files are in the group
+	}{
+		{"none", nil, []string{"a&b.jar", "c.jar", "own.jar"}, "", 0},
+		{"the first", []int{0}, []string{"c.jar", "own.jar", "a&b.jar"}, "Switched off (1)", 1},
+		{"two", []int{0, 1}, []string{"own.jar", "a&b.jar", "c.jar"}, "Switched off (2)", 2},
+		{"all", []int{0, 1, 2}, []string{"a&b.jar", "c.jar", "own.jar"}, "Switched off (3)", 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := contentPanel()
+			for _, i := range c.off {
+				p.contents.Items[i].Off = true
+			}
+			rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/content", false)
+			page := parse(t, strings.NewReader(rec.Body.String()))
+			isFile := func(n *html.Node) bool { return attr(n, "name") == "file" && attr(n, "type") == "checkbox" }
+			var files []string
+			for _, box := range find(page, isFile) {
+				files = append(files, attr(box, "value"))
+			}
+			if !slices.Equal(files, c.files) {
+				t.Errorf("the files are %q, want %q", files, c.files)
+			}
+			var heading string
+			var below int
+			for _, group := range byTestID(page, "content-off") {
+				below += len(find(group, isFile))
+				for _, th := range find(group, func(n *html.Node) bool { return n.Data == "th" }) {
+					heading += spoken(th)
+				}
+			}
+			if heading != c.heading || below != c.below {
+				t.Errorf("%d files below %q, want %d below %q", below, heading, c.below, c.heading)
+			}
+		})
+	}
+}
+
 func TestUpdatesPage(t *testing.T) {
 	const updateAll = `<form method="post" action="/servers/1/content/updates"`
 	p := fabricPanel(panel.RoleOwner)

@@ -481,6 +481,8 @@ Commits 1 to 14. The navigation in 1 to 12 is the first one, a sidebar; 12a to 1
 - **Mods:** what is done with the ticked ones is in a bar above the list, not below it: "All", how many are chosen, and the buttons,
   which are dimmed while there are none. On a desktop it stays in sight while the list scrolls. Ticks stay after a change that
   was refused, for example as the server runs. Without JavaScript there is no "All", and the buttons are never dimmed
+- **What is switched off** is a group of its own at the end of the list, below "Switched off (3)", and grey: a word after the name
+  was easy to miss. Decided on 2027-01-02. Secondary text looks like any other in light, so the line below a name is grey too
 - **The search** is in one box with its filters and what it found, two or three beside each other where there is room. "Add from
   Modrinth" above the list leads down to it, as the list can be long
 - **A project's page** has Install and its facts in boxes beside the text, and above it where there is little room. The modpacks for

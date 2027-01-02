@@ -455,12 +455,16 @@ func (p *pages) contentList(r *http.Request, a contentAsk) (templates.ContentLis
 	l, err := p.panel.Content(r.Context(), actor(r), a.srv.ID, a.kind)
 	v.Offline = l.Offline
 	for _, item := range l.Items {
-		v.Rows = append(v.Rows, a.contentRow(item, l.Offline))
+		group := &v.On
+		if item.Off {
+			group = &v.Off
+		}
+		*group = append(*group, a.contentRow(item, l.Offline))
 		if item.Update.ID != "" {
 			v.Updates = append(v.Updates, item.File)
 		}
-		v.AnyOn, v.AnyOff = v.AnyOn || !item.Off, v.AnyOff || item.Off
 	}
+	v.OffLabel = fmt.Sprintf("Switched off (%d)", len(v.Off))
 	if len(v.Updates) > 0 {
 		v.UpdateAll = fmt.Sprintf("Update all %s (%d)", strings.ToLower(kindLabels[a.kind]), len(v.Updates))
 	}
@@ -488,7 +492,7 @@ func projectLink(p modrinth.Project) templates.Link {
 
 // contentRow is the line of item in the list of a's server.
 func (a contentAsk) contentRow(item panel.Item, offline bool) templates.ContentRow {
-	row := templates.ContentRow{ID: "content-" + url.PathEscape(item.File), File: item.File, Size: fileSize(item.Size), Off: item.Off, Chosen: slices.Contains(a.chosen, item.File)}
+	row := templates.ContentRow{ID: "content-" + url.PathEscape(item.File), File: item.File, Size: fileSize(item.Size), Chosen: slices.Contains(a.chosen, item.File)}
 	switch {
 	case offline:
 		return row

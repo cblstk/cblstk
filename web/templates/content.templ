@@ -181,7 +181,7 @@ templ contentList(v ContentListView) {
 			<p class="hint" data-testid="content-later">The list is back when that is done.</p>
 		} else if v.Pack != nil {
 			@pack(*v.Pack, v)
-		} else if len(v.Rows) == 0 {
+		} else if len(v.On) + len(v.Off) == 0 {
 			if v.Empty != "" {
 				<p data-testid="no-content">{ v.Empty }</p>
 			}
@@ -212,10 +212,23 @@ templ contentTable(v ContentListView) {
 				<tr><th></th><th>Name</th><th>Version</th><th>Newer</th><th>Size</th></tr>
 			</thead>
 			<tbody>
-				for _, r := range v.Rows {
+				for _, r := range v.On {
 					@contentRow(r)
 				}
 			</tbody>
+			if len(v.Off) > 0 {
+				<tbody class="off" data-testid="content-off">
+					<tr>
+						<th colspan="5" scope="rowgroup">
+							@icon(IconOff)
+							{ v.OffLabel }
+						</th>
+					</tr>
+					for _, r := range v.Off {
+						@contentRow(r)
+					}
+				</tbody>
+			}
 		</table>
 	</form>
 }
@@ -236,13 +249,13 @@ templ contentChoices(v ContentListView) {
 				Update
 			</button>
 		}
-		if v.AnyOn {
+		if len(v.On) > 0 {
 			<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="off">
 				@icon(IconOff)
 				Switch off
 			</button>
 		}
-		if v.AnyOff {
+		if len(v.Off) > 0 {
 			<button type="submit" formaction={ templ.URL(v.SwitchURL) } name="to" value="on">
 				@icon(IconOn)
 				Switch on
@@ -271,9 +284,6 @@ templ contentRow(r ContentRow) {
 						}
 					} else {
 						{ r.File }
-					}
-					if r.Off {
-						<span class="hint" data-testid="content-off">- off</span>
 					}
 					if r.Project.URL != "" {
 						<br/>

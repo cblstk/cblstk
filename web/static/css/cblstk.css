@@ -766,6 +766,19 @@ summary:hover {
 	margin-right: 0.375rem;
 }
 
+/* What is switched off, below a line that says so. In light, secondary text looks like any
+ * other, so the line below a name is grey too. */
+.list .off th {
+	padding-top: 1.5rem;
+	color: var(--text);
+	font-weight: 700;
+}
+
+.list .off td {
+	--c: var(--secondary);
+	color: var(--secondary);
+}
+
 @container (max-width: 40rem) {
 	.list,
 	.list tbody,
@@ -789,6 +802,11 @@ summary:hover {
 	.list td {
 		display: block;
 		padding: 0.125rem 0;
+		border: 0;
+	}
+
+	.list .off th {
+		padding-top: 1rem;
 		border: 0;
 	}
 

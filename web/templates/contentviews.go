@@ -97,16 +97,16 @@ type ContentTaskView struct {
 type ContentListView struct {
 	URL       string // GET: a page with a fresh ContentListView, when a task has ended
 	Kind      string
-	Rows      []ContentRow
-	Empty     string // what to say when there is nothing; "" if that is not known
-	Later     bool   // the files can't be read until the task that runs has ended
-	Offline   bool   // Modrinth can't be read, so rows say nothing about versions
+	On        []ContentRow
+	Off       []ContentRow // what is switched off, in a group of its own below On
+	OffLabel  string       // what the line above Off says
+	Empty     string       // what to say when there is nothing; "" if that is not known
+	Later     bool         // the files can't be read until the task that runs has ended
+	Offline   bool         // Modrinth can't be read, so rows say nothing about versions
 	Updates   []string
 	UpdateAll string // the label of the button that updates them; "" for none
 	UpdateURL string // POST kind and file, one or more
 	SwitchURL string // POST kind, to (on or off) and file, one or more
-	AnyOn     bool   // there is something to switch off
-	AnyOff    bool   // there is something to switch on
 	RemoveURL string // POST kind and file, one or more; for a pack only kind
 	Pack      *PackView
 }
@@ -123,7 +123,6 @@ type ContentRow struct {
 	Update  string // the newer version, if there is one
 	Misfit  string // that nothing of it fits the server
 	Unknown bool   // Modrinth doesn't know it
-	Off     bool   // it is switched off
 	Chosen  bool   // its box is ticked
 	// NeedsOff says what it needs that is switched off, "" for nothing.
 	NeedsOff string
