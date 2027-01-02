@@ -191,7 +191,7 @@ func picker(s Navigation) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</ul><p class=\"picker-none\" data-picker-none role=\"status\"></p><label class=\"picker-filter\"><input type=\"text\" enterkeyhint=\"go\" data-server-filter data-testid=\"server-filter\" aria-label=\"Filter the servers\" placeholder=\"type to filter\" autocomplete=\"off\" spellcheck=\"false\" role=\"combobox\" aria-expanded=\"true\" aria-autocomplete=\"list\" aria-controls=\"picker-list\"> <span data-picker-count></span></label>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</ul><p data-picker-none role=\"status\"></p><label class=\"picker-filter\"><input type=\"text\" enterkeyhint=\"go\" data-server-filter data-testid=\"server-filter\" aria-label=\"Filter the servers\" placeholder=\"type to filter\" autocomplete=\"off\" spellcheck=\"false\" role=\"combobox\" aria-expanded=\"true\" aria-autocomplete=\"list\" aria-controls=\"picker-list\"> <span data-picker-count></span></label>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

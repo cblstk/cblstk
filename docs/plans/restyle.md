@@ -386,7 +386,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 21. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 22. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -520,3 +520,5 @@ Commits 1 to 21. The navigation in 1 to 12 is the first one, a sidebar; 12a to 1
   before a button is pressed
 - **Times** keep their look, without "UTC" once they are in the browser's zone: hovering over one shows UTC. Passkeys have only
   the day, which follows the zone too. The days that Modrinth gives for a project or a version stay as they are there
+- **Little was left over** in the stylesheet, as each commit took its own along. A test keeps classes from being left over, in
+  the stylesheet and in the templates. Rules for what is there only together were compared once with all pages of the web tests

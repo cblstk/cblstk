@@ -1,11 +1,15 @@
 package static
 
 import (
+	"io/fs"
 	"math"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 // The tokens for text, and what it is shown on (docs/brand/brand.md).
@@ -130,5 +134,66 @@ func TestConsoleIsDark(t *testing.T) {
 		if got := contrast(t, list[text][1], string(m[1])); got < 4.5 {
 			t.Errorf("--%s on the console: %.2f, want 4.5", text, got)
 		}
+	}
+}
+
+// TestClassesAreUsed checks both ways that no class is left over: each one in the stylesheet
+// is named by a template, a script or a library, and each one that a template gives an
+// element is in the stylesheet. Scripts find elements by their data attributes instead.
+func TestClassesAreUsed(t *testing.T) {
+	read := func(from fs.FS, patterns ...string) string {
+		t.Helper()
+		var all strings.Builder
+		for _, pattern := range patterns {
+			names, err := fs.Glob(from, pattern)
+			if err != nil || len(names) == 0 {
+				t.Fatalf("%s: %v, %v", pattern, names, err)
+			}
+			for _, name := range names {
+				data, err := fs.ReadFile(from, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				all.Write(data)
+			}
+		}
+		return all.String()
+	}
+	templates := read(os.DirFS("../templates"), "*.templ")
+
+	styled := map[string]bool{}
+	css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(readCSS(t)), "")
+	for _, selector := range regexp.MustCompile(`[^{};]+\{`).FindAllString(css, -1) {
+		for _, m := range regexp.MustCompile(`\.([a-z][\w-]*)`).FindAllStringSubmatch(selector, -1) {
+			styled[m[1]] = true
+		}
+	}
+	named := map[string]bool{}
+	notInName := func(r rune) bool { return r != '-' && r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+	for word := range strings.FieldsFuncSeq(templates+read(FS, "js/*.js", "vendor/*/*.js"), notInName) {
+		named[word] = true
+	}
+	for class := range styled {
+		// Ace puts ace_ before its names itself, and a state's class is made from its name.
+		if !named[class] && !named[strings.TrimPrefix(class, "ace_")] && !strings.HasPrefix(class, "state-") {
+			t.Errorf("the stylesheet has .%s, which nothing uses", class)
+		}
+	}
+
+	given := 0
+	for _, m := range regexp.MustCompile(`class=(?:"([^"]*)"|\{([^}]*)\})`).FindAllStringSubmatch(templates, -1) {
+		classes := strings.Fields(m[1])
+		for _, quoted := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(m[2], -1) {
+			classes = append(classes, strings.Fields(quoted[1])...)
+		}
+		for _, class := range classes {
+			given++
+			if !styled[class] {
+				t.Errorf("a template has the class %s, which has no style", class)
+			}
+		}
+	}
+	if given == 0 {
+		t.Fatal("the templates have no classes")
 	}
 }
