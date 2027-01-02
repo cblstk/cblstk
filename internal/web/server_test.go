@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -138,6 +139,30 @@ func TestHandler(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPagesAreNotKept checks that htmx keeps no copy of a page in the browser's storage,
+// where it would stay after a logout, also of a page that is sent with no-store.
+func TestPagesAreNotKept(t *testing.T) {
+	h := NewHandler(Site{Port: "8080"}, &fakePanel{}, &fakeAccounts{}, slog.New(slog.DiscardHandler))
+	body := get(h, "/").Body.String()
+	m := regexp.MustCompile(`<meta name="htmx-config" content='([^']*)'`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatal("the page doesn't configure htmx")
+	}
+	var config struct {
+		HistoryCacheSize     *int
+		RefreshOnHistoryMiss bool
+	}
+	if err := json.Unmarshal([]byte(m[1]), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.HistoryCacheSize == nil || *config.HistoryCacheSize != 0 {
+		t.Error("htmx keeps pages: want a historyCacheSize of 0")
+	}
+	if !config.RefreshOnHistoryMiss {
+		t.Error("going back puts a page together from a request of htmx's: want it loaded as a whole")
 	}
 }
 
