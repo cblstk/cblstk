@@ -84,7 +84,7 @@ func (a *admin) change(w http.ResponseWriter, r *http.Request) {
 	act, known := userActions[r.PathValue("action")]
 	id, ok := pathID(r)
 	if !known || !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	password, err := act.do(r.Context(), a.accounts, actor(r), id)

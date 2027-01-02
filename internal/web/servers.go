@@ -219,7 +219,7 @@ func (p *pages) setReleaseCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	on, err := strconv.ParseBool(r.PostForm.Get(fieldOn))
 	if err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+		refuse(w, r, http.StatusBadRequest, "bad form")
 		return
 	}
 	if err := p.panel.SetReleaseCheck(r.Context(), actor(r), on); err != nil {
@@ -285,7 +285,7 @@ func (p *pages) action(verb string, act func(context.Context, panel.Actor, int64
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(r)
 		if !ok {
-			http.NotFound(w, r)
+			notFound(w, r)
 			return
 		}
 		by := actor(r)
@@ -354,7 +354,7 @@ var actionErrors = []struct {
 func (p *pages) server(w http.ResponseWriter, r *http.Request) (panel.Server, bool) {
 	id, ok := pathID(r)
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return panel.Server{}, false
 	}
 	srv, err := p.panel.Server(r.Context(), actor(r), id)
@@ -385,9 +385,9 @@ func fail(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 func refused(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
 	case errors.Is(err, panel.ErrNotFound), errors.Is(err, panel.ErrUserNotFound):
-		http.NotFound(w, r)
+		notFound(w, r)
 	case errors.Is(err, panel.ErrForbidden):
-		http.Error(w, "forbidden", http.StatusForbidden)
+		refuse(w, r, http.StatusForbidden, "forbidden")
 	default:
 		return false
 	}
@@ -414,7 +414,7 @@ func render(w http.ResponseWriter, r *http.Request, log *slog.Logger, status int
 // browser.
 func internalError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	http.Error(w, "internal error", http.StatusInternalServerError)
+	refuse(w, r, http.StatusInternalServerError, "internal error")
 }
 
 // maxForm caps the body of a form.
@@ -428,7 +428,7 @@ func readForm(w http.ResponseWriter, r *http.Request) bool { return readFormOf(w
 func readFormOf(w http.ResponseWriter, r *http.Request, limit int64) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+		refuse(w, r, http.StatusBadRequest, "bad form")
 		return false
 	}
 	return true

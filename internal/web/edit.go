@@ -29,7 +29,7 @@ type editNote struct {
 func (p *pages) editServer(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	if !readForm(w, r) {
@@ -175,7 +175,7 @@ func (p *pages) serverInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	// The block says nothing secret, but the panel answers operators only.
 	if !panel.Can(actor(r), srv.Role, panel.RoleOperator) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		refuse(w, r, http.StatusForbidden, "forbidden")
 		return
 	}
 	p.renderInstall(w, r, srv, "")
@@ -208,7 +208,7 @@ func onOverview(v templates.InstallView) templates.InstallView {
 func (p *pages) retryInstall(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	status, note := http.StatusOK, editNote{}

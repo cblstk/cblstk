@@ -386,7 +386,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 18. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 19. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -509,3 +509,7 @@ Commits 1 to 18. The navigation in 1 to 12 is the first one, a sidebar; 12a to 1
   factor and the accounts elsewhere. An account without a password has one box, which says who logs it in
 - **Log in** has no bar with the name on top any more, as the name is above the box: only the button for the theme is there. The
   blocks fall again after a login that was refused, which takes 0.7 s and holds nothing up
+- **Error pages** have the mark, what is wrong, what to do about it and "To the start page", in place of a link back: the browser
+  sends no address of the page before. They also come for an address or a method that there is nothing for. An image
+  of Modrinth's that can't be fetched, opened by itself, has its own words there. The navigation is left out also when a page
+  with it could not be built, as it may be what failed

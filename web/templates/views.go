@@ -568,3 +568,9 @@ func onOff(b bool) string {
 	}
 	return "off"
 }
+
+// ErrorPage is why there is no other page.
+type ErrorPage struct {
+	Title string
+	Text  string
+}

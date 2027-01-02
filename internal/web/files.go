@@ -50,7 +50,7 @@ func (p *pages) owned(w http.ResponseWriter, r *http.Request) (panel.Server, boo
 		return srv, false
 	}
 	if !panel.Can(actor(r), srv.Role, panel.RoleOwner) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		refuse(w, r, http.StatusForbidden, "forbidden")
 		return srv, false
 	}
 	return srv, true
@@ -64,7 +64,7 @@ func (p *pages) ownedPath(w http.ResponseWriter, r *http.Request) (panel.Server,
 	}
 	name, err := nodeapi.ParseFilePath(r.URL.Query().Get(fieldPath))
 	if err != nil {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return srv, name, false
 	}
 	return srv, name, true
@@ -78,7 +78,7 @@ func (p *pages) ownedForm(w http.ResponseWriter, r *http.Request, limit int64) (
 	}
 	name, err := nodeapi.ParseFilePath(r.PostForm.Get(fieldPath))
 	if err != nil {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return srv, name, false
 	}
 	return srv, name, true
@@ -283,7 +283,7 @@ func (p *pages) fileItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if name.IsRoot() {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	p.frame.page(w, r, http.StatusOK, templates.FileItem(templates.FileItemPage{

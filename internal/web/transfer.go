@@ -95,7 +95,7 @@ func (p *pages) uploadFiles(w http.ResponseWriter, r *http.Request) {
 	r.Body = idleBody{ReadCloser: r.Body, conn: conn}
 	parts, err := r.MultipartReader()
 	if err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+		refuse(w, r, http.StatusBadRequest, "bad form")
 		return
 	}
 	done, failed, err := p.upload(r, srv, dir, parts)

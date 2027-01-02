@@ -223,7 +223,7 @@ func (p *pages) backupAction(verb string, act backupAct) http.HandlerFunc {
 		id, ok := pathID(r)
 		name, named := pathBackup(r)
 		if !ok || !named {
-			http.NotFound(w, r)
+			notFound(w, r)
 			return
 		}
 		if !readForm(w, r) {
@@ -252,7 +252,7 @@ func (p *pages) afterBackupAction(w http.ResponseWriter, r *http.Request, note b
 	// Nothing was restored yet, so this picks the answer only: the panel decides
 	// who may restore.
 	if note.confirm != nil && !panel.Can(actor(r), srv.Role, panel.RoleOwner) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		refuse(w, r, http.StatusForbidden, "forbidden")
 		return
 	}
 	p.renderBackups(w, r, http.StatusOK, srv, backupsNotes{list: note})
@@ -274,7 +274,7 @@ func pathBackup(r *http.Request) (name nodeapi.BackupName, ok bool) {
 func (p *pages) download(w http.ResponseWriter, r *http.Request) {
 	name, named := pathBackup(r)
 	if !named {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	srv, ok := p.server(w, r)
@@ -286,7 +286,7 @@ func (p *pages) download(w http.ResponseWriter, r *http.Request) {
 	case refused(w, r, err):
 		return
 	case errors.Is(err, nodeapi.ErrNoBackup):
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	case err != nil:
 		internalError(w, r, p.log, err)

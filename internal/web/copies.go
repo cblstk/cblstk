@@ -120,7 +120,7 @@ func copyingView(srv panel.Server) *templates.SwitchView {
 func (p *pages) switchCopying(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	if !readForm(w, r) {
@@ -128,7 +128,7 @@ func (p *pages) switchCopying(w http.ResponseWriter, r *http.Request) {
 	}
 	on, err := strconv.ParseBool(r.PostForm.Get(fieldOn))
 	if err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+		refuse(w, r, http.StatusBadRequest, "bad form")
 		return
 	}
 	if err := p.panel.SwitchCopying(r.Context(), actor(r), id, on); err != nil {

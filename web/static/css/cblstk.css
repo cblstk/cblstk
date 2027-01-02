@@ -1652,8 +1652,9 @@ kbd {
 	}
 }
 
-/* The login page: a box in the middle, below the mark, the name and how to say it */
-.login {
+/* The login page: a box in the middle, below the mark, the name and how to say it. An
+ * error page is as much alone: the mark, what is wrong and a way back */
+:is(.login, .alone) {
 	display: grid;
 	justify-items: center;
 	max-width: 26rem;
@@ -1661,14 +1662,14 @@ kbd {
 	text-align: center;
 }
 
-.login .stack {
+:is(.login, .alone) .stack {
 	width: 4.5rem;
 	height: 4.25rem;
 	margin-bottom: 1rem;
 	overflow: visible;
 }
 
-.login h1::before {
+:is(.login, .alone) h1::before {
 	content: none;
 }
 

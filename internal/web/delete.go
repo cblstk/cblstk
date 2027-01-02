@@ -18,7 +18,7 @@ func (p *pages) serverDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !actor(r).Admin { // the page alone asks the panel nothing
-		http.Error(w, "forbidden", http.StatusForbidden)
+		refuse(w, r, http.StatusForbidden, "forbidden")
 		return
 	}
 	p.renderDelete(w, r, http.StatusOK, srv, "")
@@ -38,7 +38,7 @@ func (p *pages) renderDelete(w http.ResponseWriter, r *http.Request, status int,
 func (p *pages) deleteServer(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	if !readForm(w, r) {

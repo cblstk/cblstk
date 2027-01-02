@@ -127,7 +127,7 @@ func (a *auth) session(ctx context.Context, r *http.Request) (panel.Session, err
 func toLogin(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case isWebSocket(r):
-		http.Error(w, "not logged in", http.StatusUnauthorized)
+		refuse(w, r, http.StatusUnauthorized, "not logged in")
 	case r.Header.Get("HX-Request") == "true":
 		w.Header().Set("HX-Redirect", "/login")
 		w.WriteHeader(http.StatusUnauthorized)
@@ -151,7 +151,7 @@ func (a *auth) loginPage(w http.ResponseWriter, r *http.Request) {
 func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginForm)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		refuse(w, r, http.StatusBadRequest, "bad request")
 		return
 	}
 	code, recovery := secondFactor(r.PostForm)

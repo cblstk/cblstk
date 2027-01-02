@@ -113,7 +113,7 @@ type contentAsk struct {
 func (p *pages) askContent(w http.ResponseWriter, r *http.Request) (a contentAsk, ok bool) {
 	if r.PathValue("id") == "" {
 		if !actor(r).Admin { // the page alone asks the panel nothing
-			http.Error(w, "forbidden", http.StatusForbidden)
+			refuse(w, r, http.StatusForbidden, "forbidden")
 			return a, false
 		}
 		return contentAsk{kind: modrinth.Modpack, form: r.URL.Query()}, true
@@ -137,7 +137,7 @@ func (p *pages) askContent(w http.ResponseWriter, r *http.Request) (a contentAsk
 	}
 	var err error
 	if a.kind, err = modrinth.ParseKind(loader, name); err != nil {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return a, false
 	}
 	return a, true
@@ -160,7 +160,7 @@ func (a contentAsk) ids(w http.ResponseWriter, r *http.Request) (project, versio
 		version, err = modrinth.ParseID(v)
 	}
 	if err != nil {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return "", "", false
 	}
 	return project, version, true
@@ -218,12 +218,12 @@ func (p *pages) contentResults(w http.ResponseWriter, r *http.Request) {
 func (p *pages) search(w http.ResponseWriter, r *http.Request, a contentAsk) (v *templates.ResultsView, ok bool) {
 	categories, err := parseCategories(a.form[fieldCategory])
 	if err != nil {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return nil, false
 	}
 	sort, err := modrinth.ParseSort(a.form.Get(fieldSort))
 	if err != nil {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return nil, false
 	}
 	found, err := p.panel.FindContent(r.Context(), actor(r), a.srv.ID, a.kind, panel.ContentSearch{
@@ -723,7 +723,7 @@ func (p *pages) switchContent(w http.ResponseWriter, r *http.Request) {
 	}
 	to := a.form.Get(fieldSwitch)
 	if to != "on" && to != "off" {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	files := a.form[fieldFile]
@@ -773,7 +773,7 @@ func (p *pages) checkUpgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	game := r.URL.Query().Get(fieldVersion)
 	if game == "" || len(game) > maxGame {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	c, err := p.panel.CheckUpgrade(r.Context(), actor(r), srv.ID, game)

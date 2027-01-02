@@ -51,16 +51,16 @@ type base struct {
 
 // readBase reads the base in form. It answers one that can't be itself, with
 // ok false.
-func readBase(w http.ResponseWriter, form url.Values) (b base, ok bool) {
+func readBase(w http.ResponseWriter, r *http.Request, form url.Values) (b base, ok bool) {
 	var err error
 	if raw := form.Get(fieldPack); raw != "" {
 		if b.pack, err = modrinth.ParseID(raw); err != nil {
-			http.Error(w, "not a modpack", http.StatusBadRequest)
+			refuse(w, r, http.StatusBadRequest, "not a modpack")
 		}
 		return b, err == nil
 	}
 	if b.loader, err = loaders.ParseLoader(form.Get(fieldLoader)); err != nil {
-		http.Error(w, "unknown loader", http.StatusBadRequest)
+		refuse(w, r, http.StatusBadRequest, "unknown loader")
 	}
 	return b, err == nil
 }
@@ -72,7 +72,7 @@ func (p *pages) newServer(w http.ResponseWriter, r *http.Request) {
 	if q.Get(fieldLoader) == "" {
 		q.Set(fieldLoader, string(loaders.Vanilla))
 	}
-	b, ok := readBase(w, q)
+	b, ok := readBase(w, r, q)
 	if !ok {
 		return
 	}
@@ -92,7 +92,7 @@ func (p *pages) newServerVersions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	loader, err := loaders.ParseLoader(q.Get(fieldLoader))
 	if err != nil {
-		http.Error(w, "unknown loader", http.StatusBadRequest)
+		refuse(w, r, http.StatusBadRequest, "unknown loader")
 		return
 	}
 	if v, ok := p.software(w, r, loader, q.Get(fieldVersion)); ok {
@@ -107,7 +107,7 @@ func (p *pages) createServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := r.PostForm
-	b, ok := readBase(w, form)
+	b, ok := readBase(w, r, form)
 	if !ok {
 		return
 	}

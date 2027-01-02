@@ -124,7 +124,7 @@ func (a *account) remove(field string, do func(a Accounts, ctx context.Context, 
 func (a *account) form(w http.ResponseWriter, r *http.Request) (panel.Session, url.Values, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxPasskeyForm)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+		refuse(w, r, http.StatusBadRequest, "bad form")
 		return panel.Session{}, nil, false
 	}
 	s, _ := sessionFrom(r.Context())

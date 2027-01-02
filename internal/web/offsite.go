@@ -85,7 +85,7 @@ func (o *offsites) register(private *http.ServeMux) {
 func (o *offsites) page(w http.ResponseWriter, r *http.Request) {
 	kind := offsite.Kind(r.URL.Query().Get(fieldStorage))
 	if kind != "" && !slices.Contains(storageKinds, kind) {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	o.render(w, r, kind, templates.OffsitePage{}, nil)

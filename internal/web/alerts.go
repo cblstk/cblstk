@@ -117,7 +117,7 @@ func (a *alerts) change(do func(Panel, context.Context, panel.Actor, int64) erro
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(r)
 		if !ok {
-			http.NotFound(w, r)
+			notFound(w, r)
 			return
 		}
 		a.render(w, r, templates.AlertsPage{Notice: notice}, do(a.panel, r.Context(), actor(r), id))

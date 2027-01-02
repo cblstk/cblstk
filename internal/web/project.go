@@ -54,7 +54,7 @@ func (p *pages) offerContent(w http.ResponseWriter, r *http.Request) {
 	}
 	tab := a.form.Get(fieldTab)
 	if !slices.ContainsFunc(tabs, func(t struct{ name, label string }) bool { return t.name == tab }) {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	o, err := p.panel.OfferContent(r.Context(), actor(r), a.srv.ID, a.kind, project, version)
@@ -246,7 +246,7 @@ func (p *pages) contentImage(w http.ResponseWriter, r *http.Request) {
 	}
 	i, err := modrinth.ParseImage(a.form.Get(fieldPath))
 	if err != nil {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	image, err := p.panel.ContentImage(r.Context(), actor(r), a.srv.ID, i)
@@ -254,13 +254,13 @@ func (p *pages) contentImage(w http.ResponseWriter, r *http.Request) {
 	case refused(w, r, err):
 		return
 	case errors.Is(err, modrinth.ErrNotFound), errors.Is(err, modrinth.ErrNoImage):
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	case err != nil && r.Context().Err() != nil: // whoever asked has left the page
 		return
 	case err != nil:
 		status, message := p.contentError(a.srv, "fetch an image", err)
-		http.Error(w, message, status)
+		refuse(w, r, status, message)
 		return
 	}
 	p.passOn(w, r, a.srv, i, image)

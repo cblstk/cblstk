@@ -50,7 +50,7 @@ func newHandler(site Site, p Panel, a Accounts, log *slog.Logger, recheck time.D
 	public.Handle("GET /static/", http.StripPrefix("/static/", files))
 	// A service worker only speaks for the pages below its own address.
 	public.HandleFunc("GET /worker.js", func(w http.ResponseWriter, r *http.Request) { files.serve(w, r, "js/worker.js") })
-	public.Handle("/", au.require(private))
+	public.Handle("/", au.require(withErrorPages(private)))
 	return guard(public, site)
 }
 

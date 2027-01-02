@@ -57,7 +57,7 @@ func (p *providers) add(w http.ResponseWriter, r *http.Request) {
 func (p *providers) change(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	if !readForm(w, r) {
@@ -70,7 +70,7 @@ func (p *providers) change(w http.ResponseWriter, r *http.Request) {
 func (p *providers) remove(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	s, _ := sessionFrom(r.Context())

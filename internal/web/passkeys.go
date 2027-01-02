@@ -33,13 +33,13 @@ func (a *auth) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	origin, ok := a.site.passkeyOrigin(r)
 	if !ok {
-		http.Error(w, "Passkeys don't work at this address.", http.StatusNotFound)
+		refuse(w, r, http.StatusNotFound, "Passkeys don't work at this address.")
 		return
 	}
 	options, err := a.accounts.BeginPasskeyLogin(origin, clientIP(r, a.site))
 	switch {
 	case errors.Is(err, panel.ErrTooManyAttempts):
-		http.Error(w, "Too many attempts: try again in a few minutes.", http.StatusTooManyRequests)
+		refuse(w, r, http.StatusTooManyRequests, "Too many attempts: try again in a few minutes.")
 	case err != nil:
 		internalError(w, r, a.log, err)
 	default:
@@ -53,7 +53,7 @@ func (a *auth) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 func (a *auth) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxPasskeyForm)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		refuse(w, r, http.StatusBadRequest, "bad request")
 		return
 	}
 	page := templates.LoginPage{Next: localPath(r.PostForm.Get("next"))}
@@ -82,7 +82,7 @@ func (a *account) beginPasskey(w http.ResponseWriter, r *http.Request) {
 	}
 	origin, ok := a.site.passkeyOrigin(r)
 	if !ok {
-		http.Error(w, "passkeys don't work at this address", http.StatusNotFound)
+		refuse(w, r, http.StatusNotFound, "passkeys don't work at this address")
 		return
 	}
 	code, _ := secondFactor(form)

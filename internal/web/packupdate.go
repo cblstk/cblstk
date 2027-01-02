@@ -31,7 +31,7 @@ func (p *pages) askPack(w http.ResponseWriter, r *http.Request) (a packAsk, ok b
 		return a, false
 	}
 	if a.srv.Pack == "" {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return a, false
 	}
 	a.kind, a.form, a.backup = firstKind(a.srv.Software.Loader), r.URL.Query(), true
@@ -44,7 +44,7 @@ func (p *pages) askPack(w http.ResponseWriter, r *http.Request) (a packAsk, ok b
 	if name := a.form.Get(fieldVersion); name != "" || r.Method == http.MethodPost {
 		var err error
 		if a.version, err = modrinth.ParseID(name); err != nil {
-			http.NotFound(w, r)
+			notFound(w, r)
 			return a, false
 		}
 	}

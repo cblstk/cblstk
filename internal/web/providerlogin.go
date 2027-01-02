@@ -47,7 +47,7 @@ func (p *providerLogin) begin(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	origin, here := p.auth.site.origin(r)
 	if !ok || !here {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	next := localPath(r.URL.Query().Get("next"))
@@ -78,7 +78,7 @@ func (p *providerLogin) callback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, ok := pathID(r)
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	s, err := p.auth.session(r.Context(), r)
@@ -171,7 +171,7 @@ func (a *account) beginLink(w http.ResponseWriter, r *http.Request) {
 	}
 	origin, ok := a.site.origin(r)
 	if !ok {
-		http.Error(w, "login providers don't work at this address", http.StatusNotFound)
+		refuse(w, r, http.StatusNotFound, "login providers don't work at this address")
 		return
 	}
 	id := formID(form, "provider")

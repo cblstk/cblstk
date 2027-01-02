@@ -51,7 +51,7 @@ func (s staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s staticFiles) serve(w http.ResponseWriter, r *http.Request, name string) {
 	etag, ok := s.etags[name]
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	cache := cacheOther

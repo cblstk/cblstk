@@ -64,7 +64,7 @@ func (p *pages) changeAccess(change accessChange, says func(*accessNote) *templa
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(r)
 		if !ok {
-			http.NotFound(w, r)
+			notFound(w, r)
 			return
 		}
 		if !readForm(w, r) {

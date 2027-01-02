@@ -1,0 +1,17 @@
+package templates
+
+// Error is an error page. It stands alone: who gets it may have no session, and what is
+// around other pages may be what failed.
+templ Error(page ErrorPage) {
+	@Layout(page.Title+" - Cobblestack", nil) {
+		<div class="alone" data-testid="error-page">
+			@stack()
+			<h1>{ page.Title }</h1>
+			<p>{ page.Text }</p>
+			<a class="button main" href="/" data-testid="error-back">
+				@icon(IconServer)
+				To the start page
+			</a>
+		</div>
+	}
+}
