@@ -8,8 +8,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -65,6 +68,37 @@ func TestNewServerPage(t *testing.T) {
 		`name="java" value="java"`,
 		`name="eula" value="yes" required`, "https://aka.ms/MinecraftEULA",
 	)
+}
+
+// TestNewServerBoxes checks that the form is in boxes, and that what its browser sends
+// has one loader, though choosing another is a form of its own.
+func TestNewServerBoxes(t *testing.T) {
+	for path, want := range map[string][]string{
+		"/servers/new":               {"Software", "Server", "Machine"},
+		"/servers/new?pack=pversio1": {"Modpack", "Server", "Machine"},
+		"/servers/new/modpacks?q=x":  {"Find on Modrinth"},
+	} {
+		rec, _ := serve(packPanel(t), http.MethodGet, path, false)
+		if got := boxes(t, rec.Body); !slices.Equal(got, want) {
+			t.Errorf("%s: boxes %q, want %q", path, got, want)
+		}
+	}
+
+	doc := open(t, demoPanel(), "/servers/new?loader=forge")
+	form := find(doc, func(n *html.Node) bool { return n.Data == "form" && attr(n, "action") == "/servers" })[0]
+	sent := 0
+	for _, f := range find(form, func(n *html.Node) bool { return attr(n, "name") == "loader" }) {
+		if other := attr(f, "form"); other == "" {
+			sent++
+		} else if len(find(doc, func(n *html.Node) bool {
+			return n.Data == "form" && attr(n, "id") == other && attr(n, "method") == "get" && attr(n, "action") == "/servers/new"
+		})) != 1 {
+			t.Errorf("the loader is for the form %q, which isn't there", other)
+		}
+	}
+	if sent != 1 {
+		t.Errorf("the form sends %d loaders, want one", sent)
+	}
 }
 
 func TestNewServerVersions(t *testing.T) {

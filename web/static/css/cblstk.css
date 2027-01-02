@@ -316,6 +316,11 @@ button:is(:disabled, [aria-disabled="true"]) {
 	margin: 0;
 }
 
+/* Two in one column, where the one beside them is longer */
+.boxes > div > .box:first-child {
+	margin-top: 0;
+}
+
 /* Notices: what was done, what to watch out for, what failed */
 .notice,
 .error {
@@ -396,7 +401,7 @@ ul.error {
 
 .login form + form,
 .settings form + form,
-.settings .fields + form,
+.settings .fields + :is(form, .fields),
 .settings .error + form {
 	margin-top: 1rem;
 }

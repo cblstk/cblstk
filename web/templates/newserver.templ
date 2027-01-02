@@ -2,11 +2,11 @@ package templates
 
 // NewServer is the form for a new server. The loader is chosen in a form of
 // its own, which works without JavaScript too: it loads the page again for
-// that loader.
+// that loader. It can't be around its field, which is in the box within the other form.
 templ NewServer(page NewServerPage) {
 	@Layout("New server - Cobblestack", nil) {
 		<h1>New server</h1>
-		<section class="settings" data-testid="new-server">
+		<section class="settings wide" data-testid="new-server">
 			if len(page.Problems) > 0 {
 				<ul class="error" role="alert">
 					for _, problem := range page.Problems {
@@ -15,23 +15,41 @@ templ NewServer(page NewServerPage) {
 				</ul>
 			}
 			if page.Pack == nil {
-				@loaderChoice(page)
+				<p><a href={ templ.URL(page.PacksURL) } data-testid="from-modpack">Make it from a modpack</a></p>
 			}
 			<form method="post" action="/servers">
-				if page.Pack != nil {
-					@newPack(*page.Pack, page.PacksURL)
-				} else {
-					@Software(page.Software)
-				}
-				<label>
-					Name <span class="hint">(1 to 32 of a-z, 0-9 and -)</span>
-					<input name="name" value={ page.Name } maxlength="32" pattern="[a-z0-9\-]+" autocomplete="off" required/>
-				</label>
-				@machineFields(page.Machine)
-				<label>
-					Owner <span class="hint">(optional: a username)</span>
-					<input name="owner" value={ page.Owner } maxlength="32" autocomplete="off"/>
-				</label>
+				<div class="boxes">
+					<div>
+						<section class="box">
+							if page.Pack != nil {
+								@newPack(*page.Pack, page.PacksURL)
+							} else {
+								<h2>Software</h2>
+								@loaderChoice(page)
+								@Software(page.Software)
+							}
+						</section>
+						<section class="box">
+							<h2>Server</h2>
+							<div class="fields">
+								<label>
+									Name <span class="hint">(1 to 32 of a-z, 0-9 and -)</span>
+									<input name="name" value={ page.Name } maxlength="32" pattern="[a-z0-9\-]+" autocomplete="off" required/>
+								</label>
+								<label>
+									Owner <span class="hint">(optional: a username)</span>
+									<input name="owner" value={ page.Owner } maxlength="32" autocomplete="off"/>
+								</label>
+							</div>
+						</section>
+					</div>
+					<section class="box">
+						<h2>Machine</h2>
+						<div class="fields">
+							@machineFields(page.Machine)
+						</div>
+					</section>
+				</div>
 				<label class="checkbox">
 					<input type="checkbox" name="eula" value="yes" required checked?={ page.EULA }/>
 					<span>I accept the <a href="https://aka.ms/MinecraftEULA" rel="noreferrer">Minecraft EULA</a></span>
@@ -41,50 +59,54 @@ templ NewServer(page NewServerPage) {
 					Create
 				</button>
 			</form>
+			if page.Pack == nil {
+				<form id="new-server-loader" method="get" action="/servers/new"></form>
+			}
 		</section>
 	}
 }
 
 templ loaderChoice(page NewServerPage) {
-	<p><a href={ templ.URL(page.PacksURL) } data-testid="from-modpack">Make it from a modpack</a></p>
-	<form
-		method="get"
-		action="/servers/new"
-		hx-get={ templ.URL(page.Software.URL) }
-		hx-trigger="change, submit"
-		hx-target="#software"
-		hx-swap="outerHTML"
-	>
+	<div class="fields">
 		<label>
 			Loader <span class="hint">(what the server runs on; mods need Fabric, Forge or NeoForge, plugins need Paper)</span>
-			<select name="loader">
+			<select
+				name="loader"
+				form="new-server-loader"
+				hx-get={ templ.URL(page.Software.URL) }
+				hx-target="#software"
+				hx-swap="outerHTML"
+			>
 				@selectOptions(page.Loaders)
 			</select>
 		</label>
 		<noscript>
-			<button type="submit">
+			<button type="submit" form="new-server-loader">
 				@icon(IconShow)
 				Show its versions
 			</button>
 		</noscript>
-	</form>
+	</div>
 }
 
 // newPack is the modpack that a new server is made of, in place of the
 // choice of its software.
 templ newPack(v NewPackView, packsURL string) {
-	<input type="hidden" name="pack" value={ v.Version }/>
-	if v.Software != "" {
-		<div class="project" data-testid="new-pack">
-			@projectIcon(v.Icon, "48")
-			<div>
-				<a href={ templ.URL(v.Pack.URL) }>{ v.Pack.Label }</a>
-				<br/>
-				<span class="hint">{ "It runs on " + v.Software + ". " + v.Java }</span>
+	<h2>Modpack</h2>
+	<div class="fields">
+		<input type="hidden" name="pack" value={ v.Version }/>
+		if v.Software != "" {
+			<div class="project" data-testid="new-pack">
+				@projectIcon(v.Icon, "48")
+				<div>
+					<a href={ templ.URL(v.Pack.URL) }>{ v.Pack.Label }</a>
+					<br/>
+					<span class="hint">{ "It runs on " + v.Software + ". " + v.Java }</span>
+				</div>
 			</div>
-		</div>
-	}
-	<p><a href={ templ.URL(packsURL) }>Choose another modpack</a></p>
+		}
+		<p><a href={ templ.URL(packsURL) }>Choose another modpack</a></p>
+	</div>
 }
 
 // Software is the versions of the chosen loader, the Java the chosen one

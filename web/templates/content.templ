@@ -114,8 +114,11 @@ templ Modpacks(page ContentPage) {
 		if page.Error != "" {
 			<p class="error" role="alert" data-testid="content-error">{ page.Error }</p>
 		}
-		@contentSearch(page)
-		@Results(*page.Results)
+		<section class="box">
+			<h2>Find on Modrinth</h2>
+			@contentSearch(page)
+			@Results(*page.Results)
+		</section>
 	}
 }
 
