@@ -151,7 +151,7 @@ func (a *alerts) list(r *http.Request, page *templates.AlertsPage) error {
 	}
 	for _, t := range targets {
 		page.Targets = append(page.Targets, templates.AlertRow{
-			Name: t.Name, Place: kindName(t.Kind) + ", " + t.Place, Last: lastDelivery(t.Last), Failed: t.Last.Problem != "",
+			Name: t.Name, Place: kindName(t.Kind) + ", " + t.Place, Last: alertWords.about(t.Last), Failed: t.Last.Problem != "",
 			URL: alertsURL + "/" + strconv.FormatInt(t.ID, 10),
 		})
 	}
@@ -168,7 +168,7 @@ func (a *alerts) list(r *http.Request, page *templates.AlertsPage) error {
 
 func browserRow(b panel.AlertBrowser) templates.AlertRow {
 	row := templates.AlertRow{
-		Name: b.Name, Place: "Browser of " + b.User + ", " + b.Place, Last: lastDelivery(b.Last), Failed: b.Last.Problem != "",
+		Name: b.Name, Place: "Browser of " + b.User + ", " + b.Place, Last: alertWords.about(b.Last), Failed: b.Last.Problem != "",
 		Paused: b.Paused, URL: browsersURL + "/" + strconv.FormatInt(b.ID, 10),
 	}
 	if b.Paused {
@@ -206,14 +206,33 @@ func kindName(k alert.Kind) string {
 	return string(k)
 }
 
-// lastDelivery says how the last alert to a target went.
-func lastDelivery(d panel.Delivery) templates.Sentence {
+// deliveryWords are the words for how the last of something that is sent went:
+// nothing was sent yet, it arrived, or it didn't.
+type deliveryWords struct {
+	never       string
+	well, badly string // before the time
+	becauseOf   string // after the time, and before the problem
+}
+
+var (
+	alertWords = deliveryWords{
+		never: "Nothing was sent since cblstk started.",
+		well:  "The last alert arrived on ", badly: "The last alert, on ", becauseOf: ", did not arrive: ",
+	}
+	copyWords = deliveryWords{
+		never: "Nothing was copied since cblstk started or the storage was set up.",
+		well:  "The last copy was made on ", badly: "The last copy, on ", becauseOf: ", failed: ",
+	}
+)
+
+// about is d in these words.
+func (w deliveryWords) about(d panel.Delivery) templates.Sentence {
 	at := timeOf(d.At, byMinute)
 	switch {
 	case d.At.IsZero():
-		return templates.Sentence{{Text: "Nothing was sent since cblstk started."}}
+		return templates.Sentence{{Text: w.never}}
 	case d.Problem != "":
-		return sentenceWith("The last alert, on ", at, ", did not arrive: "+d.Problem+".")
+		return sentenceWith(w.badly, at, w.becauseOf+d.Problem+".")
 	}
-	return sentenceWith("The last alert arrived on ", at, ".")
+	return sentenceWith(w.well, at, ".")
 }

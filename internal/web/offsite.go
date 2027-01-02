@@ -275,7 +275,7 @@ func (o *offsites) render(w http.ResponseWriter, r *http.Request, kind offsite.K
 		place := offsite.Target{Kind: target.Kind, Address: target.Address, Folder: target.Folder}
 		page.Target = &templates.OffsiteTarget{
 			Place: storageKind(target.Kind) + ", " + place.String(), Fingerprint: target.Fingerprint,
-			Total: totalCopies(target.Total), Last: lastCopy(target.Last), Failed: target.Last.Problem != "",
+			Total: totalCopies(target.Total), Last: copyWords.about(target.Last), Failed: target.Last.Problem != "",
 		}
 	}
 	kind = cmp.Or(kind, target.Kind, storageKinds[0])
@@ -319,18 +319,6 @@ func totalCopies(size int64) string {
 		return "There are no copies of the servers here yet."
 	}
 	return "The copies of the servers here take " + formatBytes(size) + "."
-}
-
-// lastCopy says how the last copy went.
-func lastCopy(d panel.Delivery) templates.Sentence {
-	at := timeOf(d.At, byMinute)
-	switch {
-	case d.At.IsZero():
-		return templates.Sentence{{Text: "Nothing was copied since cblstk started or the storage was set up."}}
-	case d.Problem != "":
-		return sentenceWith("The last copy, on ", at, ", failed: "+d.Problem+".")
-	}
-	return sentenceWith("The last copy was made on ", at, ".")
 }
 
 func (o *offsites) older(w http.ResponseWriter, r *http.Request) {
