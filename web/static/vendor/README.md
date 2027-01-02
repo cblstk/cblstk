@@ -7,6 +7,7 @@ Run `sha256sum -c SHA256SUMS` in this directory to check by hand.
 
 | Directory | Package | Version | License | Files |
 |---|---|---|---|---|
+| ace | ace-builds | 1.45.2 | BSD-3-Clause | src-min-noconflict/: ace.js, keybinding-vim.js, ext-searchbox.js, and mode-*.js for json, yaml, toml and properties |
 | htmx | htmx.org | 2.0.11 | 0BSD | dist/htmx.min.js |
 | qrcode-generator | qrcode-generator | 2.0.4 | MIT | dist/qrcode.js |
 | xterm | @xterm/xterm | 6.0.0 | MIT | lib/xterm.js, css/xterm.css |
@@ -14,6 +15,8 @@ Run `sha256sum -c SHA256SUMS` in this directory to check by hand.
 
 Tarballs and their integrity:
 
+- https://registry.npmjs.org/ace-builds/-/ace-builds-1.45.2.tgz
+  sha512-a0IADaETGBnBW5CIkniUJn7F+NyTuHWKqlv1A8FXaMmFflJsMGnU3TzkiyslInqIZ3odfcVKOdXBGIKBefzFDA==
 - https://registry.npmjs.org/htmx.org/-/htmx.org-2.0.11.tgz
   sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt636dtamA==
 - https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-2.0.4.tgz

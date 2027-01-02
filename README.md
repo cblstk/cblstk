@@ -118,6 +118,7 @@ Each of these has a license that fits cblstk's own.
 
 | In the browser | License | For |
 |---|---|---|
+| [ace-builds](https://github.com/ajaxorg/ace) | BSD-3-Clause | the file editor, with its vim keys |
 | [htmx.org](https://github.com/bigskysoftware/htmx) | 0BSD | pages that change without a reload |
 | [@xterm/xterm](https://github.com/xtermjs/xterm.js) | MIT | the console |
 | [@xterm/addon-fit](https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit) | MIT | the console's size |
