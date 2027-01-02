@@ -31,9 +31,6 @@ const (
 // byte of it a line end that takes six bytes in a form.
 const maxEditForm = 6*panel.MaxTextBytes + 16<<10
 
-// fileModified is how a file's time is shown.
-const fileModified = "2006-01-02 15:04 UTC"
-
 // filesNote is what the last change to a server's files did, and why it
 // failed: some of an upload's files can be done before one fails.
 type filesNote struct {
@@ -184,7 +181,7 @@ var editorModes = map[string]string{
 // fileRow is the line of e, an entry of the folder dir in server id, with
 // what it offers. A name cblstk doesn't allow offers nothing.
 func fileRow(id int64, dir nodeapi.FilePath, e nodeapi.FileEntry) templates.FileRow {
-	row := templates.FileRow{Name: e.Name, Modified: e.ModTime.UTC().Format(fileModified)}
+	row := templates.FileRow{Name: e.Name, Modified: timeOf(e.ModTime, byMinute)}
 	name, err := dir.Join(e.Name)
 	if err != nil || strings.ContainsRune(e.Name, utf8.RuneError) {
 		return row

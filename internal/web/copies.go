@@ -35,7 +35,7 @@ func backupRows(srv panel.Server, b nodeapi.Backups, copies panel.Copies) []temp
 	var rows []templates.BackupRow
 	for _, backup := range list {
 		row := templates.BackupRow{
-			ID: backup.Name.String(), Label: backup.Name.At().Format(backupLabel), Kind: kindLabel(backup.Name.Kind()), Size: formatBytes(backup.Size),
+			ID: backup.Name.String(), Made: timeOf(backup.Name.At(), bySecond), Kind: kindLabel(backup.Name.Kind()), Size: formatBytes(backup.Size),
 			CanRestore: b.Task == nodeapi.TaskNone && srv.State.CanRestore(),
 		}
 		if here[backup.Name] {
@@ -101,7 +101,7 @@ func restoreCopy(ctx context.Context, p Panel, by panel.Actor, id int64, name no
 }
 
 func deleteCopy(ctx context.Context, p Panel, by panel.Actor, id int64, name nodeapi.BackupName, _ url.Values) (backupNote, error) {
-	return backupNote{notice: "Deleted the off-site copy of " + name.At().Format(backupLabel) + "."}, p.DeleteCopy(ctx, by, id, name)
+	return backupNote{notice: sentenceWith("Deleted the off-site copy of ", timeOf(name.At(), bySecond), ".")}, p.DeleteCopy(ctx, by, id, name)
 }
 
 // copyingView is the button that turns copying srv's backups on or off.

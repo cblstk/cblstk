@@ -100,7 +100,9 @@ templ fileRow(f FileRow) {
 			}
 		</td>
 		<td class="nowrap" data-label="Size">{ f.Size }</td>
-		<td class="nowrap" data-label="Changed">{ f.Modified }</td>
+		<td class="nowrap" data-label="Changed">
+			@part(f.Modified)
+		</td>
 		<td class="actions">
 			<div>
 				if f.DownloadURL != "" {

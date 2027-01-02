@@ -19,6 +19,7 @@ import (
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/panel"
+	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
 // The fake panel's backup methods: they answer with f.backups and
@@ -93,7 +94,7 @@ func TestBackupsView(t *testing.T) {
 		t.Fatalf("owner, stopped: %+v", v)
 	}
 	row := v.Rows[0]
-	if row.Label != "2026-12-15 10:30:00 UTC" || row.Kind != "manual" || row.Size != "3.0 GiB" || !row.CanRestore ||
+	if row.Made.Text != "2026-12-15 10:30:00 UTC" || row.Kind != "manual" || row.Size != "3.0 GiB" || !row.CanRestore ||
 		row.DownloadURL != "/servers/1/backups/20261215T103000Z-manual" ||
 		row.RestoreURL != "/servers/1/backups/20261215T103000Z-manual/restore" ||
 		row.DeleteURL != "/servers/1/backups/20261215T103000Z-manual/delete" {
@@ -139,8 +140,8 @@ func TestBackupsView(t *testing.T) {
 	failed := twoBackups()
 	failed.Last = nodeapi.LastTask{Task: nodeapi.TaskBackup, At: time.Date(2026, 12, 15, 9, 5, 0, 0, time.UTC), Failed: true}
 	v = backupsView(owner, stopped, failed, panel.Copies{}, nil, backupNote{})
-	if v.Last != "The last backup failed, at 2026-12-15 09:05 UTC." || !v.LastFailed {
-		t.Errorf("Last = %q, LastFailed = %t; want the failure", v.Last, v.LastFailed)
+	if said(v.Last) != "The last backup failed, at 2026-12-15 09:05 UTC." || !v.LastFailed {
+		t.Errorf("Last = %q, LastFailed = %t; want the failure", said(v.Last), v.LastFailed)
 	}
 
 	v = backupsView(owner, stopped, nodeapi.Backups{}, panel.Copies{}, errors.New("readdir /secret: denied"), backupNote{})
@@ -148,9 +149,9 @@ func TestBackupsView(t *testing.T) {
 		t.Errorf("a failure: %+v", v)
 	}
 
-	v = backupsView(owner, stopped, twoBackups(), panel.Copies{}, nil, backupNote{confirm: &restoreAsk{name: manualName}, notice: "n", err: "e"})
-	if v.Confirm == nil || v.Confirm.What != "backup of 2026-12-15 10:30:00 UTC" || v.Confirm.URL != "/servers/1/backups/20261215T103000Z-manual/restore" ||
-		v.Notice != "n" || v.Error != "e" {
+	v = backupsView(owner, stopped, twoBackups(), panel.Copies{}, nil, backupNote{confirm: &restoreAsk{name: manualName}, notice: templates.Sentence{{Text: "n"}}, err: "e"})
+	if v.Confirm == nil || said(v.Confirm.Ask) != "Replace the world with the backup of 2026-12-15 10:30:00 UTC? Everything saved since then is lost." || v.Confirm.URL != "/servers/1/backups/20261215T103000Z-manual/restore" ||
+		said(v.Notice) != "n" || v.Error != "e" {
 		t.Errorf("a restore to confirm: %+v", v)
 	}
 }
@@ -176,7 +177,7 @@ func TestLastLine(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := lastLine(tt.last); got != tt.want {
+			if got := said(lastLine(tt.last)); got != tt.want {
 				t.Errorf("lastLine(%+v) = %q, want %q", tt.last, got, tt.want)
 			}
 		})
@@ -206,12 +207,12 @@ func TestBackupsFragment(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "every 2s") || strings.Contains(rec.Body.String(), "backup-failed") {
 		t.Errorf("polls with no task, or reports a failure: %q", rec.Body.String())
 	}
-	wantBody(t, rec.Body.String(),
+	wantBody(t, untimed(rec.Body.String()),
 		`hx-get="/servers/1/backups" hx-trigger="server-state from:body"`,
 		`<p class="notice" role="status" data-testid="backup-done">Restored the backup of 2026-12-15 10:30:00 UTC, at 2026-12-15 11:02 UTC.</p>`)
 	p.backups.Last.Failed = true
 	rec, _ = serve(p, http.MethodGet, "/servers/1/backups", true)
-	wantBody(t, rec.Body.String(),
+	wantBody(t, untimed(rec.Body.String()),
 		`<p class="error" data-testid="backup-failed">The last restore failed, at 2026-12-15 11:02 UTC.</p>`)
 	p.backupsErr = errors.New("readdir /secret/backups: denied")
 	rec, logs := serve(p, http.MethodGet, "/servers/1/backups", true)
@@ -370,7 +371,7 @@ func TestBackupActions(t *testing.T) {
 			if got := fmt.Sprint(p.tasks); got != tt.wantTasks {
 				t.Errorf("panel calls = %s, want %s", got, tt.wantTasks)
 			}
-			wantBody(t, body, tt.wantBody...)
+			wantBody(t, untimed(body), tt.wantBody...)
 			if tt.htmx && strings.Contains(body, "<html") {
 				t.Errorf("htmx got the whole page")
 			}

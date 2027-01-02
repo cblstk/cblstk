@@ -120,7 +120,7 @@ func TestOffsitePage(t *testing.T) {
 		t.Fatalf("status %d, Cache-Control %q; want 200 and no-store", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 	body := rec.Body.String()
-	wantBody(t, body,
+	wantBody(t, untimed(body),
 		"<title>Storage - Cobblestack</title>", "S3, my-bucket at s3.example",
 		"The last copy was made on 2026-12-28 10:30 UTC.", "The copies of the servers here take 3.0 GiB.",
 		`href="/admin/offsite/older"`, `action="/admin/offsite/change"`, `action="/admin/offsite/remove"`, `action="/admin/offsite"`,
@@ -230,7 +230,7 @@ func TestLastCopy(t *testing.T) {
 		p := offsitePanel()
 		p.offsite.Last = last
 		rec, _ := serve(p, "GET", "/admin/offsite", false)
-		wantBody(t, rec.Body.String(), want)
+		wantBody(t, untimed(rec.Body.String()), want)
 	}
 }
 
@@ -378,7 +378,7 @@ func TestOlderCopyActions(t *testing.T) {
 			if tt.wantCode == http.StatusSeeOther && rec.Header().Get("Location") != "/servers/2/backups" {
 				t.Errorf("sent to %q, want the server's backups, which say how it goes", rec.Header().Get("Location"))
 			}
-			wantBody(t, body, tt.want...)
+			wantBody(t, untimed(body), tt.want...)
 			for _, not := range tt.not {
 				if strings.Contains(body, not) {
 					t.Errorf("body contains %q", not)

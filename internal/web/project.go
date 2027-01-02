@@ -35,7 +35,6 @@ const (
 	// it may take to fetch one.
 	imageAge  = 24 * time.Hour
 	imageTime = 2 * time.Minute
-	dayLabel  = "2006-01-02"
 )
 
 // tabs are the parts of a project's page.
@@ -141,7 +140,7 @@ func aboutView(about panel.About) *templates.AboutView {
 		{Label: "By", Text: authors(about.Authors)},
 		{Label: "Downloads", Text: count(about.Downloads)},
 		{Label: "Followers", Text: count(about.Followers)},
-		{Label: "Updated", Text: about.Updated.UTC().Format(dayLabel)},
+		{Label: "Updated", Text: about.Updated.UTC().Format(byDay)},
 		{Label: "Licence", Text: licence(about.License), URL: about.License.URL},
 		{Label: "Categories", Text: categoryNames(about.Categories)},
 	}}
@@ -218,7 +217,7 @@ func (a contentAsk) history(v *templates.AboutView, project modrinth.ID, version
 	for _, version := range versions {
 		view := templates.VersionView{
 			Pick:      templates.Link{Label: a.versionLabel(version), URL: a.projectURL(project, url.Values{fieldVersion: {string(version.ID)}, fieldTab: {tabVersions}})},
-			Published: version.Published.UTC().Format(dayLabel),
+			Published: version.Published.UTC().Format(byDay),
 		}
 		if left -= len(version.Changelog); left < 0 {
 			view.Problem = "It is too long to show here. Read it on Modrinth."

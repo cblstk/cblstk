@@ -110,7 +110,7 @@ func TestAlertsPage(t *testing.T) {
 		t.Fatalf("status %d, Cache-Control %q; want 200 and no-store", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 	body := rec.Body.String()
-	wantBody(t, body,
+	wantBody(t, untimed(body),
 		"<title>Alerts - Cobblestack</title>",
 		"&lt;b&gt;Anna&lt;/b&gt;", "Telegram, @my_bot", "Nothing was sent since cblstk started.",
 		"ntfy, ntfy.sh", "The last alert arrived on 2026-12-26 10:30 UTC.",

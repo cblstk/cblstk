@@ -30,9 +30,6 @@ const (
 // services have long addresses.
 const maxBrowserForm = 16 << 10
 
-// deliveryTime is how the page says when an alert was sent.
-const deliveryTime = "2006-01-02 15:04 UTC"
-
 // alerts serves the page where admins set where alerts go. As with admin, the
 // panel decides who may.
 type alerts struct {
@@ -175,7 +172,7 @@ func browserRow(b panel.AlertBrowser) templates.AlertRow {
 		Paused: b.Paused, URL: browsersURL + "/" + strconv.FormatInt(b.ID, 10),
 	}
 	if b.Paused {
-		row.Last, row.Failed = "Nothing is sent there: "+b.User+" is disabled or no longer an admin.", false
+		row.Last, row.Failed = templates.Sentence{{Text: "Nothing is sent there: " + b.User + " is disabled or no longer an admin."}}, false
 	}
 	return row
 }
@@ -210,13 +207,13 @@ func kindName(k alert.Kind) string {
 }
 
 // lastDelivery says how the last alert to a target went.
-func lastDelivery(d panel.Delivery) string {
-	at := d.At.UTC().Format(deliveryTime)
+func lastDelivery(d panel.Delivery) templates.Sentence {
+	at := timeOf(d.At, byMinute)
 	switch {
 	case d.At.IsZero():
-		return "Nothing was sent since cblstk started."
+		return templates.Sentence{{Text: "Nothing was sent since cblstk started."}}
 	case d.Problem != "":
-		return "The last alert, on " + at + ", did not arrive: " + d.Problem + "."
+		return sentenceWith("The last alert, on ", at, ", did not arrive: "+d.Problem+".")
 	}
-	return "The last alert arrived on " + at + "."
+	return sentenceWith("The last alert arrived on ", at, ".")
 }

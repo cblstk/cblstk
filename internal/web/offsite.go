@@ -322,15 +322,15 @@ func totalCopies(size int64) string {
 }
 
 // lastCopy says how the last copy went.
-func lastCopy(d panel.Delivery) string {
-	at := d.At.UTC().Format(deliveryTime)
+func lastCopy(d panel.Delivery) templates.Sentence {
+	at := timeOf(d.At, byMinute)
 	switch {
 	case d.At.IsZero():
-		return "Nothing was copied since cblstk started or the storage was set up."
+		return templates.Sentence{{Text: "Nothing was copied since cblstk started or the storage was set up."}}
 	case d.Problem != "":
-		return "The last copy, on " + at + ", failed: " + d.Problem + "."
+		return sentenceWith("The last copy, on ", at, ", failed: "+d.Problem+".")
 	}
-	return "The last copy was made on " + at + "."
+	return sentenceWith("The last copy was made on ", at, ".")
 }
 
 func (o *offsites) older(w http.ResponseWriter, r *http.Request) {
@@ -362,7 +362,7 @@ func (o *offsites) restoreOlder(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, o.log, listErr)
 		return
 	}
-	ask := templates.OlderRestore{Copy: file.String(), What: copyLabel(file), AskPassphrase: errors.Is(err, offsite.ErrPassphrase)}
+	ask := templates.OlderRestore{Copy: file.String(), Ask: copyNamed("Restore the copy of ", file, ". It replaces the whole world of the server you choose."), AskPassphrase: errors.Is(err, offsite.ErrPassphrase)}
 	for _, srv := range servers {
 		if srv.State.CanRestore() {
 			ask.Servers = append(ask.Servers, templates.ServerChoice{ID: strconv.FormatInt(srv.ID, 10), Name: srv.Name, Chosen: idErr == nil && srv.ID == id})
@@ -379,12 +379,13 @@ func (o *offsites) deleteOlder(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = o.panel.DeleteOlder(r.Context(), actor(r), file)
 	}
-	o.renderOlder(w, r, templates.OlderCopiesPage{Notice: "Deleted the copy of " + copyLabel(file) + "."}, err)
+	o.renderOlder(w, r, templates.OlderCopiesPage{Notice: copyNamed("Deleted the copy of ", file, ".")}, err)
 }
 
-// copyLabel names an older copy: its server, and when the backup was made.
-func copyLabel(f panel.CopyFile) string {
-	return f.Server() + " of " + f.Backup().At().Format(backupLabel)
+// copyNamed is a sentence with the name of an older copy in it: its server, and when the
+// backup was made.
+func copyNamed(before string, f panel.CopyFile, after string) templates.Sentence {
+	return sentenceWith(before+f.Server()+" of ", timeOf(f.Backup().At(), bySecond), after)
 }
 
 // renderOlder writes page, with the list of orphaned copies unless it asks about
@@ -406,7 +407,7 @@ func (o *offsites) renderOlder(w http.ResponseWriter, r *http.Request, page temp
 			fail(w, r, o.log, err)
 			return
 		}
-		page.Notice = ""
+		page.Notice = nil
 	}
 	o.frame.page(w, r, status, templates.OlderCopies(page))
 }
@@ -417,7 +418,7 @@ func olderRows(list []panel.Copy) (rows []templates.OlderCopyRow, total string) 
 	for _, c := range list {
 		size += c.Size
 		rows = append(rows, templates.OlderCopyRow{
-			Copy: c.String(), Server: c.Server(), Folder: c.Folder(), Label: c.Backup().At().Format(backupLabel),
+			Copy: c.String(), Server: c.Server(), Folder: c.Folder(), Made: timeOf(c.Backup().At(), bySecond),
 			Kind: kindLabel(c.Backup().Kind()), Size: formatBytes(c.Size),
 		})
 	}

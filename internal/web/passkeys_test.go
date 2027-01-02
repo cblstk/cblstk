@@ -251,7 +251,7 @@ func TestAccountPage_Passkeys(t *testing.T) {
 		{ID: 5, Name: "key", Added: time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)},
 	}}
 	rec, _ := request(handlerWith(a), "GET", "/account", goodToken, nil, nil)
-	body := rec.Body.String()
+	body := untimed(rec.Body.String())
 	for _, want := range []string{
 		`value="3"`, "&lt;b&gt;phone&lt;/b&gt;", "added 2026-12-24, last used 2026-12-26",
 		`value="5"`, "added 2026-12-25, last used never",

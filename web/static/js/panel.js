@@ -2,6 +2,7 @@
 // open while the block that it is in would replace itself. And a list with boxes to tick
 // (contentChoices) has one for all of them, and says how many are ticked. A button that
 // sends something is busy until the answer is there, and a notice says when none comes.
+// Times are in the browser's zone.
 "use strict";
 
 (() => {
@@ -58,6 +59,21 @@
 	});
 	document.addEventListener("htmx:load", tally); // the list was replaced
 	addEventListener("pageshow", tally); // the browser may have ticked what was ticked before
+
+	// The page says times in UTC, as "2026-12-15 10:30 UTC" or only the day. Here they get the
+	// browser's zone, to the same precision, and keep UTC in their title.
+	const two = (number) => String(number).padStart(2, "0");
+	const localTimes = () => {
+		for (const time of document.querySelectorAll("time[datetime]:not([title])")) {
+			const at = new Date(time.dateTime);
+			const day = [at.getFullYear(), two(at.getMonth() + 1), two(at.getDate())].join("-");
+			const clock = [at.getHours(), at.getMinutes(), at.getSeconds()].map(two).join(":");
+			time.title = at.toISOString().slice(0, 19).replace("T", " ") + " UTC";
+			time.textContent = `${day} ${clock}`.slice(0, time.textContent.replace(" UTC", "").length);
+		}
+	};
+	localTimes();
+	document.addEventListener("htmx:afterSwap", localTimes); // before it is drawn, which htmx:load is not
 
 	// A busy button does nothing when it is pressed again, also by Enter in a field, which
 	// presses it too. So nothing is sent twice.

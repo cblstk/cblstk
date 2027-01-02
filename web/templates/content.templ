@@ -161,9 +161,13 @@ templ ContentTask(v ContentTaskView) {
 			hx-swap="outerHTML"
 		>{ v.Task }</p>
 	} else if v.Failed {
-		<p id="content-task" class="error" role="alert" data-testid="content-last">{ v.Last }</p>
-	} else if v.Last != "" {
-		<p id="content-task" class="hint" data-testid="content-last">{ v.Last }</p>
+		<p id="content-task" class="error" role="alert" data-testid="content-last">
+			@sentence(v.Last)
+		</p>
+	} else if len(v.Last) > 0 {
+		<p id="content-task" class="hint" data-testid="content-last">
+			@sentence(v.Last)
+		</p>
 	}
 }
 

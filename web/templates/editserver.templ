@@ -85,8 +85,10 @@ templ Install(v InstallView) {
 		if v.Task != "" {
 			<p class="notice" role="status" data-testid="install-task">{ v.Task }</p>
 		}
-		if v.Failed != "" {
-			<p class="error" role="alert" data-testid="install-failed">{ v.Failed }</p>
+		if len(v.Failed) > 0 {
+			<p class="error" role="alert" data-testid="install-failed">
+				@sentence(v.Failed)
+			</p>
 		}
 		if v.Error != "" {
 			<p class="error" role="alert" data-testid="install-error">{ v.Error }</p>

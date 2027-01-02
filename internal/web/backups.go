@@ -14,9 +14,6 @@ import (
 	"git.h0stb3rry.org/cblstk/cblstk/web/templates"
 )
 
-// backupLabel is how a backup is named on the page: when it was made.
-const backupLabel = "2006-01-02 15:04:05 UTC"
-
 // backupsNotes is what the page of the backups says of the last change, in the box that
 // it was made in.
 type backupsNotes struct {
@@ -28,7 +25,7 @@ type backupsNotes struct {
 // backupNote is what the last backup action did, or why it failed, and the
 // restore it asks the user to confirm, if any.
 type backupNote struct {
-	notice  string
+	notice  templates.Sentence
 	err     string
 	confirm *restoreAsk
 }
@@ -42,11 +39,14 @@ type restoreAsk struct {
 
 // view is a as the page asks it of server id's user.
 func (a restoreAsk) view(id int64) *templates.RestoreConfirm {
-	at := a.name.At().Format(backupLabel)
+	what, url := "backup", serverURL(id)+"/backups/"+a.name.String()
 	if a.copy {
-		return &templates.RestoreConfirm{What: "off-site copy of " + at, URL: copyURL(id, a.name) + "/restore", AskPassphrase: a.passphrase}
+		what, url = "off-site copy", copyURL(id, a.name)
 	}
-	return &templates.RestoreConfirm{What: "backup of " + at, URL: serverURL(id) + "/backups/" + a.name.String() + "/restore"}
+	return &templates.RestoreConfirm{
+		Ask: sentenceWith("Replace the world with the "+what+" of ", timeOf(a.name.At(), bySecond), "? Everything saved since then is lost."),
+		URL: url + "/restore", AskPassphrase: a.passphrase,
+	}
 }
 
 // serverBackups is the page of a server's backups, or for htmx only their block.
@@ -147,13 +147,10 @@ func backupNews(by panel.Actor, srv panel.Server, b nodeapi.Backups, err error, 
 		v.Refresh = "every 2s"
 	}
 	if v.Task != "" || v.Error != "" {
-		v.Last = ""
+		v.Last = nil
 	}
 	return v
 }
-
-// endedLabel is how the end of a task is timed on the page.
-const endedLabel = "2006-01-02 15:04 UTC"
 
 // taskTexts say what a task is doing, and before the time, how it ended.
 var taskTexts = map[nodeapi.Task]struct{ doing, done, failed string }{
@@ -166,20 +163,20 @@ var taskTexts = map[nodeapi.Task]struct{ doing, done, failed string }{
 }
 
 // lastLine says how a server's last task ended, if one has.
-func lastLine(l nodeapi.LastTask) string {
+func lastLine(l nodeapi.LastTask) templates.Sentence {
 	text := taskTexts[l.Task]
-	how := text.done
+	how := templates.Sentence{{Text: text.done}}
 	switch {
 	case l.Task == nodeapi.TaskNone:
-		return ""
+		return nil
 	case l.Failed:
-		how = text.failed
+		how[0].Text = text.failed
 	case l.Task == nodeapi.TaskRestore && l.Backup == (nodeapi.BackupName{}):
-		how = "Restored an off-site copy,"
+		how[0].Text = "Restored an off-site copy,"
 	case l.Task == nodeapi.TaskRestore:
-		how = "Restored the backup of " + l.Backup.At().Format(backupLabel) + ","
+		how = sentenceWith("Restored the backup of ", timeOf(l.Backup.At(), bySecond), ",")
 	}
-	return how + " at " + l.At.UTC().Format(endedLabel) + "."
+	return append(how, sentenceWith(" at ", timeOf(l.At, byMinute), ".")...)
 }
 
 // taskLine says what the node is doing with a server's files.
@@ -211,7 +208,7 @@ func restoreBackup(ctx context.Context, p Panel, by panel.Actor, id int64, name 
 }
 
 func deleteBackup(ctx context.Context, p Panel, by panel.Actor, id int64, name nodeapi.BackupName, _ url.Values) (backupNote, error) {
-	return backupNote{notice: "Deleted the backup of " + name.At().Format(backupLabel) + "."}, p.DeleteBackup(ctx, by, id, name)
+	return backupNote{notice: sentenceWith("Deleted the backup of ", timeOf(name.At(), bySecond), ".")}, p.DeleteBackup(ctx, by, id, name)
 }
 
 // backupAction does act on the server in the path and answers with the

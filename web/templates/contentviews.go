@@ -87,10 +87,10 @@ type PackUpdateView struct {
 
 // ContentTaskView is what the node is doing with a server's files.
 type ContentTaskView struct {
-	URL    string // GET: a fresh ContentTaskView, every 2 s while Task is set
-	Task   string // what it is doing, if anything
-	Last   string // how the last download ended, if there was one
-	Failed bool   // it failed
+	URL    string   // GET: a fresh ContentTaskView, every 2 s while Task is set
+	Task   string   // what it is doing, if anything
+	Last   Sentence // how the last download ended, if there was one
+	Failed bool     // it failed
 }
 
 // ContentListView is what a server has: rows, or for a resource pack Pack.

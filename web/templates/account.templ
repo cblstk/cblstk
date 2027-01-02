@@ -292,7 +292,7 @@ templ passkeys(page AccountPage) {
 				for _, k := range page.Passkeys {
 					<label class="checkbox">
 						<input type="radio" name="passkey" value={ k.ID } required/>
-						<span>{ k.Name } <span class="hint">(added { k.Added }, last used { k.LastUsed })</span></span>
+						<span>{ k.Name } <span class="hint">(added @part(k.Added), last used @part(k.LastUsed))</span></span>
 					</label>
 				}
 				@passwordField()

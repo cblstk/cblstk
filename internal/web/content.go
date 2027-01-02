@@ -323,9 +323,9 @@ func sortedBy(p modrinth.Project, sort modrinth.Sort) string {
 	case sort == modrinth.SortFollowers:
 		return count(p.Followers) + " followers"
 	case sort == modrinth.SortNewest && !p.Created.IsZero():
-		return "created " + p.Created.UTC().Format(dayLabel)
+		return "created " + p.Created.UTC().Format(byDay)
 	case sort == modrinth.SortUpdated && !p.Updated.IsZero():
-		return "updated " + p.Updated.UTC().Format(dayLabel)
+		return "updated " + p.Updated.UTC().Format(byDay)
 	}
 	return ""
 }

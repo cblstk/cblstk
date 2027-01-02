@@ -1,0 +1,26 @@
+package templates
+
+// Part is some words, or a time.
+type Part struct {
+	Text string // a time in UTC, as the page says it without JavaScript
+	At   string // the same time for panel.js, as "2026-12-15T10:30:00Z"; "" for words
+}
+
+// Sentence is words and times, as they follow each other.
+type Sentence []Part
+
+// part writes a time so that panel.js can say it in the browser's zone, to the same
+// precision.
+templ part(p Part) {
+	if p.At == "" {
+		{ p.Text }
+	} else {
+		<time datetime={ p.At }>{ p.Text }</time>
+	}
+}
+
+templ sentence(s Sentence) {
+	for _, p := range s {
+		@part(p)
+	}
+}

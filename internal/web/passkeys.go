@@ -120,9 +120,9 @@ func formID(form url.Values, field string) int64 {
 func passkeyRows(list []panel.Passkey) []templates.PasskeyRow {
 	var rows []templates.PasskeyRow
 	for _, k := range list {
-		row := templates.PasskeyRow{ID: k.ID, Name: k.Name, Added: k.Added.UTC().Format(dayLabel), LastUsed: "never"}
+		row := templates.PasskeyRow{ID: k.ID, Name: k.Name, Added: timeOf(k.Added, byDay), LastUsed: templates.Part{Text: "never"}}
 		if !k.LastUsed.IsZero() {
-			row.LastUsed = k.LastUsed.UTC().Format(dayLabel)
+			row.LastUsed = timeOf(k.LastUsed, byDay)
 		}
 		rows = append(rows, row)
 	}

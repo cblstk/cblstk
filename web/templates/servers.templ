@@ -430,8 +430,10 @@ templ Backups(v BackupsView) {
 		hx-swap="outerHTML"
 	>
 		<h2>Backups</h2>
-		if v.Notice != "" {
-			<p class="notice" role="status" data-testid="backup-notice">{ v.Notice }</p>
+		if len(v.Notice) > 0 {
+			<p class="notice" role="status" data-testid="backup-notice">
+				@sentence(v.Notice)
+			</p>
 		}
 		@backupWent(v)
 		if v.Confirm != nil {
@@ -454,11 +456,15 @@ templ backupWent(v BackupsView) {
 	if v.Task != "" {
 		<p class="notice" role="status" data-testid="backup-task">{ v.Task }</p>
 	}
-	if v.Last != "" {
+	if len(v.Last) > 0 {
 		if v.LastFailed {
-			<p class="error" data-testid="backup-failed">{ v.Last }</p>
+			<p class="error" data-testid="backup-failed">
+				@sentence(v.Last)
+			</p>
 		} else {
-			<p class="notice" role="status" data-testid="backup-done">{ v.Last }</p>
+			<p class="notice" role="status" data-testid="backup-done">
+				@sentence(v.Last)
+			</p>
 		}
 	}
 }
@@ -484,7 +490,9 @@ templ BackupNews(v BackupsView) {
 templ restoreConfirm(c RestoreConfirm, url string) {
 	<div class="question settings" data-question>
 		<form method="post" action={ templ.URL(c.URL) } hx-post={ templ.URL(c.URL) } hx-target="#server-backups" hx-swap="outerHTML" data-testid="restore-confirm">
-			<p tabindex="-1" autofocus>Replace the world with the { c.What }? Everything saved since then is lost.</p>
+			<p tabindex="-1" autofocus>
+				@sentence(c.Ask)
+			</p>
 			<input type="hidden" name="confirm" value="yes"/>
 			if c.AskPassphrase {
 				@copyPassphrase()
@@ -535,7 +543,9 @@ templ backupList(v BackupsView) {
 		<tbody>
 			for _, b := range v.Rows {
 				<tr { row("backup-" + b.ID)... } data-testid="backup-row">
-					<td class="main">{ b.Label }</td>
+					<td class="main">
+						@part(b.Made)
+					</td>
 					<td class="nowrap" data-label="Kind">{ b.Kind }</td>
 					<td class="nowrap" data-label="Size">{ b.Size }</td>
 					if v.Offsite {

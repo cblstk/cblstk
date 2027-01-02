@@ -31,7 +31,7 @@ type FileRow struct {
 	DownloadURL string
 	ItemURL     string // the page that renames and deletes it
 	Size        string
-	Modified    string
+	Modified    Part
 }
 
 // CleanUpView is what upgrades left behind, and the form that removes it.

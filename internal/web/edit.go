@@ -197,7 +197,7 @@ func fromOverview(r *http.Request) bool { return r.URL.Query().Get("on") == "ove
 // failed. The settings always have the button to install again.
 func onOverview(v templates.InstallView) templates.InstallView {
 	v.URL += "?on=overview"
-	if v.Task == "" && v.Failed == "" && v.Error == "" {
+	if v.Task == "" && len(v.Failed) == 0 && v.Error == "" {
 		v.Retry, v.Hidden = "", true
 	}
 	return v
@@ -261,7 +261,7 @@ func installView(by panel.Actor, srv panel.Server, b nodeapi.Backups) templates.
 	}
 	again := "Install again"
 	if b.Last.Task == nodeapi.TaskInstall && b.Last.Failed {
-		v.Failed = "Install failed, at " + b.Last.At.UTC().Format(endedLabel) + "."
+		v.Failed = sentenceWith("Install failed, at ", timeOf(b.Last.At, byMinute), ".")
 		again = "Retry"
 	}
 	if panel.Can(by, srv.Role, panel.RoleOwner) && (srv.State == nodeapi.StateStopped || srv.State == nodeapi.StateCrashed) {

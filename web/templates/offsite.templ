@@ -229,7 +229,9 @@ templ offsiteTarget(t OffsiteTarget) {
 		if t.Fingerprint != "" {
 			<p class="address">The machine's fingerprint is { t.Fingerprint }.</p>
 		}
-		<p class={ templ.KV("error", t.Failed) }>{ t.Last }</p>
+		<p class={ templ.KV("error", t.Failed) }>
+			@sentence(t.Last)
+		</p>
 		<p data-testid="offsite-total">{ t.Total }</p>
 		<p><a href="/admin/offsite/older">Orphaned copies</a>: of servers that are gone, or from a machine that was lost.</p>
 		@ask("", "Remove", IconDelete, "Copy backups there no more? The copies that are there stay, but nothing here can restore them until the storage is set up again.") {
@@ -278,7 +280,12 @@ templ OlderCopies(page OlderCopiesPage) {
 	@Layout("Orphaned copies - Cobblestack", nil) {
 		<p>@upLink(Link{Label: "Storage", URL: "/admin/offsite"})</p>
 		<h1>Orphaned copies</h1>
-		@offsiteNotes(page.Notice, page.Error)
+		if len(page.Notice) > 0 {
+			<p class="notice" role="status" data-testid="admin-notice">
+				@sentence(page.Notice)
+			</p>
+		}
+		@offsiteNotes("", page.Error)
 		if page.Confirm != nil {
 			@olderRestore(*page.Confirm)
 		} else {
@@ -307,7 +314,9 @@ templ olderList(copies []OlderCopyRow, total string) {
 					for _, c := range copies {
 						<tr { row("")... } data-testid="older-row">
 							<td class="main">{ c.Server } <span class="hint address">{ c.Folder }</span></td>
-							<td data-label="Made">{ c.Label }</td>
+							<td data-label="Made">
+								@part(c.Made)
+							</td>
 							<td data-label="Kind">{ c.Kind }</td>
 							<td data-label="Size">{ c.Size }</td>
 							<td class="actions">
@@ -338,7 +347,9 @@ templ olderButton(url, name, label string, glyph Icon) {
 templ olderRestore(v OlderRestore) {
 	<section class="settings box" data-testid="older-restore">
 		<h2>Restore a copy</h2>
-		<p>Restore the copy of { v.What }. It replaces the whole world of the server you choose.</p>
+		<p>
+			@sentence(v.Ask)
+		</p>
 		if len(v.Servers) == 0 {
 			<p data-testid="no-target">
 				No server is stopped. Stop the one it is for, or create one with the same loader and version.

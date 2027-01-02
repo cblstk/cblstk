@@ -146,7 +146,9 @@ templ alertTarget(t AlertRow) {
 	<section class="box" data-testid="alert-target">
 		<h2>{ t.Name }</h2>
 		<p class="address">{ t.Place }</p>
-		<p class={ templ.KV("error", t.Failed) }>{ t.Last }</p>
+		<p class={ templ.KV("error", t.Failed) }>
+			@sentence(t.Last)
+		</p>
 		<div class="buttons">
 			if !t.Paused {
 				<form method="post" action={ templ.URL(t.URL + "/test") }>

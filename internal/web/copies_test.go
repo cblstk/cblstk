@@ -61,7 +61,7 @@ func TestBackupsView_Copies(t *testing.T) {
 	v := backupsView(panel.Actor{Admin: true}, srv, p.backups, p.copies, nil, backupNote{})
 	var got []string
 	for _, r := range v.Rows {
-		got = append(got, fmt.Sprintf("%s %s %s: %s, here %t, there %t", r.Label, r.Kind, r.Size, r.Offsite, r.DownloadURL != "" && r.RestoreURL != "" && r.DeleteURL != "", r.RestoreCopyURL != "" && r.DeleteCopyURL != ""))
+		got = append(got, fmt.Sprintf("%s %s %s: %s, here %t, there %t", r.Made.Text, r.Kind, r.Size, r.Offsite, r.DownloadURL != "" && r.RestoreURL != "" && r.DeleteURL != "", r.RestoreCopyURL != "" && r.DeleteCopyURL != ""))
 	}
 	want := []string{
 		"2026-12-15 10:30:00 UTC manual 3.0 GiB: waiting, here true, there false",
@@ -165,7 +165,7 @@ func TestCopyActions(t *testing.T) {
 			if got := fmt.Sprint(p.tasks); res.StatusCode != code || got != tt.wantTasks {
 				t.Errorf("status %d, asked for %s; want %d and %s", res.StatusCode, got, code, tt.wantTasks)
 			}
-			wantBody(t, body, tt.want...)
+			wantBody(t, untimed(body), tt.want...)
 			if tt.not != "" && strings.Contains(body, tt.not) {
 				t.Errorf("body contains %q", tt.not)
 			}

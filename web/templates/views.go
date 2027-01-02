@@ -223,13 +223,13 @@ type UpgradeView struct {
 
 // InstallView is a server's install block.
 type InstallView struct {
-	URL     string // GET: a fresh InstallView; POST: install again
-	Refresh string // hx-trigger: on a new state, and every 2 s while a task runs
-	Task    string // what is being installed, if anything
-	Failed  string // that the last install failed
-	Retry   string // the label of the button to install again, "" for none
-	Error   string // why installing again was refused
-	Hidden  bool   // there is nothing to say, and the page is not about installs
+	URL     string   // GET: a fresh InstallView; POST: install again
+	Refresh string   // hx-trigger: on a new state, and every 2 s while a task runs
+	Task    string   // what is being installed, if anything
+	Failed  Sentence // that the last install failed
+	Retry   string   // the label of the button to install again, "" for none
+	Error   string   // why installing again was refused
+	Hidden  bool     // there is nothing to say, and the page is not about installs
 }
 
 // SettingsView is a form with some of a server's settings, each value as it shows
@@ -251,13 +251,13 @@ type SettingField struct {
 
 // BackupsView is a server's backups block, for operators and better.
 type BackupsView struct {
-	URL        string // GET: a fresh BackupsView; POST: back up now
-	Refresh    string // hx-trigger: on a new state, and every 2 s while a task runs
-	Task       string // what the node is doing with the world, if anything
-	Last       string // how the last task ended, without a failure's cause
-	LastFailed bool   // it failed
-	Notice     string // what the last action did
-	Error      string // why the last action failed, or why there is no list
+	URL        string   // GET: a fresh BackupsView; POST: back up now
+	Refresh    string   // hx-trigger: on a new state, and every 2 s while a task runs
+	Task       string   // what the node is doing with the world, if anything
+	Last       Sentence // how the last task ended, without a failure's cause
+	LastFailed bool     // it failed
+	Notice     Sentence // what the last action did
+	Error      string   // why the last action failed, or why there is no list
 	CanBackUp  bool
 	Owner      bool            // show Download, Restore and Delete
 	Confirm    *RestoreConfirm // a restore to confirm, if asked for
@@ -269,7 +269,7 @@ type BackupsView struct {
 // The addresses of what it doesn't have are "".
 type BackupRow struct {
 	ID             string // its own among them, for the ids of its buttons
-	Label          string // when it was made
+	Made           Part
 	Kind           string // manual or scheduled
 	Size           string
 	DownloadURL    string
@@ -285,7 +285,7 @@ type BackupRow struct {
 
 // RestoreConfirm asks whether to replace the world with a backup.
 type RestoreConfirm struct {
-	What          string // the backup or its copy, by when it was made
+	Ask           Sentence
 	URL           string // POST confirm=yes to restore
 	AskPassphrase bool   // the copy needs another than the stored one: POST passphrase too
 }
@@ -362,8 +362,8 @@ type ProviderButton struct {
 type PasskeyRow struct {
 	ID       int64
 	Name     string
-	Added    string // a day
-	LastUsed string // a day, or never
+	Added    Part // a day
+	LastUsed Part // a day, or never
 }
 
 // UsersPage is the admins' user list.
@@ -442,11 +442,11 @@ type AlertsPage struct {
 // AlertRow is a place where alerts go.
 type AlertRow struct {
 	Name   string
-	Place  string // the kind, and the host or the bot
-	Last   string // how the last alert went, as a sentence
-	Failed bool   // it did not arrive
-	Paused bool   // nothing is sent there
-	URL    string // POST URL/test sends a test there, and URL/remove removes it
+	Place  string   // the kind, and the host or the bot
+	Last   Sentence // how the last alert went
+	Failed bool     // it did not arrive
+	Paused bool     // nothing is sent there
+	URL    string   // POST URL/test sends a test there, and URL/remove removes it
 }
 
 // AlertBotView is a Telegram bot that waits for Code from the chat that alerts
@@ -472,11 +472,11 @@ type OffsitePage struct {
 
 // OffsiteTarget is the storage that is set up.
 type OffsiteTarget struct {
-	Place       string // the kind, the folder or bucket, and the host
-	Fingerprint string // of the machine's key; "" but for SFTP
-	Total       string // how much space the copies take, as a sentence
-	Last        string // how the last copy went, as a sentence
-	Failed      bool   // it was not made
+	Place       string   // the kind, the folder or bucket, and the host
+	Fingerprint string   // of the machine's key; "" but for SFTP
+	Total       string   // how much space the copies take, as a sentence
+	Last        Sentence // how the last copy went
+	Failed      bool     // it was not made
 }
 
 // OffsiteMachine is a machine with SFTP that waits for an admin to confirm it.
@@ -516,7 +516,7 @@ type OlderCopiesPage struct {
 	Total   string        // the size of all Copies
 	Listed  bool          // the storage gave Copies
 	Confirm *OlderRestore // a restore to confirm, in place of the list
-	Notice  string        // what the last change did
+	Notice  Sentence      // what the last change did
 	Error   string        // why the last change failed, or why there is no list
 }
 
@@ -525,15 +525,15 @@ type OlderCopyRow struct {
 	Copy   string // its name at the storage, to POST as copy
 	Server string // the server's name when it was made
 	Folder string // where it is at the storage
-	Label  string // when the backup was made
+	Made   Part   // the backup
 	Kind   string // manual or scheduled
 	Size   string
 }
 
 // OlderRestore asks into which server to restore a copy.
 type OlderRestore struct {
-	Copy          string // as in OlderCopyRow
-	What          string // its server, and when the backup was made
+	Copy          string   // as in OlderCopyRow
+	Ask           Sentence // names its server, and when the backup was made
 	Servers       []ServerChoice
 	AskPassphrase bool // the copy needs another than the stored one
 }

@@ -142,7 +142,7 @@ func TestInstallView(t *testing.T) {
 				s.Role = tt.role
 			}
 			v := installView(owner, s, tt.give)
-			if v.Task != tt.wantTask || v.Failed != tt.wantFailed || v.Refresh != tt.wantRefresh || v.Retry != tt.wantRetry || v.URL != "/servers/1/install" {
+			if v.Task != tt.wantTask || said(v.Failed) != tt.wantFailed || v.Refresh != tt.wantRefresh || v.Retry != tt.wantRetry || v.URL != "/servers/1/install" {
 				t.Errorf("installView = %+v", v)
 			}
 		})
