@@ -430,3 +430,24 @@ func TestMenu(t *testing.T) {
 		t.Error("the button is in what it opens")
 	}
 }
+
+// TestUnreachable checks that each page with the navigation has the notice that cblstk can't
+// be reached, hidden until panel.js shows it, and that the request which finds that out
+// doesn't wait for ever. The pages without the navigation ask for nothing by themselves.
+func TestUnreachable(t *testing.T) {
+	for _, path := range []string{"/", "/servers/1", "/account"} {
+		doc := open(t, wholePanel(), path)
+		notice := byTestID(doc, "unreachable")
+		if len(notice) != 1 || !hasAttr(notice[0], "hidden") || attr(notice[0], "role") != "alert" || !strings.Contains(spoken(notice[0]), "can't be reached") {
+			t.Errorf("%s: %d notices, want one that is hidden and is read out once it shows", path, len(notice))
+		}
+		asks := find(doc, func(n *html.Node) bool { return strings.HasPrefix(attr(n, "hx-get"), "/servers/states") })
+		if len(asks) != 1 || attr(asks[0], "hx-request") != `{"timeout":10000}` {
+			t.Errorf("%s: the request for the states has no end", path)
+		}
+	}
+	rec, _ := serveAs("", wholePanel(), http.MethodGet, "/login", false)
+	if len(byTestID(parse(t, rec.Body), "unreachable")) != 0 {
+		t.Error("the login page has the notice, and nothing that would show it")
+	}
+}

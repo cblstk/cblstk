@@ -386,7 +386,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 19. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 20. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -513,3 +513,8 @@ Commits 1 to 19. The navigation in 1 to 12 is the first one, a sidebar; 12a to 1
   sends no address of the page before. They also come for an address or a method that there is nothing for. An image
   of Modrinth's that can't be fetched, opened by itself, has its own words there. The navigation is left out also when a page
   with it could not be built, as it may be what failed
+- **A busy button** has dots in place of its icon, and nothing spins. Pressing it again, or Enter in a field of its form, does
+  nothing until the answer is there. So it is also over when the browser is told to stop, or to stay on a page that isn't saved
+- **The notice** is at the top of the page and stays in sight while it scrolls. The navigation's request every 5 s finds out, with
+  or without a proxy in between, and waits 10 s at most. It goes by itself. Without servers nothing asks, and it can't show
+  before a button is pressed

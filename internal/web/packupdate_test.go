@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/net/html"
+
 	"git.h0stb3rry.org/cblstk/cblstk/internal/loaders"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/modrinth"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -190,8 +192,10 @@ func TestServerModpackPageMeanwhile(t *testing.T) {
 		p.modpackErr, p.backups.Task = fmt.Errorf("%w", nodeapi.ErrBusy), task
 		rec, _ := serveAs(bobToken, p, http.MethodGet, "/servers/1/modpack", false)
 		wantBody(t, rec.Body.String(), want, polls, `hx-disinherit="*"`) // or the poll would look for the page in its answer
-		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `role="alert"`) || strings.Contains(rec.Body.String(), packForm) {
-			t.Errorf("task %q: status %d: %s", task, rec.Code, rec.Body)
+		body := rec.Body.String()
+		alerts := find(parse(t, strings.NewReader(body)), func(n *html.Node) bool { return attr(n, "role") == "alert" && !hasAttr(n, "hidden") })
+		if rec.Code != http.StatusOK || len(alerts) != 0 || strings.Contains(body, packForm) {
+			t.Errorf("task %q: status %d, %d errors shown: %s", task, rec.Code, len(alerts), body)
 		}
 	}
 

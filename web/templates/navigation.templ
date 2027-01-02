@@ -23,6 +23,7 @@ templ navigation(s Navigation) {
 				hx-get={ templ.URL(s.StatesURL) }
 				hx-trigger="every 5s, server-state from:body"
 				hx-swap="none"
+				hx-request='{"timeout":10000}'
 			>
 				for _, server := range s.Servers {
 					@navServer(server)

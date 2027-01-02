@@ -251,6 +251,26 @@ button:is(:disabled, [aria-disabled="true"]) {
 	cursor: default;
 }
 
+/* One whose answer isn't there yet: panel.js. Dots take the place of its icon. */
+:is(button, .button)[aria-busy="true"] {
+	--c: var(--secondary);
+	color: var(--secondary);
+	cursor: progress;
+}
+
+button[aria-busy="true"] > .icon {
+	position: relative;
+	visibility: hidden;
+}
+
+button[aria-busy="true"] > .icon::after {
+	content: "\2026";
+	position: absolute;
+	inset: 0;
+	visibility: visible;
+	font-family: var(--mono);
+}
+
 /* The buttons for the theme and the keys: theme.js makes them work, and shows one of
  * their names. */
 @media (scripting: none) {
@@ -374,6 +394,14 @@ ul.error {
 
 :is(.notice, .error) > :last-child {
 	margin-bottom: 0;
+}
+
+/* Over what scrolls below it, as it is about all of the page */
+.unreachable {
+	position: sticky;
+	z-index: 2;
+	top: 0;
+	margin-top: 0;
 }
 
 .notice code {
@@ -1622,7 +1650,7 @@ kbd {
 	}
 
 	:root[data-alone="page"] .console.small,
-	:root[data-alone="console"] main > :not(.console, #backup-news) {
+	:root[data-alone="console"] main > :not(.console, #backup-news, .unreachable) {
 		display: none;
 	}
 

@@ -1,6 +1,7 @@
 // What the pages do beyond htmx's own: a question (ask.templ, or data-question) stays
 // open while the block that it is in would replace itself. And a list with boxes to tick
-// (contentChoices) has one for all of them, and says how many are ticked.
+// (contentChoices) has one for all of them, and says how many are ticked. A button that
+// sends something is busy until the answer is there, and a notice says when none comes.
 "use strict";
 
 (() => {
@@ -57,4 +58,55 @@
 	});
 	document.addEventListener("htmx:load", tally); // the list was replaced
 	addEventListener("pageshow", tally); // the browser may have ticked what was ticked before
+
+	// A busy button does nothing when it is pressed again, also by Enter in a field, which
+	// presses it too. So nothing is sent twice.
+	const busy = (button, is) => is ? button?.setAttribute("aria-busy", "true") : button?.removeAttribute("aria-busy");
+	document.addEventListener("click", (event) => {
+		if (event.target.closest?.("button[aria-busy=true]")) {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+		}
+	}, true);
+
+	// A form of the page's own leaves the page with its answer. If it doesn't, as the browser
+	// was told to stop or to stay, or the page comes back out of its memory, it is over.
+	document.addEventListener("submit", (event) => {
+		if (!event.defaultPrevented) { // else htmx or a script sends it
+			busy(event.submitter, true);
+		}
+	});
+	const leftAlone = () => {
+		for (const button of document.querySelectorAll("button[aria-busy=true]")) {
+			busy(button, false);
+		}
+	};
+	window.navigation?.addEventListener("navigateerror", leftAlone);
+	addEventListener("pageshow", ({ persisted }) => persisted && leftAlone());
+
+	// htmx says itself when a request begins and ends.
+	const pressedFor = new WeakMap();
+	document.addEventListener("htmx:beforeSend", ({ detail: { xhr, elt, requestConfig } }) => {
+		const button = requestConfig.triggeringEvent?.submitter ?? elt.closest("button");
+		if (button) {
+			pressedFor.set(xhr, button);
+			busy(button, true);
+		}
+	});
+	document.addEventListener("htmx:afterRequest", ({ detail: { xhr } }) => busy(pressedFor.get(xhr), false));
+
+	// The navigation asks for the states every few seconds. Without an answer, or with the one
+	// of a proxy that has none from cblstk either, the page is out of date.
+	const unreachable = document.querySelector("[data-unreachable]");
+	const reached = (is) => unreachable?.toggleAttribute("hidden", is);
+	for (const type of ["htmx:sendError", "htmx:timeout"]) {
+		document.addEventListener(type, () => reached(false));
+	}
+	document.addEventListener("htmx:afterOnLoad", ({ detail: { xhr, requestConfig } }) => {
+		if (![502, 503, 504].includes(xhr.status)) {
+			reached(true);
+		} else if (requestConfig.path.startsWith("/servers/states")) {
+			reached(false); // elsewhere cblstk itself answers so, for what it can't reach
+		}
+	});
 })();
