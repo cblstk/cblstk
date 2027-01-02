@@ -228,8 +228,9 @@ be a large file and a build step of its own
 - **Moving:** `h j k l`, `w b e W B E`, `0 ^ $`, `g g`, `G`, `{ }`, `%`, `f F t T ; ,`, `Ctrl+D Ctrl+U`, `/ ? n N *`, each with a count
 - **Changing:** `d c y > <` with a movement or with `i` or `a` and a word, quotes or brackets, `dd cc yy D C Y x X s S r J ~`,
   `i a I A o O`, `p P`, `u`, `Ctrl+R`, `.`, with a count
-- **Commands:** `:w`, `:q`, `:q!`, `:wq`, `:x`, a line number, and `:s` with `%` and `g`. `:w` sends the form, as Save does. `:q` goes to the
-  folder, and doesn't with unsaved changes
+- **Added on 2027-01-01:** `>>` and `<<` for a line, `#` as `*` backwards, `gv` for the last selection, `zz` to center the cursor's line
+- **Commands:** `:w`, `:q`, `:q!`, `:wq`, `:x`, a line number, and `:s` with `%` and `g`. `:w` saves and stays in the editor (decided on
+  2027-01-01), `:wq` and `:x` send the form, as Save does. `:q` goes to the folder, and doesn't with unsaved changes
 - **Not in it:** registers, macros, marks, block mode, and other commands. What isn't there does nothing. Copying uses a register
   of its own, as the browser gives the clipboard only to pages with https
 - Tab leaves the field, as today, so that nobody is caught in it. `Ctrl+W` in insert mode closes the tab, as in every web page:
