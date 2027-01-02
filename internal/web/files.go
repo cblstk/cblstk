@@ -24,6 +24,7 @@ const (
 	fieldSum     = "sum"
 	fieldCRLF    = "crlf"
 	fieldContent = "content"
+	fieldStay    = "stay" // after saving, back to the editor
 )
 
 // maxEditForm caps the editor's form: a file of panel.MaxTextBytes, every
@@ -213,10 +214,13 @@ func fileSize(b int64) string {
 }
 
 func (p *pages) editFile(w http.ResponseWriter, r *http.Request) {
-	srv, name, ok := p.ownedPath(w, r)
-	if !ok {
-		return
+	if srv, name, ok := p.ownedPath(w, r); ok {
+		p.renderEditor(w, r, srv, name)
 	}
+}
+
+// renderEditor writes the page with the file name as it is now.
+func (p *pages) renderEditor(w http.ResponseWriter, r *http.Request, srv panel.Server, name nodeapi.FilePath) {
 	t, err := p.panel.OpenText(r.Context(), actor(r), srv.ID, name)
 	if refused(w, r, err) {
 		return
@@ -264,6 +268,10 @@ func (p *pages) saveFile(w http.ResponseWriter, r *http.Request) {
 			page.AgainURL = filesURL(srv.ID, "/edit", name)
 		}
 		p.frame.page(w, r, status, templates.FileEdit(page))
+		return
+	}
+	if r.PostForm.Has(fieldStay) {
+		p.renderEditor(w, r, srv, name)
 		return
 	}
 	p.renderFiles(w, r, http.StatusOK, srv, name.Dir(), filesNote{notice: "Saved " + name.String() + "."})

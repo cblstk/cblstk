@@ -1,9 +1,9 @@
 // What this browser was last told about the panel: the theme, which is auto (the
 // system's), light or dark, if the tree of pages is hidden, how large it and the small
-// console are and on which side, and if keys do something (navigation.js, which also
-// changes some of these). It is loaded in the head without defer, so that all are set
-// before the page is painted. Where the browser blocks storage, they last until the page
-// is left.
+// console are and on which side, if keys do something (navigation.js, which also
+// changes some of these), and if the file editor has vim's (editor.js). It is loaded in the
+// head without defer, so that all are set before the page is painted. Where the browser
+// blocks storage, they last until the page is left.
 "use strict";
 
 const settings = (() => {
@@ -44,6 +44,7 @@ const settings = (() => {
 	choice("theme", ["auto", "light", "dark"]);
 	choice("tree", ["shown", "hidden"]);
 	choice("keys", ["on", "off"]);
+	choice("vim", ["off", "on"]);
 	choice("tree-side", ["left", "right"]);
 	choice("console-side", ["above", "below"]);
 

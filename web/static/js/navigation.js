@@ -372,6 +372,11 @@
 			event.preventDefault();
 			return;
 		}
+		// In the file editor with vim's keys, those that are no text (editor.js)
+		const { command } = target.dataset;
+		if (command !== undefined && key !== "Tab" && !buttons().flatMap(keysOf).includes(key)) {
+			show(command === "more" && latest.length ? `${latest.at(-1)} ${key}` : key);
+		}
 		if (key === notHere || (typing && !/^(Ctrl|Cmd)\+/.test(key))) {
 			return;
 		}

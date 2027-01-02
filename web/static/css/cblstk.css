@@ -255,7 +255,7 @@ button:is(:disabled, [aria-disabled="true"]) {
 	}
 }
 
-:is(.theme, .keys) > span {
+:is(.theme, .keys, [data-vim-button]) > span {
 	display: none;
 }
 
@@ -263,7 +263,9 @@ button:is(:disabled, [aria-disabled="true"]) {
 :root[data-theme="light"] .theme-light,
 :root[data-theme="dark"] .theme-dark,
 :root[data-keys="on"] .keys-on,
-:root[data-keys="off"] .keys-off {
+:root[data-keys="off"] .keys-off,
+:root[data-vim="on"] .vim-on,
+:root[data-vim="off"] .vim-off {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.625rem;
@@ -1046,6 +1048,16 @@ body:has(> .line) {
 	--c: var(--ember);
 	flex: none;
 	color: var(--secondary);
+}
+
+/* The mode of vim's keys in the file editor, and the keys of a command that isn't whole yet */
+.line-mode {
+	overflow: hidden;
+	align-self: center;
+	min-width: 0;
+	padding: 0 0.75rem;
+	text-overflow: ellipsis;
+	white-space: pre;
 }
 
 .line-end {
@@ -2108,6 +2120,39 @@ main > .console:not(.small) {
 
 .ace-cblstk .ace_keyword {
 	color: var(--ember);
+}
+
+/* Vim's keys: the cursor is a block outside of insert mode, and what follows : or / is typed
+ * at the bottom. With the keys of the panel off there are none here. */
+:root[data-keys="off"] [data-vim-bar] {
+	display: none;
+}
+
+.ace-cblstk.normal-mode .ace_cursor {
+	border: 0;
+	background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.ace-cblstk.normal-mode .ace_hidden-cursors .ace_cursor {
+	border: 1px solid var(--accent);
+	background: none;
+}
+
+.ace-cblstk .ace_dialog {
+	padding: 0 0.5rem;
+	border-color: var(--accent);
+	background: var(--base);
+	font-family: var(--mono);
+}
+
+.ace-cblstk .ace_dialog input {
+	width: 70%;
+	height: 1.5rem;
+	min-height: 0;
+	border: 0;
+	box-shadow: none;
+	color: var(--text);
+	font: inherit;
 }
 
 /* Its search, with the keys Ctrl+F and Ctrl+H. The close button's picture would be one that

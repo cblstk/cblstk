@@ -1,6 +1,7 @@
 // The file editor: it says while what is in it isn't saved, and the browser asks before
 // the page is left with that. Where there is a mouse, Ace takes the place of the field,
-// with line numbers and colours. The field stays what is sent.
+// with line numbers and colours, and with vim's keys for who wants them. The field stays
+// what is sent.
 "use strict";
 
 (() => {
@@ -9,7 +10,8 @@
 	const status = form.querySelector("[data-editor-status]");
 	// The file as it came, with the line ends that a field makes of all others. What could
 	// not be saved comes back as it was typed: that is no file yet.
-	const saved = text.defaultValue.replace(/\r\n?/g, "\n");
+	const contentOf = (field) => field.defaultValue.replace(/\r\n?/g, "\n");
+	let saved = contentOf(text);
 	const isChanged = () => "unsaved" in form.dataset || text.value !== saved;
 	let sending = false;
 	const tell = () => {
@@ -28,6 +30,97 @@
 			event.preventDefault();
 		}
 	});
+
+	// saveAndStay sends the form as Save does, but the page isn't left: :w. The answer is the
+	// page as it would be now, with the file's new sum, or with why it wasn't saved.
+	let saving = false;
+	const saveAndStay = async () => {
+		if (saving) {
+			return;
+		}
+		saving = true;
+		const sent = text.value;
+		let now = null;
+		try {
+			const answer = await fetch(form.action, { method: "POST", body: new URLSearchParams([...new FormData(form), ["stay", "1"]]) });
+			now = new DOMParser().parseFromString(await answer.text(), "text/html").querySelector("[data-editor]");
+		} catch {
+			// the panel can't be reached: there is no answer
+		}
+		saving = false;
+		form.parentElement.querySelector(":scope > .error")?.remove();
+		const why = now?.parentElement.querySelector(":scope > .error");
+		if (!now || why) {
+			if (why) {
+				form.before(why);
+			}
+			status.textContent = why ? "Not saved" : "Not saved: the panel doesn't answer, or you are logged out";
+			return;
+		}
+		saved = sent;
+		delete form.dataset.unsaved;
+		// If someone else has changed it since, the old sum stays: then the next save says so.
+		if (contentOf(now.querySelector("textarea")) === sent) {
+			form.elements.sum.value = now.elements.sum.value;
+		}
+		tell();
+		status.textContent ||= "Saved";
+	};
+	const leave = (force) => {
+		if (!force && isChanged()) {
+			status.textContent = "Not saved yet. :w saves, :q! leaves without it";
+			return;
+		}
+		sending = true;
+		location.assign(form.dataset.folder);
+	};
+
+	// useVim gives the editor vim's keys while the buttons for them and for all keys say on.
+	// Its mode is in the status line. Of the keys in the editor, those that are commands are
+	// marked for navigation.js, which shows the keys pressed: "more" if one goes on.
+	const useVim = (editor) => {
+		const root = document.documentElement;
+		const input = editor.textInput.getElement();
+		const mode = Object.assign(document.createElement("span"), { className: "line-mode" });
+		mode.setAttribute("role", "status");
+		mode.dataset.testid = "line-mode";
+		document.querySelector(".line-server")?.after(mode);
+		let on = false;
+		const showMode = () => {
+			const says = on ? editor.keyBinding.getStatusText(editor) : "";
+			const named = /^(INSERT|VISUAL)/.test(says);
+			mode.textContent = !on || named ? says : `NORMAL ${says}`.trim();
+			if (!on || says === "INSERT") {
+				delete input.dataset.command;
+			} else {
+				input.dataset.command = says.replace(/^VISUAL( LINE| BLOCK)?/, "") ? "more" : "";
+			}
+		};
+		editor.on("changeStatus", showMode);
+		const turn = () => {
+			const wants = root.dataset.vim === "on" && root.dataset.keys !== "off";
+			if (wants === on) {
+				return;
+			}
+			on = wants;
+			editor.setKeyboardHandler(wants ? "ace/keyboard/vim" : null, () => {
+				if (wants) {
+					const { Vim } = ace.require("ace/keyboard/vim");
+					Vim.defineEx("write", "w", saveAndStay);
+					Vim.defineEx("quit", "q", (cm, { argString }) => leave(argString?.trim() === "!"));
+					for (const name of ["wq", "xit"]) {
+						Vim.defineEx(name, name === "wq" ? "wq" : "x", () => form.requestSubmit());
+					}
+					Vim.map("Y", "y$", "normal"); // as Neovim has it
+				}
+				showMode();
+			});
+		};
+		new MutationObserver(turn).observe(root, { attributeFilter: ["data-vim", "data-keys"] });
+		form.querySelector("[data-vim-button]").addEventListener("click", () => editor.focus());
+		form.querySelector("[data-vim-bar]").hidden = false;
+		turn();
+	};
 
 	// stepOf is what one step of indenting is in the file: a tab, or the fewest spaces that
 	// one of its lines begins with.
@@ -68,7 +161,7 @@
 			text.value = session.getValue();
 			tell();
 		});
-		return editor;
+		useVim(editor);
 	};
 
 	// The browser may have put back what was typed before. On a touch screen the field is

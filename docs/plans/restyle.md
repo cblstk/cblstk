@@ -488,6 +488,9 @@ Commits 1 to 14. The navigation in 1 to 12 is the first one, a sidebar; 12a to 1
 - **Updates and Modpack** have their button above the list of what changes, which can be long
 - **Fields** are only in the stylesheet: the `>` and the arrow are drawn on the label, so each field has to be the last thing in its
   own, which a test checks. An open list is the browser's own where a page can't style it, as in Firefox 159
+- **Ace** differs from Neovim in details that were left as they are: `da"` leaves the space after the quotes, and after `P` and `:s` the
+  cursor is at another character of the same line. `Y` is set to what Neovim does. What is typed after `:` and `/` is shown at the
+  bottom of the editor, and the mode in the status line. The files in web/static/vendor/ace are as published
 - **Files:** a file's name opens it in the editor, so there is no "Edit" beside it. Upload and New folder are boxes below the list,
   with a link to them above it
 - **The editor** takes the height that the window has left, as the console does, so that Save is in sight. Beside it "Not saved yet"

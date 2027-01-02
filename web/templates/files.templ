@@ -149,10 +149,13 @@ templ FileEdit(page FileEditPage) {
 		if page.Running {
 			<p class="hint">The server is running. What you change here takes effect at its next start.</p>
 		}
-		<form method="post" action={ templ.URL(page.URL) } class="editor" data-editor data-mode={ page.Mode } data-unsaved?={ page.Error != "" } data-testid="file-editor">
+		<form method="post" action={ templ.URL(page.URL) } class="editor" data-editor data-mode={ page.Mode } data-folder={ page.Folder.URL } data-unsaved?={ page.Error != "" } data-testid="file-editor">
 			<input type="hidden" name="path" value={ page.Path }/>
 			<input type="hidden" name="sum" value={ page.Sum }/>
 			<input type="hidden" name="crlf" value={ page.CRLF }/>
+			<div class="buttons" data-vim-bar hidden>
+				@vimButton()
+			</div>
 			<textarea name="content" aria-label={ page.Path } spellcheck="false" autocomplete="off" wrap="off">{ "\n" + page.Content }</textarea>
 			<div class="code" data-code hidden></div>
 			<div class="buttons">
@@ -164,6 +167,21 @@ templ FileEdit(page FileEditPage) {
 			</div>
 		</form>
 	}
+}
+
+// vimButton turns vim's keys on and off in the editor: theme.js keeps which, editor.js gives
+// them to Ace, and the stylesheet shows the words that are true.
+templ vimButton() {
+	<button type="button" data-vim-button title="Vim's keys. :w saves, :wq saves and leaves, :q leaves" data-testid="vim-button">
+		<span class="vim-on">
+			@icon(IconKeys)
+			Vim: on
+		</span>
+		<span class="vim-off">
+			@icon(IconKeysOff)
+			Vim: off
+		</span>
+	</button>
 }
 
 // editorAssets loads Ace, and the script that puts it in the place of the field and warns

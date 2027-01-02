@@ -402,6 +402,45 @@ func TestEditorModes(t *testing.T) {
 	}
 }
 
+// TestSaveAndStay: with stay, as the editor's :w sends it, the answer is the editor with the
+// file as it is now, so that it can be saved again. What fails is answered as without it.
+func TestSaveAndStay(t *testing.T) {
+	p := fabricPanel(panel.RoleOwner)
+	p.text = panel.Text{Content: "x\n", Sum: "new"}
+	form := url.Values{"path": {"config/a.toml"}, "sum": {"abc"}, "content": {"x\r\n"}, "stay": {"1"}}
+	rec, _ := request(panelHandler(p), http.MethodPost, "/servers/1/files/edit", bobToken, form, nil)
+	if want := []string{`save config/a.toml "x\r\n" abc false`, "open config/a.toml"}; rec.Code != http.StatusOK || !slices.Equal(p.tasks, want) {
+		t.Errorf("status %d, asked %q, want %q", rec.Code, p.tasks, want)
+	}
+	wantBody(t, rec.Body.String(), `data-testid="file-editor"`, `name="sum" value="new"`, "x\n</textarea>")
+	if strings.Contains(rec.Body.String(), "data-unsaved") {
+		t.Error("what was saved is called unsaved")
+	}
+
+	p.fileErr = nodeapi.ErrFileChanged
+	rec, _ = request(panelHandler(p), http.MethodPost, "/servers/1/files/edit", bobToken, form, nil)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("a file that has changed: status %d, want 409", rec.Code)
+	}
+	wantBody(t, rec.Body.String(), "data-unsaved", `name="sum" value="abc"`)
+}
+
+// TestVimButton: it is off at first, and hidden until Ace is there, which has the keys.
+func TestVimButton(t *testing.T) {
+	rec, _ := serveAs(bobToken, fabricPanel(panel.RoleOwner), http.MethodGet, "/servers/1/files/edit?path=config%2Fa.toml", false)
+	doc := parse(t, rec.Body)
+	button := byTestID(doc, "vim-button")
+	if len(button) != 1 || attr(button[0], "type") != "button" || !hasAttr(button[0], "data-vim-button") || !hasAttr(button[0].Parent, "hidden") {
+		t.Fatalf("%d buttons for vim's keys, want a hidden one that sends no form", len(button))
+	}
+	if words := spoken(button[0]); !strings.Contains(words, "Vim: on") || !strings.Contains(words, "Vim: off") {
+		t.Errorf("it says %q, want both words, of which the stylesheet shows one", words)
+	}
+	if got := attr(byTestID(doc, "file-editor")[0], "data-folder"); got != "/servers/1/files?path=config" {
+		t.Errorf(":q leads to %q", got)
+	}
+}
+
 func TestASaveThatFailsKeepsTheText(t *testing.T) {
 	form := url.Values{"path": {"a.toml"}, "sum": {"abc"}, "content": {"my text"}}
 	tests := []struct {
