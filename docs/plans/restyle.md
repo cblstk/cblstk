@@ -386,7 +386,7 @@ the server list's filter with the phone's keyboard open.
 - Any change to cblstk.dev or the wiki
 
 ## As built
-Commits 1 to 16. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
+Commits 1 to 17. The navigation in 1 to 12 is the first one, a sidebar; 12a to 12g replace it:
 - **Fonts** end in the first 8 digits of their SHA-256, not in a number that is counted up: a test compares them, so that a
   changed font can't keep its name. `make icons` cuts the icon font to the list in `web/static/fonts/symbols.txt`
 - **Icons** are on every button since commit 3, not page by page
@@ -502,3 +502,6 @@ Commits 1 to 16. The navigation in 1 to 12 is the first one, a sidebar; 12a to 1
 - **Alerts** has a box for each place they go to, and below those a box for each way to add one. **Login providers** has the box that
   adds one after those that are set up. What a change did is said at the top of these pages, not in its box: the page starts
   there again, and the box can be far below. On **Users**, a name that was refused stays in the form
+- **Storage** opens the form for the kind that is set up, or S3. The kinds are tabs in the box, and a click replaces only that box. An
+  address with another `?storage=` is a 404. The hint to keep the passphrase somewhere else is not repeated in the form for
+  another storage, which takes the passphrase that there is

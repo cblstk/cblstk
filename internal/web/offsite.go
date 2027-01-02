@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
@@ -24,6 +25,7 @@ const (
 // fieldAddress, an SFTP machine's port fieldPort, and the code of one that was
 // found fieldCode.
 const (
+	fieldStorage    = "storage" // in the page's address: the kind whose form is open
 	fieldRegion     = "region"
 	fieldBucket     = "bucket"
 	fieldKey        = "key"
@@ -47,6 +49,10 @@ const (
 	defaultPort     = "22"
 	defaultCopyKeep = 7
 )
+
+// storageKinds are the kinds of storage there are, the first of them open unless one is
+// set up or asked for.
+var storageKinds = []offsite.Kind{offsite.S3, offsite.SFTP, offsite.WebDAV}
 
 var errPassphrases = errors.New("the two passphrases are not the same")
 
@@ -77,7 +83,12 @@ func (o *offsites) register(private *http.ServeMux) {
 }
 
 func (o *offsites) page(w http.ResponseWriter, r *http.Request) {
-	o.render(w, r, templates.OffsitePage{}, nil)
+	kind := offsite.Kind(r.URL.Query().Get(fieldStorage))
+	if kind != "" && !slices.Contains(storageKinds, kind) {
+		http.NotFound(w, r)
+		return
+	}
+	o.render(w, r, kind, templates.OffsitePage{}, nil)
 }
 
 // set has backups copied to the storage of that kind that parse makes of the
@@ -100,7 +111,7 @@ func (o *offsites) set(kind offsite.Kind, parse func(url.Values) (offsite.Target
 			page.Storage = typedStorage(kind, r.PostForm)
 			page.Keep.Value = r.PostForm.Get(fieldCopyKeep)
 		}
-		o.render(w, r, page, err)
+		o.render(w, r, kind, page, err)
 	}
 }
 
@@ -123,7 +134,7 @@ func (o *offsites) findMachine(w http.ResponseWriter, r *http.Request) {
 			page.Machine = foundView(found)
 		}
 	}
-	o.render(w, r, page, err)
+	o.render(w, r, offsite.SFTP, page, err)
 }
 
 // confirmMachine has backups copied to the machine that was found. If that
@@ -135,7 +146,7 @@ func (o *offsites) confirmMachine(w http.ResponseWriter, r *http.Request) {
 	code := r.PostForm.Get(fieldCode)
 	found, err := o.panel.OffsiteMachine(actor(r), code)
 	if err != nil {
-		o.render(w, r, templates.OffsitePage{}, err)
+		o.render(w, r, offsite.SFTP, templates.OffsitePage{}, err)
 		return
 	}
 	passphrase, keep, err := copyChoices(r.PostForm)
@@ -147,7 +158,7 @@ func (o *offsites) confirmMachine(w http.ResponseWriter, r *http.Request) {
 		page.Machine = foundView(found)
 		page.Keep.Value = r.PostForm.Get(fieldCopyKeep)
 	}
-	o.render(w, r, page, err)
+	o.render(w, r, offsite.SFTP, page, err)
 }
 
 func foundView(m panel.OffsiteMachine) *templates.OffsiteMachine {
@@ -158,27 +169,39 @@ func foundView(m panel.OffsiteMachine) *templates.OffsiteMachine {
 func typedStorage(kind offsite.Kind, form url.Values) templates.StorageFields {
 	switch kind {
 	case offsite.SFTP:
-		return templates.StorageFields{SFTP: templates.SFTPFields{Host: form.Get(fieldHost), Port: form.Get(fieldPort), User: form.Get(fieldLogin), Folder: form.Get(fieldFolder)}}
+		return templates.StorageFields{SFTP: &templates.SFTPFields{Host: form.Get(fieldHost), Port: form.Get(fieldPort), User: form.Get(fieldLogin), Folder: form.Get(fieldFolder)}}
 	case offsite.WebDAV:
-		return templates.StorageFields{WebDAV: templates.WebDAVFields{Address: form.Get(fieldAddress), User: form.Get(fieldLogin)}}
+		return templates.StorageFields{WebDAV: &templates.WebDAVFields{Address: form.Get(fieldAddress), User: form.Get(fieldLogin)}}
 	}
-	return templates.StorageFields{S3: templates.S3Fields{Address: form.Get(fieldAddress), Region: form.Get(fieldRegion), Bucket: form.Get(fieldBucket), Key: form.Get(fieldKey)}}
+	return templates.StorageFields{S3: &templates.S3Fields{Address: form.Get(fieldAddress), Region: form.Get(fieldRegion), Bucket: form.Get(fieldBucket), Key: form.Get(fieldKey)}}
 }
 
-// storageFields is what the forms begin with: typed, or else the storage that is
-// set up, or else what most need.
-func storageFields(typed templates.StorageFields, t panel.OffsiteTarget) templates.StorageFields {
-	f := templates.StorageFields{S3: templates.S3Fields{Region: defaultRegion}, SFTP: templates.SFTPFields{Port: defaultPort}}
-	switch t.Kind {
-	case offsite.S3:
-		f.S3 = templates.S3Fields{Address: t.Address, Region: t.Region, Bucket: t.Folder, Key: t.Username}
+// storageFields is what the form for that kind of storage begins with: the storage
+// that is set up, if it is of that kind, or else what most need.
+func storageFields(kind offsite.Kind, t panel.OffsiteTarget) templates.StorageFields {
+	if t.Kind != kind {
+		t = panel.OffsiteTarget{Region: defaultRegion}
+		if kind == offsite.SFTP {
+			t.Address = net.JoinHostPort("", defaultPort)
+		}
+	}
+	switch kind {
 	case offsite.SFTP:
 		host, port, _ := net.SplitHostPort(t.Address) // ParseSFTP joined them
-		f.SFTP = templates.SFTPFields{Host: host, Port: port, User: t.Username, Folder: t.Folder}
+		return templates.StorageFields{SFTP: &templates.SFTPFields{Host: host, Port: port, User: t.Username, Folder: t.Folder}}
 	case offsite.WebDAV:
-		f.WebDAV = templates.WebDAVFields{Address: t.Address, User: t.Username}
+		return templates.StorageFields{WebDAV: &templates.WebDAVFields{Address: t.Address, User: t.Username}}
 	}
-	return templates.StorageFields{S3: cmp.Or(typed.S3, f.S3), SFTP: cmp.Or(typed.SFTP, f.SFTP), WebDAV: cmp.Or(typed.WebDAV, f.WebDAV)}
+	return templates.StorageFields{S3: &templates.S3Fields{Address: t.Address, Region: t.Region, Bucket: t.Folder, Key: t.Username}}
+}
+
+// storageTabs lead to the form for each kind of storage, of which open is shown.
+func storageTabs(open offsite.Kind) []templates.Tab {
+	var list []templates.Tab
+	for _, k := range storageKinds {
+		list = append(list, templates.Tab{Link: templates.Link{Label: storageKind(k), URL: offsiteURL + "?" + fieldStorage + "=" + string(k)}, Current: k == open})
+	}
+	return list
 }
 
 func storageKind(k offsite.Kind) string {
@@ -204,7 +227,7 @@ func (o *offsites) change(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		page.Keep.Value = r.PostForm.Get(fieldCopyKeep)
 	}
-	o.render(w, r, page, err)
+	o.render(w, r, "", page, err)
 }
 
 // copyChoices reads the passphrase, which is empty to keep the one there is,
@@ -223,13 +246,14 @@ func copyChoices(form url.Values) (passphrase string, keep int, err error) {
 
 func (o *offsites) remove(w http.ResponseWriter, r *http.Request) {
 	err := o.panel.RemoveOffsite(r.Context(), actor(r))
-	o.render(w, r, templates.OffsitePage{Notice: "Removed. Backups are copied nowhere. The copies stay where they are."}, err)
+	o.render(w, r, "", templates.OffsitePage{Notice: "Removed. Backups are copied nowhere. The copies stay where they are."}, err)
 }
 
 // render writes page with the storage that is set up, or, if err is not nil,
 // with the status and message err calls for in place of its notice. What page
-// says of the storage is what was typed.
-func (o *offsites) render(w http.ResponseWriter, r *http.Request, page templates.OffsitePage, err error) {
+// says of the storage is what was typed. The form for that kind of storage is open, or
+// with "" the one for what is set up.
+func (o *offsites) render(w http.ResponseWriter, r *http.Request, kind offsite.Kind, page templates.OffsitePage, err error) {
 	w.Header().Set("Cache-Control", "no-store")
 	status := http.StatusOK
 	if err != nil {
@@ -254,7 +278,11 @@ func (o *offsites) render(w http.ResponseWriter, r *http.Request, page templates
 			Total: totalCopies(target.Total), Last: lastCopy(target.Last), Failed: target.Last.Problem != "",
 		}
 	}
-	page.Storage = storageFields(page.Storage, target)
+	kind = cmp.Or(kind, target.Kind, storageKinds[0])
+	page.Kinds = storageTabs(kind)
+	if page.Storage == (templates.StorageFields{}) {
+		page.Storage = storageFields(kind, target)
+	}
 	page.Keep.Min, page.Keep.Max = strconv.Itoa(panel.MinCopyKeep), strconv.Itoa(panel.MaxCopyKeep)
 	if page.Keep.Value == "" {
 		page.Keep.Value = strconv.Itoa(target.Keep)

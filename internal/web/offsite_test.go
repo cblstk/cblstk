@@ -1,14 +1,18 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/net/html"
 
 	"git.h0stb3rry.org/cblstk/cblstk/internal/nodeapi"
 	"git.h0stb3rry.org/cblstk/cblstk/internal/offsite"
@@ -135,6 +139,84 @@ func TestOffsitePage(t *testing.T) {
 		"(you make it up: at least 12 characters)")
 	if rec.Code != http.StatusOK || strings.Contains(body, "/admin/offsite/change") || strings.Contains(body, "/admin/offsite/remove") {
 		t.Errorf("without a storage: %d, and the page offers to change it", rec.Code)
+	}
+}
+
+// storageShown is the action of the form for a storage that doc has, which has to be one,
+// and the name of the tab that is open above it.
+func storageShown(t *testing.T, doc *html.Node) (action, tab string) {
+	t.Helper()
+	var actions, tabs []string
+	for _, f := range find(doc, func(n *html.Node) bool { return n.Data == "form" }) {
+		if to := attr(f, "action"); slices.Contains([]string{"/admin/offsite", "/admin/offsite/sftp", "/admin/offsite/webdav"}, to) {
+			actions = append(actions, to)
+		}
+	}
+	for _, nav := range byTestID(doc, "storage-kinds") {
+		for _, a := range find(nav, func(n *html.Node) bool { return n.Data == "a" && hasAttr(n, "aria-current") }) {
+			tabs = append(tabs, spoken(a))
+		}
+	}
+	if len(actions) != 1 || len(tabs) != 1 {
+		t.Fatalf("forms for %q and the tabs %q are open, want one of each", actions, tabs)
+	}
+	return actions[0], tabs[0]
+}
+
+// TestOffsitePage_OneForm checks that the page has the form for one kind of storage: the
+// one that was asked for or sent, or else the one that is set up, or else S3.
+func TestOffsitePage_OneForm(t *testing.T) {
+	webDAV := &panel.OffsiteTarget{Kind: offsite.WebDAV, Address: "https://cloud.example/dav", Username: "me", Keep: 9}
+	for _, tt := range []struct {
+		name, method, path string
+		form               url.Values
+		target             *panel.OffsiteTarget
+		action, tab        string
+	}{
+		{name: "nothing set up", action: "", tab: "S3"},
+		{name: "asked for", path: "?storage=sftp", action: "/sftp", tab: "SFTP"},
+		{name: "set up", target: webDAV, action: "/webdav", tab: "WebDAV"},
+		{name: "asked for another", path: "?storage=s3", target: webDAV, action: "", tab: "S3"},
+		{name: "refused", method: "POST", path: "/webdav", form: webDAVForm("user", ""), action: "/webdav", tab: "WebDAV"},
+		{name: "a machine to confirm", method: "POST", path: "/sftp", form: machineForm(), target: webDAV, action: "/sftp", tab: "SFTP"},
+		{name: "the passphrase", method: "POST", path: "/change", form: storageForm(), target: webDAV, action: "/webdav", tab: "WebDAV"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := demoPanel()
+			p.offsite = tt.target
+			rec, _ := request(panelHandler(p), cmp.Or(tt.method, "GET"), "/admin/offsite"+tt.path, goodToken, tt.form, nil)
+			if action, tab := storageShown(t, parse(t, rec.Body)); action != "/admin/offsite"+tt.action || tab != tt.tab {
+				t.Errorf("the form for %q below %q, want %q below %q", action, tab, tt.action, tt.tab)
+			}
+		})
+	}
+	if rec, _ := serve(demoPanel(), "GET", "/admin/offsite?storage=ftp", false); rec.Code != http.StatusNotFound {
+		t.Errorf("no such storage: status %d, want 404", rec.Code)
+	}
+}
+
+// TestOffsitePage_Boxes checks that what is set up is apart from what would replace it,
+// and that the page says so.
+func TestOffsitePage_Boxes(t *testing.T) {
+	const replaces = "It replaces the one in use"
+	for _, tt := range []struct {
+		p        *fakePanel
+		path     string
+		want     []string
+		replaces bool
+	}{
+		{demoPanel(), "", []string{"Set up a storage"}, false},
+		{offsitePanel(), "", []string{"In use", "Passphrase and number", "Another storage"}, true},
+	} {
+		rec, _ := serve(tt.p, "GET", "/admin/offsite"+tt.path, false)
+		body := rec.Body.String()
+		if got := boxes(t, strings.NewReader(body)); !slices.Equal(got, tt.want) || strings.Contains(body, replaces) != tt.replaces {
+			t.Errorf("boxes %q, says that it replaces one: %t; want %q, %t", got, strings.Contains(body, replaces), tt.want, tt.replaces)
+		}
+	}
+	rec, _ := request(panelHandler(offsitePanel()), "POST", "/admin/offsite/older/restore", goodToken, url.Values{"copy": {olderName}}, nil)
+	if got := boxes(t, rec.Body); !slices.Equal(got, []string{"Restore a copy"}) {
+		t.Errorf("the question before a restore is in %q", got)
 	}
 }
 
@@ -380,7 +462,7 @@ func TestOffsitePage_OtherKinds(t *testing.T) {
 			target: panel.OffsiteTarget{Kind: offsite.SFTP, Address: "[2001:db8::7]:2222", Folder: "/srv/backups", Username: "me", Fingerprint: "SHA256:abc", Keep: 9, Last: last},
 			want: []string{
 				"SFTP, /srv/backups at [2001:db8::7]:2222", "SHA256:abc", `name="host" value="2001:db8::7"`, `name="port" value="2222"`,
-				`name="folder" value="/srv/backups"`, `name="user" value="me"`, `name="region" value="auto"`, `name="bucket" value=""`,
+				`name="folder" value="/srv/backups"`, `name="user" value="me"`,
 			},
 		},
 		{
@@ -388,7 +470,6 @@ func TestOffsitePage_OtherKinds(t *testing.T) {
 			target: panel.OffsiteTarget{Kind: offsite.WebDAV, Address: "https://cloud.example/dav", Username: "me", Keep: 9, Last: last},
 			want: []string{
 				"WebDAV, https://cloud.example/dav", `name="address" value="https://cloud.example/dav"`, `name="user" value="me"`,
-				`name="host" value=""`, `name="port" value="22"`, `name="region" value="auto"`, `name="key" value=""`,
 			},
 		},
 	} {
@@ -429,7 +510,7 @@ func TestOffsiteKinds(t *testing.T) {
 		{name: "WebDAV", path: "/webdav", form: webDAVForm(), wantCode: 200, wantTask: davTask, want: []string{"Backups are copied to https://cloud.example/remote.php/dav/files/me now."}, not: []string{waits}},
 		{
 			name: "a page of Nextcloud", path: "/webdav", form: webDAVForm("address", "https://cloud.example/apps/files/", "user", "<me>"), wantCode: 400,
-			want: []string{"Invalid address: the one for WebDAV", `value="https://cloud.example/apps/files/"`, `value="&lt;me&gt;"`, `max="1000" value="5"`, `value="https://s3.example"`},
+			want: []string{"Invalid address: the one for WebDAV", `value="https://cloud.example/apps/files/"`, `value="&lt;me&gt;"`, `max="1000" value="5"`},
 		},
 		{name: "no user", path: "/webdav", form: webDAVForm("user", ""), wantCode: 400, want: []string{"Invalid user or password."}},
 		{name: "a wrong password", path: "/webdav", form: webDAVForm(), err: fmt.Errorf("set up: %w", fmt.Errorf("%w: 401 Unauthorized", panel.ErrStorage)), wantCode: 502, wantTask: davTask, want: []string{"401 Unauthorized."}},

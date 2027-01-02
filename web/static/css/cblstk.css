@@ -321,6 +321,21 @@ button:is(:disabled, [aria-disabled="true"]) {
 	margin: 0;
 }
 
+/* One alone is as wide as a form, not as the page. */
+.boxes.one {
+	max-width: 40rem;
+}
+
+.settings.wide > .box {
+	max-width: 40rem;
+}
+
+/* A command or a word to copy, apart from its sentence */
+.box p > code {
+	padding: 0.0625rem 0.25rem;
+	background: var(--overlay);
+}
+
 /* Two in one column, where the one beside them is longer */
 .boxes > div > .box:first-child {
 	margin-top: 0;

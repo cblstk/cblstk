@@ -14,8 +14,12 @@ func TestHints(t *testing.T) {
 			"(auto for Cloudflare R2, usually garage for Garage, otherwise as your service names it)",
 			"(only its name)", "(the access key ID)", "(the secret access key; it is not shown again)",
 			"(empty: as it is)", "(the same once more)",
+		},
+		"/admin/offsite?storage=sftp": {
 			"(a name or an IP address)", "(22 unless it was changed)", "(it must be there already; in the user's home folder, or a whole path such as /srv/backups)",
 			"(empty: cblstk logs in with a key of its own)",
+		},
+		"/admin/offsite?storage=webdav": {
 			"(Nextcloud: https://cloud.example.com/remote.php/dav/files/your-name/folder)", "(an app password, from Nextcloud's settings, Security)",
 		},
 		"/admin/alerts":     {"(from @BotFather)", `name="address" value="https://ntfy.sh/"`, "(add the topic's name, or use your own server's address)"},

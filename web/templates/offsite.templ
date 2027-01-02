@@ -3,45 +3,88 @@ package templates
 // Offsite is where admins set where backups are copied to.
 templ Offsite(page OffsitePage) {
 	@Layout("Storage - Cobblestack", nil) {
-		<section class="settings" data-testid="offsite">
+		<section class="settings wide" data-testid="offsite">
 			<h1>Storage</h1>
 			@offsiteNotes(page.Notice, page.Error)
 			if page.Machine != nil {
 				@offsiteMachine(*page.Machine, page)
 			}
-			<p>
+			<p class="prose">
 				Every finished backup is copied to storage elsewhere, encrypted, so that a dead disk doesn't take both. A
 				server's owners can switch that off for it. Deleting a backup or a server here leaves its copies.
 			</p>
 			if page.Target != nil {
-				@offsiteTarget(*page.Target)
-				<h2>Passphrase and number</h2>
-				<p>Another passphrase counts for new copies. The older ones still need the one they were made with.</p>
-				<form method="post" action="/admin/offsite/change">
-					@passphraseTwice(page)
-					@copyKeep(page.Keep)
-					<button type="submit" class="main">
-						@icon(IconSave)
-						Save
-					</button>
-				</form>
-				<h2>Another storage</h2>
-				<p>
-					Copying starts anew there. The copies at the old one stay, and are found again when it is set up again. This
-					is also the place for a new key or password.
-				</p>
+				<div class="boxes">
+					<div>
+						@offsiteTarget(*page.Target)
+						@offsiteChange(page)
+					</div>
+					@storage(page)
+				</div>
 			} else {
-				<p data-testid="no-offsite">Backups are copied nowhere yet. Set up one of these three.</p>
+				<p data-testid="no-offsite">Backups are copied nowhere yet.</p>
+				<div class="boxes one">
+					@storage(page)
+				</div>
 			}
-			@s3Form(page)
-			@sftpForm(page.Storage.SFTP)
-			@webDAVForm(page)
 		</section>
 	}
 }
 
-templ s3Form(page OffsitePage) {
-	<h2>S3 storage</h2>
+// offsiteChange is the form for what can be changed without setting the storage up again.
+templ offsiteChange(page OffsitePage) {
+	<section class="box">
+		<h2>Passphrase and number</h2>
+		<p>Another passphrase counts for new copies. The older ones still need the one they were made with.</p>
+		<form method="post" action="/admin/offsite/change">
+			@passphraseTwice(page)
+			@passphraseHint()
+			@copyKeep(page.Keep)
+			@saveButton()
+		</form>
+	</section>
+}
+
+// storage sets one up, or another in place of the one there is: one kind at a time, with
+// a tab for each. A tab replaces only this box, and without JavaScript the page.
+templ storage(page OffsitePage) {
+	<section id="storage" class="box">
+		if page.Target == nil {
+			<h2>Set up a storage</h2>
+		} else {
+			<h2>Another storage</h2>
+			<p>
+				It replaces the one in use, as there is only one at a time. Copying starts anew there. The copies at the old
+				one stay, and are found again when it is set up again. This is also the place for a new key or password.
+			</p>
+		}
+		<nav class="tabs" aria-label="Kind of storage" data-testid="storage-kinds">
+			for _, t := range page.Kinds {
+				<a
+					id={ "storage-" + t.Label }
+					href={ templ.URL(t.URL) }
+					hx-get={ templ.URL(t.URL) }
+					hx-select="#storage"
+					hx-target="#storage"
+					hx-swap="outerHTML"
+					hx-replace-url="true"
+					{ current(t)... }
+				>{ t.Label }</a>
+			}
+		</nav>
+		if page.Storage.S3 != nil {
+			@s3Form(*page.Storage.S3, page)
+		}
+		if page.Storage.SFTP != nil {
+			@sftpForm(*page.Storage.SFTP)
+		}
+		if page.Storage.WebDAV != nil {
+			@webDAVForm(*page.Storage.WebDAV, page)
+		}
+	</section>
+}
+
+templ s3Form(f S3Fields, page OffsitePage) {
 	<p>
 		Any service that speaks S3, such as Backblaze B2, Cloudflare R2 or a Garage of your own. Take a
 		bucket and a key for this alone. The key must read, write, list and delete.
@@ -49,19 +92,19 @@ templ s3Form(page OffsitePage) {
 	<form method="post" action="/admin/offsite">
 		<label>
 			Address <span class="hint">{ "(without the bucket, such as https://<account ID>.r2.cloudflarestorage.com)" }</span>
-			<input type="url" name="address" value={ page.Storage.S3.Address } maxlength="2048" autocomplete="off" required/>
+			<input type="url" name="address" value={ f.Address } maxlength="2048" autocomplete="off" required/>
 		</label>
 		<label>
 			Region <span class="hint">(auto for Cloudflare R2, usually garage for Garage, otherwise as your service names it)</span>
-			<input name="region" value={ page.Storage.S3.Region } maxlength="64" autocomplete="off" required/>
+			<input name="region" value={ f.Region } maxlength="64" autocomplete="off" required/>
 		</label>
 		<label>
 			Bucket <span class="hint">(only its name)</span>
-			<input name="bucket" value={ page.Storage.S3.Bucket } maxlength="63" autocomplete="off" required/>
+			<input name="bucket" value={ f.Bucket } maxlength="63" autocomplete="off" required/>
 		</label>
 		<label>
 			Access key <span class="hint">(the access key ID)</span>
-			<input name="key" value={ page.Storage.S3.Key } maxlength="128" autocomplete="off" required/>
+			<input name="key" value={ f.Key } maxlength="128" autocomplete="off" required/>
 		</label>
 		<label>
 			Secret key <span class="hint">(the secret access key; it is not shown again)</span>
@@ -72,7 +115,6 @@ templ s3Form(page OffsitePage) {
 }
 
 templ sftpForm(f SFTPFields) {
-	<h2>SFTP</h2>
 	<p>
 		A machine with an SSH server, such as a NAS. Take a user and a folder for this alone. The password is not sent
 		until you have confirmed that it is the right machine.
@@ -108,11 +150,12 @@ templ sftpForm(f SFTPFields) {
 // offsiteMachine asks an admin whether a machine is the one they mean. Anyone in
 // between could show a key of their own.
 templ offsiteMachine(m OffsiteMachine, page OffsitePage) {
-	<div class="notice" data-testid="offsite-machine">
+	<section class="box" data-testid="offsite-machine">
+		<h2>Is this the right machine?</h2>
 		<p>Found a machine for { m.Place }. Nothing is sent to it until you confirm it. Its key has the fingerprint</p>
 		<p><code class="address">{ m.Fingerprint }</code></p>
 		<p>
-			Is that the right one? On the machine itself,
+			On the machine itself,
 			<code>{ "for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done" }</code> shows the fingerprints of its
 			keys.
 		</p>
@@ -126,11 +169,10 @@ templ offsiteMachine(m OffsiteMachine, page OffsitePage) {
 			<input type="hidden" name="code" value={ m.Code }/>
 			@copyThere(page)
 		</form>
-	</div>
+	</section>
 }
 
-templ webDAVForm(page OffsitePage) {
-	<h2>WebDAV</h2>
+templ webDAVForm(f WebDAVFields, page OffsitePage) {
 	<p>
 		A Nextcloud, or another server with WebDAV. cblstk is tested with Nextcloud only. What it deletes there goes to
 		Nextcloud's trash bin, and takes space until that is emptied.
@@ -138,11 +180,11 @@ templ webDAVForm(page OffsitePage) {
 	<form method="post" action="/admin/offsite/webdav">
 		<label>
 			Address, with the folder <span class="hint">(Nextcloud: https://cloud.example.com/remote.php/dav/files/your-name/folder)</span>
-			<input type="url" name="address" value={ page.Storage.WebDAV.Address } maxlength="2048" autocomplete="off" required/>
+			<input type="url" name="address" value={ f.Address } maxlength="2048" autocomplete="off" required/>
 		</label>
 		<label>
 			User
-			<input name="user" value={ page.Storage.WebDAV.User } maxlength="255" autocomplete="off" required/>
+			<input name="user" value={ f.User } maxlength="255" autocomplete="off" required/>
 		</label>
 		<label>
 			Password <span class="hint">(an app password, from Nextcloud's settings, Security)</span>
@@ -157,6 +199,7 @@ templ webDAVForm(page OffsitePage) {
 templ copyThere(page OffsitePage) {
 	@passphraseTwice(page)
 	if page.Target == nil {
+		@passphraseHint()
 		@copyKeep(page.Keep)
 	} else {
 		<input type="hidden" name="keep" value={ page.Keep.Value }/>
@@ -180,7 +223,8 @@ templ offsiteNotes(notice, problem string) {
 
 // offsiteTarget is the storage that is set up.
 templ offsiteTarget(t OffsiteTarget) {
-	<div data-testid="offsite-target">
+	<section class="box" data-testid="offsite-target">
+		<h2>In use</h2>
 		<p class="address">{ t.Place }</p>
 		if t.Fingerprint != "" {
 			<p class="address">The machine's fingerprint is { t.Fingerprint }.</p>
@@ -193,7 +237,7 @@ templ offsiteTarget(t OffsiteTarget) {
 				@yes("Remove the storage", IconDelete)
 			</form>
 		}
-	</div>
+	</section>
 }
 
 // passphraseTwice asks for a passphrase, which may be left empty once there is
@@ -212,6 +256,9 @@ templ passphraseTwice(page OffsitePage) {
 		Passphrase again <span class="hint">(the same once more)</span>
 		<input type="password" name="again" minlength={ page.MinPassphrase } maxlength={ page.MaxPassphrase } autocomplete="new-password" required?={ page.Target == nil }/>
 	</label>
+}
+
+templ passphraseHint() {
 	<p class="hint">
 		Keep it somewhere else too, such as in a password manager: without it the copies are lost with this machine. cblstk
 		stores it here, so it protects the copies from whoever runs the storage, not from someone who has this machine.
@@ -235,7 +282,7 @@ templ OlderCopies(page OlderCopiesPage) {
 		if page.Confirm != nil {
 			@olderRestore(*page.Confirm)
 		} else {
-			<p>
+			<p class="prose">
 				Copies at the storage that no server here has: of servers that were deleted, or made by a cblstk on another
 				machine. To get a server back, create one with the same loader and version, and restore the copy into it.
 			</p>
@@ -289,7 +336,8 @@ templ olderButton(url, name, label string, glyph Icon) {
 
 // olderRestore asks into which server to restore a copy.
 templ olderRestore(v OlderRestore) {
-	<section class="settings" data-testid="older-restore">
+	<section class="settings box" data-testid="older-restore">
+		<h2>Restore a copy</h2>
 		<p>Restore the copy of { v.What }. It replaces the whole world of the server you choose.</p>
 		if len(v.Servers) == 0 {
 			<p data-testid="no-target">

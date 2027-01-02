@@ -462,6 +462,7 @@ type AlertBotView struct {
 type OffsitePage struct {
 	Target                       *OffsiteTarget  // nil while there is none
 	Machine                      *OffsiteMachine // to confirm; nil for none
+	Kinds                        []Tab           // of storage, one of them open
 	Storage                      StorageFields
 	Keep                         SettingField // how many scheduled copies of a server
 	MinPassphrase, MaxPassphrase string       // characters
@@ -486,12 +487,12 @@ type OffsiteMachine struct {
 	KeyLine     string // to add to authorized_keys there; "" with a password
 }
 
-// StorageFields are what the forms for a storage begin with, one for each kind.
-// They never have the secret.
+// StorageFields are what the form for a storage begins with: only those of the kind
+// that is open are there. They never have the secret.
 type StorageFields struct {
-	S3     S3Fields
-	SFTP   SFTPFields
-	WebDAV WebDAVFields
+	S3     *S3Fields
+	SFTP   *SFTPFields
+	WebDAV *WebDAVFields
 }
 
 // S3Fields are those of the form for S3.
