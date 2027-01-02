@@ -845,6 +845,10 @@ summary:hover {
 		margin-right: -1.25rem;
 	}
 
+	.list.packed td.choose label {
+		min-width: max(var(--target), 3ch + 0.75rem);
+	}
+
 	.list.packed td.choose + td.main {
 		flex: 1 1 calc(100% - 4rem);
 		min-width: 0;
